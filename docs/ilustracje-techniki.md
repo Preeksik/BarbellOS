@@ -23,6 +23,14 @@ Gemini trzy razy postawił sztangę martwego przed stopami albo w powietrzu. Zam
 
 Link do notatnika: <https://colab.research.google.com/github/Preeksik/BarbellOS/blob/main/scripts/colab/qwen_pozy.ipynb>. Jeśli próba wyjdzie dobrze, ta droga zastąpi Gemini przy ćwiczeniach ze sztangą.
 
+**Odłożone 29.11.2026** (decyzja właściciela). Stan po dwóch próbach na martwym:
+
+- Pierwsza próba (wszystko w 4 bitach) dała sam szum. Druga, z trzema grupami warstw bez kwantyzacji, już nie; lista warstw pochodzi ze skryptów społeczności i z naszego dopisku, nie z dokumentacji diffusers.
+- Start: talerze na podłodze, ale biodra za nisko. Przyczyną jest prawdopodobnie szkic: na manekinie biodro jest 55 cm, a kolano 48 cm nad podłogą, udo tylko 9° nad poziomem. Ta sama geometria jest w ludziku (`skeleton.ts`). Do poprawy w kodzie; samo „biodra wyżej” w prompcie kłóci się ze szkicem.
+- Wyprost: nieudany (widok z przodu lub z tyłu ze sztangą na barkach albo nad głową, w pełnej wersji kopia startu z kropkami). Trzecia wersja notatnika rysuje go od postaci, ale nie była uruchomiona.
+- Niebieskie mięśnie są błędne we wszystkich wersjach.
+- Lightning: ok. 1 minuty na obrazek, pełna wersja ok. 10. Porównana jest jedna pełna wersja: start trzymał ujęcie z boku lepiej niż Lightning.
+
 ## Status
 
 | Plik | Ćwiczenie | Obrazek | Partia | Te same klatki dostają | Stan |
