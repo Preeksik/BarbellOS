@@ -11,6 +11,7 @@ from app import __version__
 from app.api import (
     ai,
     auth,
+    coach,
     diary,
     diet,
     health,
@@ -61,6 +62,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         training_plan,
         profile,
         ai,
+        coach,
         probe,
     ):
         app.include_router(module.router)

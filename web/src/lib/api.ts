@@ -321,6 +321,36 @@ export interface MealDraft {
   warnings: string[];
 }
 
+export type CoachScope = "day" | "week";
+export type CoachArea = "diet" | "training" | "weight" | "link";
+export type CoachKind = "info" | "good" | "warn";
+
+export interface CoachFact {
+  key: string;
+  area: CoachArea;
+  kind: CoachKind;
+  text: string;
+  /** Dane zdrowotne: do modelu tylko za zgodą. */
+  health: boolean;
+}
+
+export interface CoachNote {
+  headline: string;
+  observations: { area: CoachArea; text: string }[];
+  next_steps: string[];
+  created_at: string;
+  /** Fakty zmieniły się od czasu komentarza. */
+  stale: boolean;
+}
+
+export interface Coach {
+  scope: CoachScope;
+  date: string;
+  facts: CoachFact[];
+  note: CoachNote | null;
+  share_health: boolean;
+}
+
 export interface AiUsage {
   month: string;
   runs: number;

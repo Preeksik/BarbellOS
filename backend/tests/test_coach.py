@@ -1,0 +1,370 @@
+"""Coach (etap 5): fakty liczone w kodzie, kontrola tekstu modelu i endpointy."""
+
+import datetime as dt
+import uuid
+
+import pytest
+
+from app.ai.provider import ProviderUnavailable, RateLimited, Tier
+from app.core import coach
+from app.core.coach import (
+    CoachInput,
+    DayInput,
+    Meet,
+    Micro,
+    RpeSet,
+    SessionInput,
+    day_facts,
+    facts_for_model,
+    numbers_in,
+    parse_rpe,
+    performed_date,
+    rpe_over,
+    text_problems,
+    week_facts,
+)
+from app.core.energy import TdeeEstimate
+from app.core.season import LiftPoint
+from app.db.models import HealthSample, Nutrient
+from tests.training_plan import make_plan
+
+END = dt.date(2026, 11, 8)
+GOALS = {"kcal": 2500.0, "protein_g": 160.0, "fiber_g": 30.0}
+
+
+def ago(n: int) -> dt.date:
+    return END - dt.timedelta(days=n)
+
+
+def day(n: int, kcal: float = 2500, protein: float = 160, fiber: float = 30, goals=GOALS):
+    totals = {"kcal": kcal, "protein_g": protein, "fiber_g": fiber}
+    return DayInput(ago(n), 3 if kcal else 0, totals, goals)
+
+
+def build(days=(), **extra) -> CoachInput:
+    return CoachInput(end=END, days=list(days), **extra)
+
+
+def by_key(facts):
+    return {f.key: f for f in facts}
+
+
+def test_parse_rpe():
+    assert parse_rpe("8") == (8, 8)
+    assert parse_rpe("8.5-9") == (8.5, 9)
+    assert parse_rpe("8,5–9") == (8.5, 9)
+    assert parse_rpe("lekko") is None and parse_rpe(None) is None
+    assert parse_rpe("9-8") is None and parse_rpe("12") is None
+
+
+def test_rpe_over_uses_planned_range():
+    assert rpe_over(RpeSet("S", 8, 9, 9)) == 0
+    assert rpe_over(RpeSet("S", 8, 9, 9.5)) == 0.5
+    assert rpe_over(RpeSet("S", 8, 9, 7)) == -1
+
+
+def test_performed_date_ignores_late_corrections():
+    assert performed_date(END, ago(2)) == ago(2)
+    assert performed_date(ago(20), END) == ago(20)
+    assert performed_date(END, None) == END
+
+
+def test_empty_input_gives_no_facts():
+    empty = build([day(n, kcal=0) for n in range(28)])
+    assert week_facts(empty) == [] and day_facts(empty) == []
+
+
+def test_unlogged_days_do_not_lower_the_average():
+    facts = by_key(week_facts(build([day(n) for n in range(4)] + [day(n, 0) for n in (4, 5, 6)])))
+    assert facts["diet.logged"].text == "Dziennik: zapisane dni 4 z 7."
+    assert "średnio 2500 przy celu 2500" in facts["diet.kcal"].text
+    assert facts["diet.kcal"].kind == "info" and facts["diet.protein"].kind == "good"
+
+
+def test_few_logged_days_do_not_warn_about_intake():
+    facts = by_key(week_facts(build([day(0, kcal=1200, protein=50)])))
+    assert facts["diet.logged"].kind == "warn"
+    assert facts["diet.kcal"].kind == "info" and facts["diet.protein"].kind == "info"
+
+
+def test_week_diet_warnings():
+    days = [day(n, kcal=2000, protein=100, fiber=12) for n in range(7)]
+    micros = [
+        Micro("magnesium", "Magnez", 50, 0.1),
+        Micro("iron", "Żelazo", 40, 0.1),
+        Micro("iodine", "Jod", 5, 0.9),  # brak danych, nie niedobór
+        Micro("sodium", "Sód", 10, 0.0),
+        Micro("zinc", "Cynk", 95, 0.0),
+    ]
+    facts = by_key(week_facts(build(days, micros=micros)))
+    assert facts["diet.kcal"].kind == "warn" and "20% poniżej" in facts["diet.kcal"].text
+    assert "0 z 7" in facts["diet.protein"].text and facts["diet.protein"].kind == "warn"
+    assert facts["diet.fiber"].kind == "warn"
+    assert facts["diet.micros"].text == "Najniższe pokrycie normy: Żelazo 40%, Magnez 50%."
+
+
+def session(n, *, rpe=(), status="done", title="Przysiad", planned=None, performed=True):
+    when = ago(n)
+    return SessionInput(title, planned or when, when if performed else None, status, list(rpe))
+
+
+def test_training_days_compared_with_rest_days():
+    days = [day(n, kcal=2200 if n in (0, 2, 4) else 2700) for n in range(7)]
+    data = build(days, sessions=[session(n) for n in (0, 2, 4)])
+    fact = by_key(week_facts(data))["link.training_vs_rest"]
+    assert fact.kind == "warn" and "500 kcal mniej" in fact.text
+    flat = build([day(n) for n in range(7)], sessions=[session(n) for n in (0, 2, 4)])
+    assert "link.training_vs_rest" not in by_key(week_facts(flat))
+
+
+def test_hard_sessions_after_low_food():
+    hard, easy = RpeSet("S", 8, 8, 9), RpeSet("S", 8, 8, 8)
+    low_days, ok_days = (3, 9, 15), (6, 12, 18)
+    days = [day(n, kcal=2000 if n - 1 in low_days else 2600) for n in range(28)]
+    sessions = [session(n, rpe=[hard]) for n in low_days]
+    sessions += [session(n, rpe=[easy]) for n in ok_days]
+    fact = by_key(week_facts(build(days, sessions=sessions)))["link.rpe_food"]
+    assert "600 kcal mniej" in fact.text and "nie dowód" in fact.text
+    fewer = by_key(week_facts(build(days, sessions=sessions[1:])))
+    assert "link.rpe_food" not in fewer  # za mało sesji w grupie
+
+
+def test_training_week_sessions_rpe_and_e1rm():
+    over = [RpeSet("S", 7, 8, 9)] * 3
+    sessions = [
+        session(1, rpe=over),
+        session(3, status="none", performed=False),
+        SessionInput("Przyszła", END + dt.timedelta(days=1), None, "none"),
+    ]
+    points = [
+        LiftPoint(ago(1), "S", 160, 8, 174.4, 1, "t01", "single"),
+        LiftPoint(ago(14), "S", 155, 8, 170, 1, "t01", "single"),
+        LiftPoint(ago(60), "S", 180, 8, 200, 1, "t01", "single"),  # poza oknem
+    ]
+    facts = by_key(week_facts(build([], sessions=sessions, points=points)))
+    assert facts["training.sessions"].text == "Sesje z planu: zrobione 1 z 2."
+    assert facts["training.sessions"].kind == "warn"
+    assert facts["training.rpe"].kind == "warn" and "o 1 wyżej" in facts["training.rpe"].text
+    assert "175 kg, o 5 kg więcej" in facts["training.e1rm.S"].text
+    assert facts["training.e1rm.S"].kind == "good"
+
+
+def test_weight_trend_pace_and_tdee():
+    weights = {ago(n): 80 - (14 - n) * 0.1 for n in range(15)}
+    tdee = TdeeEstimate(2683, 2500, -1.0, 14, 14)
+    facts = by_key(week_facts(build([], weights=weights, tdee=tdee, pace_kg_week=0.0)))
+    trend = facts["weight.trend"]
+    assert trend.health and trend.kind == "warn" and "przy celu 0 kg" in trend.text
+    assert "ok. 2680 kcal" in facts["weight.tdee"].text and facts["weight.tdee"].health
+    on_pace = by_key(week_facts(build([], weights=weights, pace_kg_week=-0.5)))
+    assert on_pace["weight.trend"].kind == "good"
+
+
+def test_old_or_sparse_weight_is_silent():
+    assert week_facts(build([], weights={ago(n): 80.0 for n in range(10, 30)})) == []
+    assert week_facts(build([], weights={ago(0): 80.0, ago(14): 81.0})) == []
+
+
+def test_meet_weight_warning_and_limit():
+    weights = {ago(0): 76.0}
+    far = Meet(END + dt.timedelta(days=28), 74)
+    text = by_key(week_facts(build([], weights=weights, meet=far)))["weight.meet"].text
+    assert "2 kg powyżej limitu 74 kg" in text and "0,5 kg na tydzień" in text
+    assert "szybciej niż" not in text
+    soon = Meet(END + dt.timedelta(days=14), 74)
+    text = by_key(week_facts(build([], weights=weights, meet=soon)))["weight.meet"].text
+    assert "1 kg na tydzień. To szybciej niż 1% masy ciała" in text
+    near = Meet(END + dt.timedelta(days=6), 74)
+    text = by_key(week_facts(build([], weights=weights, meet=near)))["weight.meet"].text
+    assert "wyższej kategorii" in text
+    for meet in (Meet(END + dt.timedelta(days=90), 74), Meet(far.date, 77), Meet(END, 74)):
+        assert week_facts(build([], weights=weights, meet=meet)) == []
+
+
+def test_day_facts():
+    sessions = [session(0, rpe=[RpeSet("S", 8, 8, 8)])]
+    facts = by_key(day_facts(build([day(0, kcal=2400, protein=120)], sessions=sessions)))
+    assert "2400 przy celu 2500, czyli 100 kcal poniżej" in facts["diet.kcal"].text
+    assert facts["diet.protein"].kind == "warn"
+    assert facts["training.session"].text == "Sesja „Przysiad”: zrobiona."
+    assert facts["training.rpe"].kind == "good"
+    missed = [session(0, status="none", performed=False)]
+    assert "bez wpisów" in by_key(day_facts(build([], sessions=missed)))["training.session"].text
+
+
+def test_numbers_in_text():
+    assert numbers_in("e1RM 172,5 kg, witamina B12, 2 700 kcal i 40%") == {172.5, 2700, 40}
+
+
+def test_text_problems():
+    facts = [coach.Fact("a", "diet", "info", "Kalorie: średnio 2350 przy celu 2500.")]
+    assert text_problems(["Jesz 2 350 kcal, cel 2500."], facts) == []
+    assert text_problems(["Brakuje 150 kcal."], facts) == ["liczba 150 nie występuje w faktach"]
+    assert text_problems(["Spróbuj sauny."], facts) == ["temat spoza zakresu: saun"]
+
+
+def test_health_facts_need_consent():
+    facts = [
+        coach.Fact("a", "diet", "info", "x"),
+        coach.Fact("b", "weight", "info", "y", health=True),
+    ]
+    assert [f.key for f in facts_for_model(facts, False)] == ["a"]
+    assert [f.key for f in facts_for_model(facts, True)] == ["a", "b"]
+
+
+# ---------------------------------------------------------------- API
+
+GOOD = {
+    "headline": "Jesz poniżej celu.",
+    "observations": [{"area": "diet", "text": "Kalorie są za nisko."}],
+    "next_steps": ["Dodaj posiłek po treningu."],
+}
+
+
+def log_food(client, when: dt.date, name="Sekretny produkt"):
+    body = {
+        "date": when.isoformat(),
+        "meal_slot": "lunch",
+        "food_name": name,
+        "amount": 100,
+        "unit": "g",
+        "source": "text",
+        "estimate": {
+            "name": name,
+            "per_100": {"kcal": 500, "protein_g": 20, "fat_g": 10, "carbs_g": 60},
+        },
+    }
+    response = client.put(f"/api/diary/entries/{uuid.uuid4()}", json=body)
+    assert response.status_code == 200, response.text
+
+
+@pytest.fixture
+def ready(logged_in, db_factory):
+    """Cele, dziennik z trzech dni, plan z jednym treningiem i waga."""
+    logged_in.put("/api/targets/2026-10-01", json={"goals": {"kcal": 2500, "protein_g": 160}})
+    for n in range(3):
+        log_food(logged_in, dt.date(2026, 10, 26) + dt.timedelta(days=n))
+    logs = {
+        "t01-D1": {
+            "e": {"0": {"kg": 160, "rpe": 8, "done": True}},
+            "gym": "Tajna siłownia",
+            "bw": 78.4,
+            "note": "Prywatna notatka.",
+            "at": "2026-10-26T18:30:00.000Z",
+        }
+    }
+    response = logged_in.put("/api/training/plan", json={"plan": make_plan(), "logs": logs})
+    assert response.status_code == 200
+    with db_factory() as db:
+        for n in range(20):
+            db.add(
+                HealthSample(
+                    type="weight",
+                    starts_at=dt.datetime(2026, 10, 9, 6, tzinfo=dt.UTC) + dt.timedelta(days=n),
+                    source="OKOK",
+                    value=78.0 - n * 0.05,
+                    unit="kg",
+                )
+            )
+        db.commit()
+    return logged_in
+
+
+WEEK = "/api/coach/week/2026-10-28"
+
+
+def test_requires_login(client):
+    assert client.get(WEEK).status_code == 401
+
+
+def test_without_any_data(logged_in, label_ai):
+    body = logged_in.get(WEEK).json()
+    assert body["facts"] == [] and body["note"] is None and body["share_health"] is False
+    assert logged_in.post(WEEK).status_code == 422
+    assert label_ai.calls == []
+
+
+def test_facts_do_not_call_the_model(ready, label_ai):
+    body = ready.get(WEEK).json()
+    keys = {f["key"] for f in body["facts"]}
+    assert {"diet.logged", "diet.kcal", "training.sessions", "weight.trend"} <= keys
+    assert label_ai.calls == []
+    # 160 kg × 1 na RPE 8 to najlepszy e1RM tygodnia.
+    assert any(f["key"] == "training.e1rm.S" for f in body["facts"])
+
+
+def test_day_scope(ready):
+    facts = {f["key"]: f["text"] for f in ready.get("/api/coach/day/2026-10-26").json()["facts"]}
+    assert "500 przy celu 2500" in facts["diet.kcal"]
+    assert facts["training.session"] == "Sesja „Przysiad”: zrobiona częściowo."
+
+
+def test_comment_is_saved_and_replaced(ready, label_ai):
+    label_ai.outcomes = [GOOD]
+    note = ready.post(WEEK).json()["note"]
+    assert note["headline"] == "Jesz poniżej celu." and note["stale"] is False
+    assert ready.get(WEEK).json()["note"]["next_steps"] == ["Dodaj posiłek po treningu."]
+    label_ai.outcomes = [{**GOOD, "headline": "Nowy wniosek."}]
+    ready.post(WEEK)
+    assert ready.get(WEEK).json()["note"]["headline"] == "Nowy wniosek."
+    usage = ready.get("/api/ai/usage").json()
+    assert [t["runs"] for t in usage["by_task"] if t["task"] == "week_review"] == [2]
+
+
+def test_private_texts_and_health_stay_home(ready, label_ai):
+    label_ai.outcomes = [GOOD, GOOD]
+    ready.post(WEEK)
+    prompt = label_ai.calls[-1]["prompt"]
+    for secret in ("Sekretny produkt", "Prywatna notatka", "Tajna siłownia", "Trend masy", "78"):
+        assert secret not in prompt
+    assert ready.put("/api/coach/settings", json={"share_health": True}).status_code == 204
+    body = ready.get(WEEK).json()
+    assert body["share_health"] is True and body["note"]["stale"] is True
+    ready.post(WEEK)
+    assert "Trend masy ciała" in label_ai.calls[-1]["prompt"]
+
+
+def test_new_data_marks_the_note_stale(ready, label_ai):
+    label_ai.outcomes = [GOOD]
+    ready.post(WEEK)
+    log_food(ready, dt.date(2026, 10, 25))
+    assert ready.get(WEEK).json()["note"]["stale"] is True
+
+
+def test_invented_number_is_retried_with_the_reason(ready, label_ai):
+    label_ai.outcomes = [{**GOOD, "headline": "Zjedz 3333 kcal."}, GOOD]
+    assert ready.post(WEEK).json()["note"]["headline"] == "Jesz poniżej celu."
+    assert "liczba 3333 nie występuje w faktach" in label_ai.calls[1]["prompt"]
+
+
+def test_invented_number_twice_is_an_error(ready, label_ai):
+    bad = {**GOOD, "next_steps": ["Wypij 7777 ml wody."]}
+    label_ai.outcomes = [bad, bad]
+    assert ready.post(WEEK).status_code == 502
+    assert ready.get(WEEK).json()["note"] is None
+    assert ready.get("/api/ai/usage").json()["runs"] == 2
+
+
+def test_rate_limit_keeps_the_old_note(ready, label_ai):
+    label_ai.outcomes = [GOOD]
+    ready.post(WEEK)
+    label_ai.outcomes = [RateLimited(), RateLimited()]  # oba modele Gemini
+    assert ready.post(WEEK).status_code == 429
+    assert ready.get(WEEK).json()["note"]["headline"] == "Jesz poniżej celu."
+
+
+def test_micros_reach_the_week_facts(ready, db_factory):
+    with db_factory() as db:
+        assert db.get(Nutrient, "calcium") is not None
+    # Trzy dni to za mało na wnioski o witaminach.
+    assert "diet.micros" not in {f["key"] for f in ready.get(WEEK).json()["facts"]}
+
+
+def test_second_gemini_model_is_the_fallback(ready, label_ai):
+    label_ai.outcomes = [GOOD]
+    claude_missing = ready.post(WEEK)  # bez klucza Claude pierwszy jest tani Gemini
+    assert claude_missing.status_code == 200
+    assert label_ai.calls[-1]["tier"] == Tier.CHEAP
+    label_ai.outcomes = [ProviderUnavailable("ReadTimeout"), GOOD]
+    assert ready.post(WEEK).status_code == 200
+    assert label_ai.calls[-1]["tier"] == Tier.MID

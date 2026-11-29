@@ -146,6 +146,26 @@ class GenericNames(BaseModel):
     )
 
 
+class CoachArea(StrEnum):
+    DIET = "diet"
+    TRAINING = "training"
+    WEIGHT = "weight"
+    LINK = "link"
+
+
+class CoachObservation(BaseModel):
+    area: CoachArea = Field(description="Obszar; 'link', gdy łączy kilka obszarów.")
+    text: str = Field(description="Jedno lub dwa zdania.")
+
+
+class CoachComment(BaseModel):
+    """Komentarz do faktów policzonych przez aplikację. Liczby sprawdza `core/coach.py`."""
+
+    headline: str = Field(description="Jedno zdanie: najważniejszy wniosek.")
+    observations: list[CoachObservation]
+    next_steps: list[str] = Field(description="Proste kroki bez liczb; pusta lista, gdy brak.")
+
+
 class FoodQuery(BaseModel):
     """Nazwa produktu po angielsku w stylu bazy USDA, do wyszukania w tabeli."""
 

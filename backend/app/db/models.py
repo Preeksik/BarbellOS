@@ -11,7 +11,7 @@ from __future__ import annotations
 import uuid
 from datetime import UTC, date, datetime
 
-from sqlalchemy import JSON, Date, DateTime, ForeignKey, String, Text, Uuid, func, true
+from sqlalchemy import JSON, Date, DateTime, ForeignKey, Index, String, Text, Uuid, func, true
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
 from sqlalchemy.types import TypeDecorator
@@ -378,13 +378,29 @@ class AiRun(Base):
     )
 
 
+class CoachSettings(Base):
+    """Ustawienia Coacha. Aplikacja ma jednego użytkownika: jeden wiersz."""
+
+    __tablename__ = "coach_settings"
+
+    id: Mapped[int] = mapped_column(primary_key=True)  # zawsze 1
+    # Zgoda na wysyłanie danych zdrowotnych (masa ciała) do modelu.
+    share_health: Mapped[bool] = mapped_column(default=False)
+
+
 class CoachNote(Base):
+    """Komentarz Coacha: jeden na dzień i zakres, kolejny zastępuje poprzedni."""
+
     __tablename__ = "coach_note"
+    __table_args__ = (Index("ux_coach_note_date_scope", "date", "scope", unique=True),)
 
     id: Mapped[int] = mapped_column(primary_key=True)
     date: Mapped[date] = mapped_column(Date, index=True)
     scope: Mapped[str] = mapped_column(String(8))  # day | week
-    text: Mapped[str] = mapped_column(Text)
+    text: Mapped[str] = mapped_column(Text)  # najważniejszy wniosek
+    body: Mapped[dict | None] = mapped_column(JsonType)  # observations, next_steps
+    facts: Mapped[list | None] = mapped_column(JsonType)  # fakty, które dostał model
+    created_at: Mapped[datetime | None] = mapped_column(TZDateTime, default=utcnow)
     ai_run_id: Mapped[int | None] = mapped_column(ForeignKey("ai_run.id"))
 
 

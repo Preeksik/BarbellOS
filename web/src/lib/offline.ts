@@ -20,6 +20,8 @@ import type { PersistedClient, Persister } from "@tanstack/react-query-persist-c
 import { del, get, set } from "idb-keyval";
 import {
   ApiError,
+  type Coach,
+  type CoachScope,
   type DiaryDay,
   type DiaryEntry,
   type Food,
@@ -131,6 +133,7 @@ export const mutationKeys = {
   trainingSession: ["training", "session"] as const,
   trainingEquipment: ["training", "equipment"] as const,
   trainingTm: ["training", "tm"] as const,
+  coachSettings: ["coach", "settings"] as const,
 };
 
 export interface ProbeInput {
@@ -558,6 +561,32 @@ queryClient.setMutationDefaults(mutationKeys.profilePut, {
     })),
   onSuccess: (response: ProfileResponse) => queryClient.setQueryData(PROFILE_QUERY_KEY, response),
   onError: () => queryClient.invalidateQueries({ queryKey: PROFILE_QUERY_KEY }),
+});
+
+// ---------- Coach ----------
+
+export const coachQueryKey = (scope: CoachScope, date: string) => ["coach", scope, date] as const;
+
+export interface CoachSettingsInput {
+  share_health: boolean;
+}
+
+queryClient.setMutationDefaults(mutationKeys.coachSettings, {
+  // Dwie zmiany zgody zrobione bez sieci muszą dotrzeć w kolejności.
+  scope: { id: "coach-settings" },
+  mutationFn: (body: CoachSettingsInput) => api.put<void>("/api/coach/settings", body),
+  onMutate: async (body: CoachSettingsInput) => {
+    // Trwające pobieranie mogłoby nadpisać wybór starszą odpowiedzią serwera.
+    await queryClient.cancelQueries({ queryKey: ["coach"] });
+    queryClient.setQueriesData<Coach>({ queryKey: ["coach"] }, (old) =>
+      old ? { ...old, ...body } : old,
+    );
+  },
+  onSettled: () => {
+    if (queryClient.isMutating({ mutationKey: mutationKeys.coachSettings }) <= 1) {
+      void queryClient.invalidateQueries({ queryKey: ["coach"] });
+    }
+  },
 });
 
 // ---------- dziennik dnia ----------

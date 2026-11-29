@@ -1,5 +1,6 @@
 import { useIsRestoring, useMutationState, useQuery } from "@tanstack/react-query";
 import { type ReactNode, useEffect, useRef, useState } from "react";
+import { CoachPage } from "./features/coach/CoachPage";
 import { DiaryPage } from "./features/diary/DiaryPage";
 import { AddPage } from "./features/diet/AddPage";
 import { HealthPage } from "./features/health/HealthPage";
@@ -16,6 +17,7 @@ import { toIsoDay } from "./lib/diary";
 const TABS = [
   { id: "diet", label: "Dieta" },
   { id: "training", label: "Trening" },
+  { id: "coach", label: "Coach" },
   { id: "health", label: "Zdrowie" },
   { id: "profile", label: "Profil" },
 ] as const;
@@ -32,6 +34,14 @@ const TAB_ICONS: Record<TabId, ReactNode> = {
   ),
   // Sztanga z boku: gryf i talerze (etap 4).
   training: <path d="M6 7v10M3 10v4M18 7v10M21 10v4M6 12h12" />,
+  // Trzy lampki sędziowskie (etap 5).
+  coach: (
+    <>
+      <circle cx="5" cy="12" r="3" />
+      <circle cx="12" cy="12" r="3" />
+      <circle cx="19" cy="12" r="3" />
+    </>
+  ),
   health: <path d="M3 12h4l2-5 4 10 2-5h6" />,
   profile: (
     <>
@@ -96,6 +106,7 @@ export function App() {
                 />
               ))}
             {tab === "training" && <TrainingPage />}
+            {tab === "coach" && <CoachPage />}
             {tab === "health" && <HealthPage />}
             {tab === "profile" && <ProfilePage />}
           </>

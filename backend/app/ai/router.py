@@ -35,8 +35,10 @@ ROUTES: dict[Task, tuple[tuple[str, Tier], ...]] = {
     Task.LABEL_TO_FOOD: (("gemini", Tier.CHEAP), ("gemini", Tier.MID), ("claude", Tier.CHEAP)),
     Task.TEXT_TO_ITEMS: (("gemini", Tier.CHEAP), ("gemini", Tier.MID), ("claude", Tier.CHEAP)),
     Task.MEAL_PHOTO: (("gemini", Tier.MID), ("gemini", Tier.CHEAP), ("claude", Tier.MID)),
-    Task.DAY_SUMMARY: (("claude", Tier.MID), ("gemini", Tier.MID)),
-    Task.WEEK_REVIEW: (("claude", Tier.STRONG), ("gemini", Tier.MID)),
+    # Coach: Flash-Lite przed Flashem. Komentuje gotowe fakty, odpowiada w ok. 2 s, a Flash
+    # 29.11.2026 cztery razy z rzędu przekroczył 60 s.
+    Task.DAY_SUMMARY: (("claude", Tier.MID), ("gemini", Tier.CHEAP), ("gemini", Tier.MID)),
+    Task.WEEK_REVIEW: (("claude", Tier.STRONG), ("gemini", Tier.CHEAP), ("gemini", Tier.MID)),
     Task.FOOD_QUERY: (("gemini", Tier.CHEAP), ("gemini", Tier.MID), ("claude", Tier.CHEAP)),
     Task.GENERIC_NAMES: (("gemini", Tier.CHEAP), ("gemini", Tier.MID), ("claude", Tier.CHEAP)),
 }

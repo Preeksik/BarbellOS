@@ -1,6 +1,8 @@
-# BarbellOS — dokumentacja techniczna v0.27
+# BarbellOS — dokumentacja techniczna v0.28
 
 Stan: 26.11.2026.
+
+Zmiany w v0.28 (etap 5): zakładka „Coach” z faktami dnia i tygodnia liczonymi w kodzie, komentarz modelu z kontrolą liczb, zgoda na masę ciała (7.3); Flash-Lite przed Flashem w zadaniach Coacha (7); kolumny `coach_note` i tabela `coach_settings` (8).
 
 Zmiany w v0.27: część 2 treningu: podzakładki Sezon, Maksy (cele, TM z sugestiami, wykres e1RM, kalkulator), Start (podejścia, rozgrzewka, data zawodów z dopasowaniem planu, wyniki) i Zasady; arkusz podejść w sesji testu i zawodów; „Zastosuj” na karcie nowego bloku; logika w `core/meet.py`, teksty osobiste w pliku planu (`notes`) (5.4, 5.6).
 
@@ -605,8 +607,8 @@ Klucze i wywołania są na serwerze. Jeden interfejs `AiProvider`, dwie implemen
 | Zdjęcie etykiety → produkt | tani | Gemini Flash-Lite (darmowy) | Gemini Flash, potem Claude Haiku 5.5 |
 | Opis tekstowy → składniki | tani | Gemini Flash-Lite (darmowy) | Gemini Flash, potem Claude Haiku 5.5 |
 | Zdjęcie posiłku → szkic | średni | Gemini Flash (darmowy) | Gemini Flash-Lite, potem Claude Sonnet 5.5 |
-| Podsumowanie dnia | średni | Claude Sonnet 5.5 | Gemini Flash |
-| Przegląd tygodnia | mocny | Claude Opus 5.5 | — |
+| Podsumowanie dnia | średni | Claude Sonnet 5.5 | Gemini Flash-Lite, potem Flash |
+| Przegląd tygodnia | mocny | Claude Opus 5.5 | Gemini Flash-Lite, potem Flash |
 
 **Drugi model Gemini jest zapasem** (od etapu 2): każdy model ma osobny limit i osobne obciążenie. Podczas testów `gemini-3.5-flash-lite` przez kilka minut odpowiadał HTTP 503 „high demand”, a Flash działał. Przeciążenie (HTTP 500–504) jest dodatkowo ponawiane raz po 3 sekundach, zanim router przejdzie do zapasu.
 
@@ -657,8 +659,24 @@ Na ekranie szkicu widać, do czego składnik został dopasowany, i można to zmi
 
 **Prywatność i bezpieczniki.**
 
-- Do API idą agregaty, nie surowe próbki. Przełącznik w ustawieniach wyłącza wysyłanie danych zdrowotnych do modeli.
+- Do API idą agregaty, nie surowe próbki. Danych zdrowotnych Coach nie wysyła, dopóki nie włączysz tego przełącznikiem w zakładce „Coach” (domyślnie wyłączone, 29.11.2026).
 - Coach nie stawia diagnoz; przy utrzymujących się odchyleniach sugeruje konsultację.
+
+### 7.3 Coach (etap 5, od 29.11.2026)
+
+Zakładka „Coach” ma dwa zakresy: dzień i tydzień (7 dni do wybranej daty włącznie). Otwiera się na wczoraj, bo dzisiejszy dziennik zwykle jest niepełny.
+
+- **Fakty liczy kod** (`core/coach.py`). Fakt to gotowe zdanie z liczbami, obszarem i oceną: dobrze, informacja, do sprawdzenia. Fakty są widoczne bez AI i bez klucza. `GET /api/coach/{day|week}/{data}` nie wywołuje modelu.
+- **Dieta:** liczba zapisanych dni, kcal i białko względem celów, błonnik, najniższe pokrycie norm. Dni bez wpisów nie zaniżają średnich. Przy mniej niż 4 zapisanych dniach kod nie ostrzega o jedzeniu, a witamina z dużą luką w danych nie jest niedoborem.
+- **Trening:** sesje z planu, RPE bojów względem zakresu z planu, najlepszy e1RM tygodnia względem 28 dni przed nim (zaokrąglony do 2,5 kg). Dniem treningu jest data zapisu sesji, jeśli jest w ciągu 6 dni od planu; późniejsza poprawka go nie przesuwa.
+- **Zależności:** kcal w dni treningowe i wolne; kcal dnia poprzedzającego sesje z RPE ponad plan i pozostałe (28 dni, co najmniej 3 sesje w grupie). Opisujemy zbieżność, nie przyczynę.
+- **Masa ciała:** trend z Apple Zdrowie, a bez niego z wpisów przy sesjach; tempo względem celu z profilu, zapotrzebowanie z 6.4, od 8 tygodni przed startem różnica do limitu i potrzebne tempo. Tempo ponad 1% masy ciała na tydzień jest nazwane wprost, a na 7 dni przed startem działa próg 2%. Te fakty są oznaczone jako zdrowotne.
+- **Komentarz modelu** powstaje po stuknięciu (`POST` na ten sam adres). Jest jeden na datę i zakres, a nowy zastępuje poprzedni. Notatka pamięta fakty, z których powstała, więc ekran mówi, gdy dane się zmieniły. Wymaga sieci i nie trafia do kolejki offline; zgoda (`PUT /api/coach/settings`) trafia.
+- **Kontrola w kodzie** (`text_problems`): liczba zapisana cyframi, której nie ma w faktach, albo temat spoza zakresu (odwadnianie, sauna, środki moczopędne i przeczyszczające, diagnozy) odrzuca odpowiedź. Jest jedno ponowienie z podanym powodem, potem błąd. Kontrola nie rozumie liczb zapisanych słownie ani błędnie użytej liczby z faktów, dlatego fakty zawsze stoją obok komentarza.
+- **Do modelu nie idą** nazwy produktów, siłownie, notatki ani surowe próbki. Idą nazwy sesji z planu (w widoku dnia).
+- Flash-Lite jest przed Flashem: w próbie 29.11.2026 odpowiadał w 1,5–1,7 s, a Flash cztery razy z rzędu przekroczył 60 s. Liczba tokenów i koszt są w liczniku (7.2).
+
+Ekran „Waga na start” i szablon `meet_week` z opisu poniżej są jeszcze do zrobienia.
 
 **Robienie wagi przed startem.** Aplikacja ma tu pomagać, a nie odmawiać. Liczby nie pochodzą jednak z modelu (zasada 2), tylko z konfiguracji i kodu.
 
@@ -723,7 +741,9 @@ health_daily(date PK, sleep_min, sleep_deep_min, sleep_rem_min, hrv_ms,
              resting_hr, weight_kg, steps, active_kcal, readiness, factors JSONB)
 
 ai_run(id PK, task, provider, model, input_tokens, output_tokens, cost_usd, status, created_at)
-coach_note(id PK, date, scope, text, ai_run_id)       -- 'day' | 'week'
+coach_note(id PK, date, scope, text, body JSONB, facts JSONB, created_at, ai_run_id,
+           UNIQUE(date, scope))         -- 'day' | 'week'; facts: zdania, które dostał model
+coach_settings(id PK = 1, share_health)            -- zgoda na masę ciała w komentarzach (7.3)
 ```
 
 **Historia spożycia jest zamrożona.** Wpis w `meal_entry` przechowuje wartości policzone w chwili zapisu. Poprawienie produktu albo zmiana przepisu działa od tej pory w przód i nie zmienia dziennika wstecz. Gdy produkt miał zwykły błąd w danych, dostępna jest jawna akcja „przelicz wpisy od daty" — świadoma decyzja, a nie efekt uboczny edycji. `food_id` może być pusty dla składników ze zdjęcia, których nie udało się dopasować.
@@ -736,12 +756,13 @@ coach_note(id PK, date, scope, text, ai_run_id)       -- 'day' | 'week'
 backend/
   app/
     api/          auth.py, health.py, diet.py, diary.py, targets.py, meals.py, supplements.py, training.py,
-                  profile.py, ai.py, probe.py, deps.py
+                  profile.py, ai.py, coach.py, probe.py, deps.py
     core/         training.py, season.py, nutrients.py, diary.py, label.py, targets.py, search.py, meals.py, profile.py,
-                  meal_draft.py, ai_cost.py, micros.py, week.py,
+                  meal_draft.py, ai_cost.py, micros.py, week.py, coach.py,
                   energy.py, readiness.py,
                   health_ingest.py, barcode.py                        ← czysta logika z testami
     ai/           provider.py, router.py, schemas.py, json_schema.py, prompts.py, meal_prompts.py,
+                  coach_prompts.py,
                   gemini.py, claude.py
     off/          client.py
     fdc/          client.py (USDA FoodData Central)
@@ -776,7 +797,7 @@ CLAUDE.md         import @AGENTS.md + rzeczy specyficzne dla Claude Code
 | **2. AI w diecie** | Zdjęcie posiłku, opis tekstowy, licznik kosztów (dostawca Claude, gdy pojawi się klucz). Kroki: `docs/etap-2.md` | Posiłek na mieście w mniej niż 30 sekund |
 | **3. Regeneracja** | Pełny skrót, import, trend wagi, wskaźnik regeneracji, adaptacyjne TDEE. **Przeniesiony na koniec** (decyzja z 18.11.2026: opaska będzie później); adaptacyjne zapotrzebowanie z trendu wagi może wejść wcześniej, z ręcznym wpisem wagi | Rano widzisz stan regeneracji (start, gdy opaska dotrze) |
 | **4. Trening** | Przeniesienie planu i dziennika, migracja wpisów. Kroki: `docs/etap-4.md` | Trenujesz z nowej aplikacji, stary plik idzie do archiwum |
-| **5. Coach** | Podsumowanie dnia i tygodnia | Podsumowanie mówi coś, czego sam byś nie zauważył |
+| **5. Coach** | Podsumowanie dnia i tygodnia. Kroki: `docs/etap-5.md` | Podsumowanie mówi coś, czego sam byś nie zauważył |
 | **6. Mikroskładniki** | Dopasowanie do tabel USDA, dziedziczenie, szacunek AI jako zapas, widok tygodnia (zrobione przed etapem 3). Kroki: `docs/etap-6.md` | Pokrycie witamin i minerałów z oznaczeniem pewności |
 
 Kolejność od 18.11.2026: etapy 1, 2 i 6 (dieta, AI, witaminy) są zrobione; dalej wdrożenie, trening (4), Coach (5), a regeneracja (3) na końcu, gdy dotrze opaska.

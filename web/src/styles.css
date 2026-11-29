@@ -373,7 +373,7 @@ td:last-child {
 
 .tabs {
   display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
+  grid-template-columns: repeat(5, minmax(0, 1fr));
   align-items: center;
   padding: 6px 8px calc(env(safe-area-inset-bottom) + 6px);
   border-top: 1px solid var(--chrome-border);
@@ -1866,6 +1866,81 @@ button.supp .suppmix {
   grid-template-columns: 32px 1fr;
 }
 
+
+/* ---------- etap 5: coach (29.11.2026) ---------- */
+
+.coach-scope {
+  margin-bottom: 16px;
+}
+
+.coach-facts {
+  margin: 0 0 24px;
+}
+
+.coach-facts h2 {
+  margin: 0 0 4px;
+  font-family: var(--font-display);
+  font-size: 1.375rem;
+  font-weight: 600;
+  line-height: 1.15;
+}
+
+.coach-facts ul {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.coach-facts li {
+  display: grid;
+  grid-template-columns: 20px minmax(0, 1fr);
+  gap: 12px;
+  padding: 12px 0;
+}
+
+.coach-facts li + li {
+  border-top: 1px solid var(--border);
+}
+
+.coach-facts p {
+  margin: 0;
+  text-wrap: pretty; /* jednostka nie zostaje sama w ostatniej linii */
+}
+
+/* Lampka sędziego: pełna kredowa = dobrze, pusta = informacja, żółta z „!” = do sprawdzenia. */
+.coach-lamp {
+  display: grid;
+  place-items: center;
+  width: 20px;
+  height: 20px;
+  margin-top: 2px;
+  border: 2px solid var(--muted);
+  border-radius: 50%;
+  font-size: 0.8rem;
+  font-weight: 700;
+  line-height: 1;
+}
+
+[data-kind="good"] > .coach-lamp {
+  border-color: var(--text);
+  background: var(--text);
+}
+
+[data-kind="warn"] > .coach-lamp {
+  border-color: var(--warn);
+  background: var(--warn);
+  color: var(--on-chalk);
+}
+
+/* Fiolet: wszystko z AI. */
+.coach-comment {
+  border-left: 4px solid var(--ai);
+}
+
+.coach-comment ul {
+  margin: 0;
+  padding-left: 20px;
+}
 
 /* ---------- etap 4: trening ----------
  * Talerze w kolorach zawodniczych: 25 czerwony, 20 niebieski, 15 żółty, 10 zielony, 5 biały,

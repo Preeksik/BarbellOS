@@ -1,0 +1,362 @@
+"""Coach (etap 5, 29.11.2026): fakty dnia i tygodnia policzone w kodzie oraz komentarz modelu.
+
+Fakty (`core/coach.py`) są widoczne zawsze, także bez klucza AI. Komentarz powstaje dopiero
+po stuknięciu przycisku. Do modelu idą same zdania z faktami: bez nazw produktów, notatek
+i surowych próbek, a dane zdrowotne tylko za zgodą (dokumentacja 7).
+"""
+
+import datetime as dt
+import logging
+from typing import Literal
+from zoneinfo import ZoneInfo
+
+from fastapi import APIRouter, Depends, HTTPException
+from pydantic import BaseModel
+from sqlalchemy import select
+from sqlalchemy.orm import Session
+
+from app.ai.coach_prompts import coach_prompt
+from app.ai.provider import AiResult
+from app.ai.router import AiRouter, AllProvidersFailed, FailureKind, Task
+from app.ai.schemas import CoachArea, CoachComment
+from app.api.deps import get_ai_router, require_user
+from app.api.training import Loaded
+from app.config import Settings, get_settings
+from app.core import coach as core
+from app.core import season
+from app.core.energy import adaptive_tdee, weight_trend
+from app.core.nutrients import MACRO_KEYS
+from app.core.profile import Profile, plan_for
+from app.core.supplements import supplement_daily
+from app.core.targets import active_version, rows_to_goals
+from app.core.week import day_totals, micro_week
+from app.db import repo
+from app.db.models import CoachNote, CoachSettings, HealthSample, UserProfile, utcnow
+from app.db.session import get_db
+
+router = APIRouter(prefix="/api/coach", tags=["coach"], dependencies=[Depends(require_user)])
+log = logging.getLogger(__name__)
+
+Scope = Literal["day", "week"]
+SETTINGS_ID = 1
+WEIGHT_HISTORY_DAYS = 35  # okno trendu (do 21 dni) i pierwsza średnia z 7 dni
+MAX_OBSERVATIONS = 4
+MAX_STEPS = 2
+MAX_TEXT = 500
+ATTEMPTS = 2  # odpowiedź z wymyśloną liczbą: jedno ponowienie, potem błąd
+
+AI_FAILURES: dict[FailureKind, tuple[int, str]] = {
+    FailureKind.NOT_CONFIGURED: (
+        503,
+        "Funkcje AI są wyłączone: na serwerze nie ma klucza GEMINI_API_KEY.",
+    ),
+    FailureKind.RATE_LIMITED: (
+        429,
+        "Darmowy limit modelu jest wyczerpany. Fakty poniżej działają bez niego.",
+    ),
+    FailureKind.INVALID: (502, "Model dał nieprawidłową odpowiedź. Spróbuj ponownie."),
+    FailureKind.ERROR: (502, "Model AI nie odpowiada. Spróbuj ponownie za chwilę."),
+}
+
+
+class FactOut(BaseModel):
+    key: str
+    area: Literal["diet", "training", "weight", "link"]
+    kind: Literal["info", "good", "warn"]
+    text: str
+    health: bool
+
+
+class ObservationOut(BaseModel):
+    area: Literal["diet", "training", "weight", "link"]
+    text: str
+
+
+class NoteOut(BaseModel):
+    headline: str
+    observations: list[ObservationOut]
+    next_steps: list[str]
+    created_at: dt.datetime
+    stale: bool  # fakty zmieniły się od czasu komentarza
+
+
+class CoachOut(BaseModel):
+    scope: Scope
+    date: dt.date
+    facts: list[FactOut]
+    note: NoteOut | None
+    share_health: bool
+
+
+class SettingsBody(BaseModel):
+    share_health: bool
+
+
+def _share_health(db: Session) -> bool:
+    row = db.get(CoachSettings, SETTINGS_ID)
+    return bool(row and row.share_health)
+
+
+def _loaded(db: Session) -> Loaded | None:
+    try:
+        return Loaded(db)
+    except HTTPException:
+        return None  # planu jeszcze nie wgrano
+
+
+def _sessions(data: Loaded, start: dt.date, zone: ZoneInfo) -> list[core.SessionInput]:
+    out = []
+    for slot in season.all_sessions(data.season):
+        if slot.date < start - dt.timedelta(days=core.WEEK_DAYS):
+            continue
+        entry_log = data.logs.get(slot.key) or {}
+        entries = entry_log.get("entries") or {}
+        exercises = slot.day.get("exercises") or []
+        status = season.session_status(exercises, entries)
+        at = entry_log.get("at")
+        saved = at.astimezone(zone).date() if at else None
+        rpe = []
+        for i, ex in enumerate(exercises):
+            planned = core.parse_rpe(ex.get("rpe"))
+            entered = season.number((entries.get(i) or {}).get("rpe"))
+            if ex.get("lift") and ex.get("tier") == "main" and planned and entered:
+                rpe.append(core.RpeSet(ex["lift"], *planned, min(10.0, entered)))
+        out.append(
+            core.SessionInput(
+                title=slot.day.get("title") or slot.day["code"],
+                planned=slot.date,
+                performed=core.performed_date(slot.date, saved) if status != "none" else None,
+                status=status,
+                rpe=rpe,
+            )
+        )
+    return out
+
+
+def _weights(
+    db: Session, data: Loaded | None, start: dt.date, end: dt.date, zone: ZoneInfo
+) -> dict[dt.date, float]:
+    """Masa ciała na dzień: średnia z Apple Zdrowie, a bez niej wpis z sesji treningowej."""
+    first = dt.datetime.combine(start, dt.time(), zone)
+    last = dt.datetime.combine(end + dt.timedelta(days=1), dt.time(), zone)
+    by_day: dict[dt.date, list[float]] = {}
+    for sample in db.scalars(
+        select(HealthSample).where(
+            HealthSample.type == "weight",
+            HealthSample.starts_at >= first,
+            HealthSample.starts_at < last,
+        )
+    ):
+        if sample.value and sample.unit in (None, "", "kg"):
+            by_day.setdefault(sample.starts_at.astimezone(zone).date(), []).append(sample.value)
+    weights = {day: sum(values) / len(values) for day, values in by_day.items()}
+    if data is None:
+        return weights
+    for slot in season.all_sessions(data.season):
+        entry_log = data.logs.get(slot.key) or {}
+        value, at = season.number(entry_log.get("bodyweight")), entry_log.get("at")
+        day = core.performed_date(slot.date, at.astimezone(zone).date() if at else None)
+        if value and start <= day <= end:
+            weights.setdefault(day, value)
+    return weights
+
+
+def _micros(db: Session, end: dt.date) -> list[core.Micro]:
+    start = end - dt.timedelta(days=core.WEEK_DAYS - 1)
+    entries = repo.meal_entries_between(db, start, end)
+    dictionary = {n.id: n for n in repo.nutrients(db)}
+    coverage = micro_week(
+        ({"kcal": e.kcal, "micros": e.micros} for e in entries),
+        {nid: n.rda for nid, n in dictionary.items()},
+        len({e.date for e in entries}),
+        supplement_daily(
+            repo.supplement_intakes_between(db, start, end),
+            repo.supplement_doses(db),
+            core.WEEK_DAYS,
+        ),
+    )
+    return [
+        core.Micro(c.nutrient_id, dictionary[c.nutrient_id].name_pl, c.percent_rda, c.share_missing)
+        for c in coverage
+    ]
+
+
+def _meet(data: Loaded | None) -> core.Meet | None:
+    if data is None:
+        return None
+    limit = season.number((data.plan.get("meta") or {}).get("weight_class_kg"))
+    return core.Meet(data.meet, limit) if limit else None
+
+
+def _pace(db: Session, end: dt.date) -> float | None:
+    row = db.get(UserProfile, 1)
+    if row is None:
+        return None
+    fields = {name: getattr(row, name) for name in Profile.__dataclass_fields__}
+    pace = plan_for(Profile(**fields), end).pace_kg_week
+    return {"lose": -pace, "gain": pace}.get(row.goal, 0.0)
+
+
+def _facts(db: Session, scope: Scope, end: dt.date, zone: ZoneInfo) -> list[core.Fact]:
+    start = end - dt.timedelta(days=core.HISTORY_DAYS - 1)
+    data = _loaded(db)
+    entries = repo.meal_entries_between(db, start, end)
+    totals = day_totals(
+        [start + dt.timedelta(days=i) for i in range(core.HISTORY_DAYS)],
+        ({"date": e.date, **{k: getattr(e, k) for k in MACRO_KEYS}} for e in entries),
+    )
+    versions = repo.target_versions(db)
+    goals_by_version: dict[dt.date, dict] = {}
+
+    def goals(day: dt.date) -> dict:
+        version = active_version(versions, day)
+        if version is None:
+            return {}
+        if version not in goals_by_version:
+            goals_by_version[version] = rows_to_goals(repo.target_rows(db, version))
+        return goals_by_version[version]
+
+    weights = _weights(db, data, end - dt.timedelta(days=WEIGHT_HISTORY_DAYS - 1), end, zone)
+    built = core.CoachInput(
+        end=end,
+        days=[core.DayInput(d.date, d.entries, d.totals, goals(d.date)) for d in totals],
+        sessions=_sessions(data, start, zone) if data else [],
+        points=data.points if data else [],
+        micros=_micros(db, end) if scope == "week" else [],
+        weights=weights,
+        tdee=adaptive_tdee(
+            {d.date: d.totals["kcal"] for d in totals if d.entries > 0}, weight_trend(weights)
+        ),
+        pace_kg_week=_pace(db, end),
+        meet=_meet(data),
+    )
+    return core.day_facts(built) if scope == "day" else core.week_facts(built)
+
+
+def _note(db: Session, scope: Scope, date: dt.date) -> CoachNote | None:
+    return db.scalars(
+        select(CoachNote).where(CoachNote.scope == scope, CoachNote.date == date)
+    ).first()
+
+
+def _out(db: Session, scope: Scope, date: dt.date, facts: list[core.Fact]) -> CoachOut:
+    share = _share_health(db)
+    row = _note(db, scope, date)
+    note = None
+    if row is not None and row.body is not None:
+        sent = [f.text for f in core.facts_for_model(facts, share)]
+        note = NoteOut(
+            headline=row.text,
+            observations=row.body["observations"],
+            next_steps=row.body["next_steps"],
+            created_at=row.created_at,
+            stale=row.facts != sent,
+        )
+    return CoachOut(
+        scope=scope,
+        date=date,
+        facts=[FactOut(**vars(f)) for f in facts],
+        note=note,
+        share_health=share,
+    )
+
+
+def _zone(settings: Settings = Depends(get_settings)) -> ZoneInfo:
+    return ZoneInfo(settings.default_timezone)
+
+
+@router.put("/settings", status_code=204)
+def put_settings(body: SettingsBody, db: Session = Depends(get_db)) -> None:
+    """Zgoda na dane zdrowotne w komentarzach (idempotentne)."""
+    row = db.get(CoachSettings, SETTINGS_ID)
+    if row is None:
+        db.add(CoachSettings(id=SETTINGS_ID, share_health=body.share_health))
+    else:
+        row.share_health = body.share_health
+    db.commit()
+
+
+@router.get("/{scope}/{date}", response_model=CoachOut)
+def get_coach(
+    scope: Scope, date: dt.date, db: Session = Depends(get_db), zone: ZoneInfo = Depends(_zone)
+) -> CoachOut:
+    """Fakty i zapisany komentarz. Nie wywołuje modelu. Tydzień to 7 dni do `date` włącznie."""
+    return _out(db, scope, date, _facts(db, scope, date, zone))
+
+
+def _clean(result: AiResult) -> CoachComment:
+    """Przycina odpowiedź: treść ma się mieścić na ekranie telefonu."""
+    raw: CoachComment = result.data
+    return CoachComment(
+        headline=raw.headline.strip()[:MAX_TEXT],
+        observations=[
+            o.model_copy(update={"text": o.text.strip()[:MAX_TEXT]})
+            for o in raw.observations
+            if o.text.strip()
+        ][:MAX_OBSERVATIONS],
+        next_steps=[s.strip()[:MAX_TEXT] for s in raw.next_steps if s.strip()][:MAX_STEPS],
+    )
+
+
+@router.post("/{scope}/{date}", response_model=CoachOut)
+def comment(
+    scope: Scope,
+    date: dt.date,
+    db: Session = Depends(get_db),
+    ai: AiRouter = Depends(get_ai_router),
+    zone: ZoneInfo = Depends(_zone),
+) -> CoachOut:
+    """Nowy komentarz modelu do faktów; zastępuje poprzedni dla tego dnia i zakresu."""
+    facts = _facts(db, scope, date, zone)
+    share = _share_health(db)
+    sent = core.facts_for_model(facts, share)
+    if not sent:
+        raise HTTPException(422, "Za mało danych: nie ma czego skomentować.")
+    task = Task.DAY_SUMMARY if scope == "day" else Task.WEEK_REVIEW
+    problems: list[str] = []
+    for _ in range(ATTEMPTS):
+        try:
+            result = ai.run(task, coach_prompt(scope, sent, problems), CoachComment)
+        except AllProvidersFailed as exc:
+            log.warning("Komentarz Coacha nieudany: %s", exc)
+            for failure in exc.called:
+                repo.log_ai_run(db, task, failure.provider, "", failure.kind)
+            status, message = AI_FAILURES[exc.kind]
+            raise HTTPException(status, message) from exc
+        note = _clean(result)
+        texts = [note.headline, *(o.text for o in note.observations), *note.next_steps]
+        problems = core.text_problems(texts, sent)
+        if not note.headline:
+            problems.append("pusta odpowiedź")
+        run = repo.log_ai_run(
+            db,
+            task,
+            result.provider,
+            result.model,
+            "invalid" if problems else "ok",
+            result.input_tokens,
+            result.output_tokens,
+        )
+        if not problems:
+            break
+        log.warning("Komentarz Coacha odrzucony: %s", "; ".join(problems))
+    else:
+        raise HTTPException(
+            502, "Model użył liczb albo tematów spoza faktów, więc odrzuciłem jego komentarz."
+        )
+    row = _note(db, scope, date)
+    if row is None:
+        row = CoachNote(date=date, scope=scope)
+        db.add(row)
+    row.text = note.headline
+    row.body = {
+        "observations": [
+            {"area": CoachArea(o.area).value, "text": o.text} for o in note.observations
+        ],
+        "next_steps": note.next_steps,
+    }
+    row.facts = [f.text for f in sent]
+    row.created_at = utcnow()
+    row.ai_run_id = run.id
+    db.commit()
+    return _out(db, scope, date, facts)
