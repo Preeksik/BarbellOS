@@ -321,6 +321,71 @@ export interface MealDraft {
   warnings: string[];
 }
 
+export interface WeightEntry {
+  date: string;
+  kg: number;
+  source: "manual" | "health" | "session";
+  /** Średnia z 7 dni; null, gdy wpis jeszcze czeka na wysłanie. */
+  trend: number | null;
+}
+
+export type StartState =
+  | "past"
+  | "no_weight"
+  | "within"
+  | "early"
+  | "diet"
+  | "fast"
+  | "final"
+  | "beyond";
+
+export interface WeightStart {
+  state: StartState;
+  meet_name: string;
+  meet_date: string;
+  days: number;
+  limit_kg: number;
+  trend_kg: number | null;
+  over_kg: number | null;
+  pace_needed: number | null;
+  max_pace: number | null;
+  projected_kg: number | null;
+  warnings_from: string;
+  message: string;
+  options: string[];
+}
+
+export interface Weight {
+  entries: WeightEntry[];
+  trend_kg: number | null;
+  rate_week: number | null;
+  start: WeightStart | null;
+}
+
+export type MeetField = "food" | "sodium" | "fluids" | "after";
+
+export type MeetTemplateDay = { days_before: number; target_kg: number | null } & Record<
+  MeetField,
+  string
+>;
+
+export interface MeetPlanDay {
+  date: string;
+  days_before: number;
+  target_kg: number | null;
+  weight_kg: number | null;
+  diff_kg: number | null;
+  items: { field: MeetField; label: string; text: string; done: boolean }[];
+}
+
+export interface MeetWeek {
+  meet_date: string | null;
+  threshold_percent: number;
+  fields: Record<MeetField, string>;
+  template: MeetTemplateDay[];
+  days: MeetPlanDay[];
+}
+
 export type CoachScope = "day" | "week";
 export type CoachArea = "diet" | "training" | "weight" | "link";
 export type CoachKind = "info" | "good" | "warn";

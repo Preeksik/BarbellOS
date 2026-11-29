@@ -291,6 +291,13 @@ class Loaded:
         raise HTTPException(404, f"Nie ma sesji {key} w planie.")
 
 
+def load_or_none(db: Session) -> Loaded | None:
+    """Jak `Loaded`, ale bez błędu, gdy planu jeszcze nie wgrano."""
+    if db.scalars(select(Plan.id)).first() is None:
+        return None
+    return Loaded(db)
+
+
 def _entry_dict(row: SetLog) -> dict:
     out: dict[str, Any] = {"kg": row.kg, "reps": row.reps, "rpe": row.rpe}
     if row.done:

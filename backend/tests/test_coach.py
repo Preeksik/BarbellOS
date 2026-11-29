@@ -18,13 +18,12 @@ from app.core.coach import (
     facts_for_model,
     numbers_in,
     parse_rpe,
-    performed_date,
     rpe_over,
     text_problems,
     week_facts,
 )
 from app.core.energy import TdeeEstimate
-from app.core.season import LiftPoint
+from app.core.season import LiftPoint, performed_date
 from app.db.models import HealthSample, Nutrient
 from tests.training_plan import make_plan
 

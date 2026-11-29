@@ -15,9 +15,10 @@ from dataclasses import dataclass, field
 from statistics import mean
 from typing import Literal
 
-from app.core.energy import TdeeEstimate, weight_trend
-from app.core.profile import MAX_LOSS_SHARE_PER_WEEK
+from app.core.energy import TdeeEstimate, weight_rate
+from app.core.meet_weight import DEFAULT_THRESHOLD, start_status
 from app.core.season import LiftPoint
+from app.core.text_pl import num, signed
 from app.core.training import round_to_step
 
 Area = Literal["diet", "training", "weight", "link"]
@@ -39,14 +40,7 @@ MICRO_LOW_PERCENT = 70.0
 MICRO_MAX_MISSING = 0.3  # przy większych brakach danych niskie pokrycie to brak wiedzy
 MICRO_LIMIT = 3
 MICRO_SKIP = {"sodium"}  # niski sód w dzienniku to zwykle niewpisana sól
-WEIGHT_FRESH_DAYS = 7
-WEIGHT_MIN_GAP = 10
-WEIGHT_MAX_GAP = 21
-WEIGHT_MIN_POINTS = 4
 PACE_TOLERANCE = 0.2  # kg na tydzień
-MEET_WINDOW_DAYS = 56
-MEET_LAST_DAYS = 7
-MEET_OVER_SHARE = 0.02  # dokumentacja 7, do potwierdzenia z trenerem
 
 
 @dataclass(frozen=True)
@@ -95,6 +89,7 @@ class Micro:
 class Meet:
     date: dt.date
     limit_kg: float
+    threshold_percent: float = DEFAULT_THRESHOLD
 
 
 @dataclass(frozen=True)
@@ -110,17 +105,11 @@ class CoachInput:
     tdee: TdeeEstimate | None = None
     pace_kg_week: float | None = None  # ze znakiem: ujemne = redukcja; None = brak profilu
     meet: Meet | None = None
+    # Poranna waga i plan z szablonu tygodnia startowego na dzień `end`.
+    meet_day: tuple[float, float] | None = None
 
 
 # ---------------------------------------------------------------- pomocnicze
-
-
-def num(value: float, digits: int = 0) -> str:
-    """Liczba po polsku, bez zbędnych zer i bez separatora tysięcy."""
-    text = f"{round(value, digits):.{digits}f}"
-    if "." in text:
-        text = text.rstrip("0").rstrip(".")
-    return ("0" if text == "-0" else text).replace(".", ",")
 
 
 def parse_rpe(value: object) -> tuple[float, float] | None:
@@ -140,13 +129,6 @@ def rpe_over(item: RpeSet) -> float:
     if item.rpe > item.high:
         return item.rpe - item.high
     return min(0.0, item.rpe - item.low)
-
-
-def performed_date(planned: dt.date, saved: dt.date | None) -> dt.date:
-    """Dzień treningu: data zapisu, gdy jest blisko planu; późniejsza poprawka się nie liczy."""
-    if saved is not None and abs((saved - planned).days) < WEEK_DAYS:
-        return saved
-    return planned
 
 
 def _logged(days: Iterable[DayInput]) -> list[DayInput]:
@@ -372,27 +354,21 @@ def _training_week(data: CoachInput, start: dt.date) -> list[Fact]:
 
 
 def _weight(data: CoachInput) -> list[Fact]:
-    trend = {d: w for d, w in weight_trend(data.weights).items() if d <= data.end}
-    if not trend:
+    rate = weight_rate(data.weights, data.end)
+    if rate is None:
         return []
-    last = max(trend)
-    if (data.end - last).days > WEIGHT_FRESH_DAYS:
-        return []
-    now = trend[last]
     facts = []
-    earlier = [d for d in trend if WEIGHT_MIN_GAP <= (last - d).days <= WEIGHT_MAX_GAP]
-    if earlier:
-        base = min(earlier, key=lambda d: abs((last - d).days - 14))
-        points = sum(1 for d in data.weights if base <= d <= last)
-        if points >= WEIGHT_MIN_POINTS:
-            rate = (now - trend[base]) / (last - base).days * 7
-            text = f"Trend masy ciała {num(now, 1)} kg, zmiana {_signed(rate)} kg na tydzień"
-            kind: Kind = "info"
-            if data.pace_kg_week is not None:
-                text += f" przy celu {_signed(data.pace_kg_week)} kg"
-                tolerance = max(PACE_TOLERANCE, abs(data.pace_kg_week) / 2)
-                kind = "warn" if abs(rate - data.pace_kg_week) > tolerance else "good"
-            facts.append(Fact("weight.trend", "weight", kind, text + ".", health=True))
+    if rate.per_week is not None:
+        text = (
+            f"Trend masy ciała {num(rate.trend_kg, 1)} kg, "
+            f"zmiana {signed(rate.per_week)} kg na tydzień"
+        )
+        kind: Kind = "info"
+        if data.pace_kg_week is not None:
+            text += f" przy celu {signed(data.pace_kg_week)} kg"
+            tolerance = max(PACE_TOLERANCE, abs(data.pace_kg_week) / 2)
+            kind = "warn" if abs(rate.per_week - data.pace_kg_week) > tolerance else "good"
+        facts.append(Fact("weight.trend", "weight", kind, text + ".", health=True))
     if data.tdee is not None:
         facts.append(
             Fact(
@@ -404,41 +380,37 @@ def _weight(data: CoachInput) -> list[Fact]:
                 health=True,
             )
         )
-    facts += _meet(data, now)
+    if data.meet is not None and data.meet.date > data.end:
+        status = start_status(
+            rate.trend_kg,
+            rate.per_week,
+            data.meet.date,
+            data.meet.limit_kg,
+            data.end,
+            data.meet.threshold_percent,
+        )
+        if status.state in ("diet", "fast", "final", "beyond"):
+            kind = "info" if status.state == "final" else "warn"
+            facts.append(Fact("weight.meet", "weight", kind, status.message, health=True))
     return facts
 
 
-def _signed(value: float) -> str:
-    text = num(value, 2)
-    return text if text.startswith("-") or text == "0" else f"+{text}"
-
-
-def _meet(data: CoachInput, trend_kg: float) -> list[Fact]:
-    if data.meet is None:
+def _meet_day(data: CoachInput) -> list[Fact]:
+    """Poranna waga wobec planu z szablonu, który wpisał użytkownik."""
+    if data.meet_day is None:
         return []
-    days = (data.meet.date - data.end).days
-    over = trend_kg - data.meet.limit_kg
-    if not 0 < days <= MEET_WINDOW_DAYS or over <= 0:
-        return []
-    limit = num(data.meet.limit_kg, 1)
-    if days <= MEET_LAST_DAYS and over > MEET_OVER_SHARE * trend_kg:
-        text = (
-            f"Do startu {days} dni, trend jest {num(over, 1)} kg powyżej limitu {limit} kg. "
-            "To więcej, niż obejmuje szablon tygodnia startowego: start w wyższej kategorii "
-            "albo decyzja z trenerem."
-        )
-    else:
-        rate = over / days * 7
-        text = (
-            f"Do startu {days} dni, trend jest {num(over, 1)} kg powyżej limitu {limit} kg: "
-            f"samą dietą trzeba średnio {num(rate, 2)} kg na tydzień."
-        )
-        if rate > MAX_LOSS_SHARE_PER_WEEK * trend_kg:
-            text += (
-                f" To szybciej niż {num(MAX_LOSS_SHARE_PER_WEEK * 100)}% masy ciała na tydzień, "
-                "czyli więcej, niż dopuszcza plan żywieniowy."
-            )
-    return [Fact("weight.meet", "weight", "warn", text, health=True)]
+    kg, target = data.meet_day
+    diff = kg - target
+    if abs(diff) < 0.05:
+        text = f"Poranna waga {num(kg, 1)} kg, zgodnie z planem na ten dzień."
+        return [Fact("weight.meet_day", "weight", "good", text, health=True)]
+    side = "powyżej" if diff > 0 else "poniżej"
+    text = (
+        f"Poranna waga {num(kg, 1)} kg, o {num(abs(diff), 1)} kg {side} "
+        f"planu na ten dzień ({num(target, 1)} kg)."
+    )
+    kind: Kind = "warn" if diff > 0 else "info"
+    return [Fact("weight.meet_day", "weight", kind, text, health=True)]
 
 
 # ---------------------------------------------------------------- zestawienia
@@ -516,7 +488,7 @@ def day_facts(data: CoachInput) -> list[Fact]:
             facts.append(
                 Fact("training.session", "training", "info", f"Sesja „{s.title}” bez wpisów.")
             )
-    return facts + _weight(data)
+    return facts + _meet_day(data) + _weight(data)
 
 
 def facts_for_model(facts: Iterable[Fact], share_health: bool) -> list[Fact]:

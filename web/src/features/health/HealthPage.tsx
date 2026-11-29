@@ -1,5 +1,6 @@
 import { useQuery } from "@tanstack/react-query";
 import { type HealthTypeSummary, api } from "../../lib/api";
+import { WeightView } from "./WeightView";
 
 // Nazwa musi być identyczna z nazwą skrótu w aplikacji Skróty (shortcuts/README.md).
 const SHORTCUT_NAME = "BarbellOS Sync";
@@ -17,8 +18,17 @@ const TYPE_LABELS: Record<string, string> = {
   spo2: "SpO2",
 };
 
-/** Próba B: co i kiedy dotarło z Apple Health przez automatyzację Skrótów. */
 export function HealthPage() {
+  return (
+    <>
+      <WeightView />
+      <AppleHealth />
+    </>
+  );
+}
+
+/** Próba B: co i kiedy dotarło z Apple Health przez automatyzację Skrótów. */
+function AppleHealth() {
   const summary = useQuery({
     queryKey: ["health-summary"],
     queryFn: () => api.get<HealthTypeSummary[]>("/api/health/summary"),

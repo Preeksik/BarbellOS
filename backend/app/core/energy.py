@@ -19,6 +19,35 @@ def weight_trend(weights: Mapping[date, float], window: int = 7) -> dict[date, f
     return trend
 
 
+FRESH_DAYS = 7  # starszy ostatni pomiar nie mówi, ile ważysz teraz
+RATE_MIN_GAP = 10
+RATE_MAX_GAP = 21
+RATE_MIN_POINTS = 4
+
+
+@dataclass(frozen=True)
+class WeightRate:
+    trend_kg: float
+    per_week: float | None  # None, gdy pomiarów jest za mało na tempo
+
+
+def weight_rate(weights: Mapping[date, float], end: date) -> WeightRate | None:
+    """Trend na `end` i jego zmiana na tydzień z ok. 14 dni. None bez świeżego pomiaru."""
+    trend = weight_trend({d: w for d, w in weights.items() if d <= end})
+    if not trend:
+        return None
+    last = max(trend)
+    if (end - last).days > FRESH_DAYS:
+        return None
+    earlier = [d for d in trend if RATE_MIN_GAP <= (last - d).days <= RATE_MAX_GAP]
+    if not earlier:
+        return WeightRate(trend[last], None)
+    base = min(earlier, key=lambda d: abs((last - d).days - 14))
+    if sum(1 for d in trend if base <= d <= last) < RATE_MIN_POINTS:
+        return WeightRate(trend[last], None)
+    return WeightRate(trend[last], (trend[last] - trend[base]) / (last - base).days * 7)
+
+
 @dataclass(frozen=True)
 class TdeeEstimate:
     tdee_kcal: float

@@ -1,6 +1,8 @@
-# BarbellOS — dokumentacja techniczna v0.28
+# BarbellOS — dokumentacja techniczna v0.29
 
 Stan: 26.11.2026.
+
+Zmiany w v0.29: ekran „Waga na start” w zakładce „Zdrowie”: ręczna poranna waga, trend, różnica do limitu, szablon tygodnia startowego (7.4); wspólne pomiary masy ciała dla Coacha (7.3); tabele `body_weight`, `meet_week`, `meet_week_check` (8).
 
 Zmiany w v0.28 (etap 5): zakładka „Coach” z faktami dnia i tygodnia liczonymi w kodzie, komentarz modelu z kontrolą liczb, zgoda na masę ciała (7.3); Flash-Lite przed Flashem w zadaniach Coacha (7); kolumny `coach_note` i tabela `coach_settings` (8).
 
@@ -670,13 +672,22 @@ Zakładka „Coach” ma dwa zakresy: dzień i tydzień (7 dni do wybranej daty 
 - **Dieta:** liczba zapisanych dni, kcal i białko względem celów, błonnik, najniższe pokrycie norm. Dni bez wpisów nie zaniżają średnich. Przy mniej niż 4 zapisanych dniach kod nie ostrzega o jedzeniu, a witamina z dużą luką w danych nie jest niedoborem.
 - **Trening:** sesje z planu, RPE bojów względem zakresu z planu, najlepszy e1RM tygodnia względem 28 dni przed nim (zaokrąglony do 2,5 kg). Dniem treningu jest data zapisu sesji, jeśli jest w ciągu 6 dni od planu; późniejsza poprawka go nie przesuwa.
 - **Zależności:** kcal w dni treningowe i wolne; kcal dnia poprzedzającego sesje z RPE ponad plan i pozostałe (28 dni, co najmniej 3 sesje w grupie). Opisujemy zbieżność, nie przyczynę.
-- **Masa ciała:** trend z Apple Zdrowie, a bez niego z wpisów przy sesjach; tempo względem celu z profilu, zapotrzebowanie z 6.4, od 8 tygodni przed startem różnica do limitu i potrzebne tempo. Tempo ponad 1% masy ciała na tydzień jest nazwane wprost, a na 7 dni przed startem działa próg 2%. Te fakty są oznaczone jako zdrowotne.
+- **Masa ciała:** pomiary z 7.4, tempo względem celu z profilu, zapotrzebowanie z 6.4, od 8 tygodni przed startem stan wagi na start (7.4), a w tygodniu startowym poranna waga wobec planu na dany dzień. Te fakty są oznaczone jako zdrowotne. Treści szablonu tygodnia startowego model nie dostaje.
 - **Komentarz modelu** powstaje po stuknięciu (`POST` na ten sam adres). Jest jeden na datę i zakres, a nowy zastępuje poprzedni. Notatka pamięta fakty, z których powstała, więc ekran mówi, gdy dane się zmieniły. Wymaga sieci i nie trafia do kolejki offline; zgoda (`PUT /api/coach/settings`) trafia.
 - **Kontrola w kodzie** (`text_problems`): liczba zapisana cyframi, której nie ma w faktach, albo temat spoza zakresu (odwadnianie, sauna, środki moczopędne i przeczyszczające, diagnozy) odrzuca odpowiedź. Jest jedno ponowienie z podanym powodem, potem błąd. Kontrola nie rozumie liczb zapisanych słownie ani błędnie użytej liczby z faktów, dlatego fakty zawsze stoją obok komentarza.
 - **Do modelu nie idą** nazwy produktów, siłownie, notatki ani surowe próbki. Idą nazwy sesji z planu (w widoku dnia).
 - Flash-Lite jest przed Flashem: w próbie 29.11.2026 odpowiadał w 1,5–1,7 s, a Flash cztery razy z rzędu przekroczył 60 s. Liczba tokenów i koszt są w liczniku (7.2).
 
-Ekran „Waga na start” i szablon `meet_week` z opisu poniżej są jeszcze do zrobienia.
+### 7.4 Waga na start (od 30.11.2026)
+
+Zakładka „Zdrowie”, logika w `core/meet_weight.py`, pomiary w `services/weights.py`.
+
+- **Pomiar:** jeden na dzień. Poranny wpis ręczny (`PUT /api/weight/{data}`, działa bez sieci) ma pierwszeństwo przed Apple Zdrowie (średnia z dnia), a ono przed wagą wpisaną przy treningu. Usunięcie wpisu ręcznego przywraca pomiar z niższego źródła.
+- **Trend i tempo:** średnia z 7 dni; tempo z ok. 14 dni (od 10 do 21) przy co najmniej 4 pomiarach. Pomiar starszy niż 7 dni nie jest trendem.
+- **Stan** (`start_status`), z datą zawodów z ustawień planu i limitem z pliku planu: w limicie; wcześniej niż 8 tygodni przed startem (sama informacja); dieta wystarczy; potrzebne tempo ponad 1% masy ciała na tydzień; ostatnie 7 dni w granicach szablonu albo ponad próg. Próg ostatniego tygodnia ustawia użytkownik (0,5–5%, domyślnie 2%).
+- **Prognoza** na dzień startu przy obecnym tempie jest pokazywana od 8 tygodni przed startem.
+- **Szablon tygodnia startowego** (`/api/meet-week`): od 7 dni przed startem do dnia startu, na każdy dzień waga w planie i pola Jedzenie, Sód, Płyny, Po ważeniu. Pola są puste, dopóki użytkownik ich nie wypełni; aplikacja niczego nie proponuje i nie przelicza. Zamiast pliku jest wiersz w bazie, bo wypełnia się go na telefonie. Szablon rozkłada na daty serwer, więc zmiana daty zawodów przesuwa dni.
+- **Odhaczanie** (`PUT /api/meet-week/checks/{data}/{pole}`) działa bez sieci. Wagę w planie porównujemy tylko z poranną (ręczną albo z Apple Zdrowie), nie z wagą z treningu.
 
 **Robienie wagi przed startem.** Aplikacja ma tu pomagać, a nie odmawiać. Liczby nie pochodzą jednak z modelu (zasada 2), tylko z konfiguracji i kodu.
 
@@ -744,6 +755,10 @@ ai_run(id PK, task, provider, model, input_tokens, output_tokens, cost_usd, stat
 coach_note(id PK, date, scope, text, body JSONB, facts JSONB, created_at, ai_run_id,
            UNIQUE(date, scope))         -- 'day' | 'week'; facts: zdania, które dostał model
 coach_settings(id PK = 1, share_health)            -- zgoda na masę ciała w komentarzach (7.3)
+
+body_weight(date PK, kg, updated_at)               -- poranna waga wpisana ręcznie (7.4)
+meet_week(id PK = 1, threshold_percent, days JSONB, updated_at)   -- szablon tygodnia startowego
+meet_week_check(date, field, PRIMARY KEY(date, field))            -- wiersz = odhaczone
 ```
 
 **Historia spożycia jest zamrożona.** Wpis w `meal_entry` przechowuje wartości policzone w chwili zapisu. Poprawienie produktu albo zmiana przepisu działa od tej pory w przód i nie zmienia dziennika wstecz. Gdy produkt miał zwykły błąd w danych, dostępna jest jawna akcja „przelicz wpisy od daty" — świadoma decyzja, a nie efekt uboczny edycji. `food_id` może być pusty dla składników ze zdjęcia, których nie udało się dopasować.
@@ -756,9 +771,9 @@ coach_settings(id PK = 1, share_health)            -- zgoda na masę ciała w ko
 backend/
   app/
     api/          auth.py, health.py, diet.py, diary.py, targets.py, meals.py, supplements.py, training.py,
-                  profile.py, ai.py, coach.py, probe.py, deps.py
+                  profile.py, ai.py, coach.py, weight.py, probe.py, deps.py
     core/         training.py, season.py, nutrients.py, diary.py, label.py, targets.py, search.py, meals.py, profile.py,
-                  meal_draft.py, ai_cost.py, micros.py, week.py, coach.py,
+                  meal_draft.py, ai_cost.py, micros.py, week.py, coach.py, meet_weight.py, text_pl.py,
                   energy.py, readiness.py,
                   health_ingest.py, barcode.py                        ← czysta logika z testami
     ai/           provider.py, router.py, schemas.py, json_schema.py, prompts.py, meal_prompts.py,
@@ -766,7 +781,7 @@ backend/
                   gemini.py, claude.py
     off/          client.py
     fdc/          client.py (USDA FoodData Central)
-    services/     micros_fill.py (automatyczne uzupełnianie witamin: sieć + baza)
+    services/     micros_fill.py (automatyczne uzupełnianie witamin: sieć + baza), weights.py (pomiary masy ciała)
     db/           models.py, repo.py, session.py, migrations/
     tools/        seed.py, hash_password.py
     config.py, security.py, main.py

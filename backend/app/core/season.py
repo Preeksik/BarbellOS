@@ -382,6 +382,13 @@ def current_week(season: Sequence[WeekSlot], today: dt.date) -> int | None:
     return None
 
 
+def performed_date(planned: dt.date, saved: dt.date | None) -> dt.date:
+    """Dzień treningu: data zapisu, gdy jest blisko planu; późniejsza poprawka się nie liczy."""
+    if saved is not None and abs((saved - planned).days) < 7:
+        return saved
+    return planned
+
+
 def number(value: object) -> float | None:
     """Liczba z wpisu: liczba albo tekst z przecinkiem; reszta to brak (`num`)."""
     if value is None or isinstance(value, bool):

@@ -1942,6 +1942,132 @@ button.supp .suppmix {
   padding-left: 20px;
 }
 
+/* ---------- waga na start (30.11.2026) ---------- */
+
+.wt-now {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px 12px;
+}
+
+.wt-now strong {
+  font-family: var(--font-display);
+  font-size: 2.5rem;
+  font-weight: 600;
+  line-height: 1;
+}
+
+.wt-form {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.wt-chart svg {
+  display: block;
+  width: 100%;
+  touch-action: pan-y;
+}
+
+.wt-chart text {
+  fill: var(--muted);
+  font-family: var(--font-body);
+  font-size: 10px;
+}
+
+.wt-chart polyline {
+  fill: none;
+  stroke: var(--text);
+  stroke-width: 2;
+  stroke-linejoin: round;
+}
+
+.wt-chart circle {
+  fill: var(--muted);
+}
+
+.wt-chart .wt-grid {
+  stroke: var(--border);
+}
+
+.wt-chart .wt-limit {
+  stroke: var(--warn);
+  stroke-dasharray: 4 3;
+}
+
+.wt-chart .wt-cross {
+  stroke: var(--text);
+}
+
+.wt-status {
+  display: grid;
+  grid-template-columns: 20px minmax(0, 1fr);
+  gap: 12px;
+}
+
+.wt-options {
+  margin: 0;
+  padding-left: 20px;
+}
+
+.wt-week > summary h2 {
+  display: inline;
+  color: var(--text);
+}
+
+.wt-week[open] > summary {
+  margin-bottom: 12px;
+}
+
+.wt-week > :not(summary) + * {
+  margin-top: 12px;
+}
+
+.wt-day {
+  padding: 12px 0;
+  border-top: 1px solid var(--border);
+}
+
+.wt-day.today {
+  padding-left: 10px;
+  border-left: 4px solid var(--green);
+}
+
+label.wt-item {
+  display: grid;
+  grid-template-columns: 24px minmax(0, 1fr);
+  align-items: start;
+  gap: 12px;
+  min-height: 44px;
+  padding: 8px 0;
+  white-space: pre-line;
+}
+
+.wt-item input {
+  width: 22px;
+  height: 22px;
+  min-height: 0;
+  margin: 0;
+  accent-color: var(--green);
+}
+
+.wt-edit {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin: 12px 0 0;
+  padding: 12px 0 0;
+  border: 0;
+  border-top: 1px solid var(--border);
+}
+
+.wt-edit legend {
+  float: left;
+  width: 100%;
+  font-weight: 600;
+}
+
 /* ---------- etap 4: trening ----------
  * Talerze w kolorach zawodniczych: 25 czerwony, 20 niebieski, 15 żółty, 10 zielony, 5 biały,
  * 2,5 czarny, 1,25 chrom. To jedyny wyrazisty element ekranu; reszta to karty i pola Diety.

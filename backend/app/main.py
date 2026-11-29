@@ -22,6 +22,7 @@ from app.api import (
     targets,
     training,
     training_plan,
+    weight,
 )
 from app.config import Settings, get_settings
 
@@ -61,6 +62,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         training,
         training_plan,
         profile,
+        weight,
         ai,
         coach,
         probe,

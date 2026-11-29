@@ -341,6 +341,36 @@ class HealthSample(Base):
     )
 
 
+class BodyWeight(Base):
+    """Poranna waga wpisana ręcznie. Ma pierwszeństwo przed Apple Zdrowie."""
+
+    __tablename__ = "body_weight"
+
+    date: Mapped[date] = mapped_column(Date, primary_key=True)
+    kg: Mapped[float]
+    updated_at: Mapped[datetime] = mapped_column(TZDateTime, default=utcnow, onupdate=utcnow)
+
+
+class MeetWeek(Base):
+    """Szablon tygodnia startowego. Wartości wpisuje użytkownik. Jeden wiersz."""
+
+    __tablename__ = "meet_week"
+
+    id: Mapped[int] = mapped_column(primary_key=True)  # zawsze 1
+    threshold_percent: Mapped[float]
+    days: Mapped[list] = mapped_column(JsonType)  # [{days_before, target_kg, food, …}]
+    updated_at: Mapped[datetime] = mapped_column(TZDateTime, default=utcnow, onupdate=utcnow)
+
+
+class MeetWeekCheck(Base):
+    """Odhaczona pozycja tygodnia startowego. Wiersz jest = zrobione."""
+
+    __tablename__ = "meet_week_check"
+
+    date: Mapped[date] = mapped_column(Date, primary_key=True)
+    field: Mapped[str] = mapped_column(String(16), primary_key=True)
+
+
 class HealthDaily(Base):
     __tablename__ = "health_daily"
 

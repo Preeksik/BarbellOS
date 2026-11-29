@@ -28,6 +28,9 @@ import {
   type FoodCreateBody,
   type FoodUpdateBody,
   type Meal,
+  type MeetField,
+  type MeetTemplateDay,
+  type MeetWeek,
   NetworkError,
   type Per100,
   type Probe,
@@ -38,10 +41,12 @@ import {
   type TrainingEntry,
   type TrainingEquipment,
   type TrainingWeek,
+  type Weight,
   api,
 } from "./api";
 import { emptyDay, withEntry, withoutEntry } from "./diary";
 import { likeYesterday, withTaken } from "./supplements";
+import { withCheck, withWeight, withoutWeight } from "./weight";
 
 const IDB_KEY = "barbellos-query-client";
 // Zwiększ po zmianie kształtu odpowiedzi API: stara kopia w telefonie zostanie odrzucona
@@ -134,6 +139,10 @@ export const mutationKeys = {
   trainingEquipment: ["training", "equipment"] as const,
   trainingTm: ["training", "tm"] as const,
   coachSettings: ["coach", "settings"] as const,
+  weightPut: ["weight", "put"] as const,
+  weightDelete: ["weight", "delete"] as const,
+  meetWeekPut: ["meet-week", "put"] as const,
+  meetWeekCheck: ["meet-week", "check"] as const,
 };
 
 export interface ProbeInput {
@@ -561,6 +570,93 @@ queryClient.setMutationDefaults(mutationKeys.profilePut, {
     })),
   onSuccess: (response: ProfileResponse) => queryClient.setQueryData(PROFILE_QUERY_KEY, response),
   onError: () => queryClient.invalidateQueries({ queryKey: PROFILE_QUERY_KEY }),
+});
+
+// ---------- masa ciała i tydzień startowy ----------
+
+export const WEIGHT_KEY = ["weight"] as const;
+export const MEET_WEEK_KEY = ["meet-week"] as const;
+// Zmiana i usunięcie tej samej wagi muszą dotrzeć w kolejności.
+const WEIGHT_SCOPE = { id: "weight" };
+const MEET_WEEK_SCOPE = { id: "meet-week" };
+
+export interface WeightPutInput {
+  date: string;
+  kg: number;
+}
+
+export interface WeightDeleteInput {
+  date: string;
+}
+
+export interface MeetWeekPutInput {
+  threshold_percent: number;
+  days: MeetTemplateDay[];
+}
+
+export interface MeetWeekCheckInput {
+  date: string;
+  field: MeetField;
+  done: boolean;
+}
+
+async function previewWeight(change: (data: Weight) => Weight): Promise<void> {
+  // Trwające pobieranie mogłoby nadpisać podgląd starszą odpowiedzią serwera.
+  await queryClient.cancelQueries({ queryKey: WEIGHT_KEY });
+  queryClient.setQueryData<Weight>(WEIGHT_KEY, (old) => (old ? change(old) : old));
+}
+
+async function previewMeetWeek(change: (data: MeetWeek) => MeetWeek): Promise<void> {
+  await queryClient.cancelQueries({ queryKey: MEET_WEEK_KEY });
+  queryClient.setQueryData<MeetWeek>(MEET_WEEK_KEY, (old) => (old ? change(old) : old));
+}
+
+/** Trend i porównania liczy serwer: odświeżenie dopiero po ostatnim zapisie z kolejki. */
+function refreshWeightAfterLastWrite(): void {
+  const waiting =
+    queryClient.isMutating({ mutationKey: WEIGHT_KEY }) +
+    queryClient.isMutating({ mutationKey: MEET_WEEK_KEY });
+  if (waiting <= 1) {
+    for (const key of [WEIGHT_KEY, MEET_WEEK_KEY, ["coach"]]) {
+      void queryClient.invalidateQueries({ queryKey: key });
+    }
+  }
+}
+
+queryClient.setMutationDefaults(mutationKeys.weightPut, {
+  scope: WEIGHT_SCOPE,
+  mutationFn: ({ date, kg }: WeightPutInput) => api.put<void>(`/api/weight/${date}`, { kg }),
+  onMutate: ({ date, kg }: WeightPutInput) => previewWeight((data) => withWeight(data, date, kg)),
+  onSettled: refreshWeightAfterLastWrite,
+});
+
+queryClient.setMutationDefaults(mutationKeys.weightDelete, {
+  scope: WEIGHT_SCOPE,
+  mutationFn: ({ date }: WeightDeleteInput) => api.delete(`/api/weight/${date}`),
+  onMutate: ({ date }: WeightDeleteInput) => previewWeight((data) => withoutWeight(data, date)),
+  onSettled: refreshWeightAfterLastWrite,
+});
+
+queryClient.setMutationDefaults(mutationKeys.meetWeekPut, {
+  scope: MEET_WEEK_SCOPE,
+  mutationFn: (body: MeetWeekPutInput) => api.put<void>("/api/meet-week", body),
+  // Szablon z datami rozkłada serwer, więc lista dni zmieni się po wysłaniu.
+  onMutate: (body: MeetWeekPutInput) =>
+    previewMeetWeek((data) => ({
+      ...data,
+      threshold_percent: body.threshold_percent,
+      template: body.days,
+    })),
+  onSettled: refreshWeightAfterLastWrite,
+});
+
+queryClient.setMutationDefaults(mutationKeys.meetWeekCheck, {
+  scope: MEET_WEEK_SCOPE,
+  mutationFn: ({ date, field, done }: MeetWeekCheckInput) =>
+    api.put<void>(`/api/meet-week/checks/${date}/${field}`, { done }),
+  onMutate: ({ date, field, done }: MeetWeekCheckInput) =>
+    previewMeetWeek((data) => withCheck(data, date, field, done)),
+  onSettled: refreshWeightAfterLastWrite,
 });
 
 // ---------- Coach ----------

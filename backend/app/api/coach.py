@@ -20,18 +20,20 @@ from app.ai.provider import AiResult
 from app.ai.router import AiRouter, AllProvidersFailed, FailureKind, Task
 from app.ai.schemas import CoachArea, CoachComment
 from app.api.deps import get_ai_router, require_user
-from app.api.training import Loaded
+from app.api.training import Loaded, load_or_none
+from app.api.weight import meet_limit, template, threshold, weights_for
 from app.config import Settings, get_settings
 from app.core import coach as core
 from app.core import season
 from app.core.energy import adaptive_tdee, weight_trend
+from app.core.meet_weight import Measurement, plan_days
 from app.core.nutrients import MACRO_KEYS
 from app.core.profile import Profile, plan_for
 from app.core.supplements import supplement_daily
 from app.core.targets import active_version, rows_to_goals
 from app.core.week import day_totals, micro_week
 from app.db import repo
-from app.db.models import CoachNote, CoachSettings, HealthSample, UserProfile, utcnow
+from app.db.models import CoachNote, CoachSettings, UserProfile, utcnow
 from app.db.session import get_db
 
 router = APIRouter(prefix="/api/coach", tags=["coach"], dependencies=[Depends(require_user)])
@@ -97,13 +99,6 @@ def _share_health(db: Session) -> bool:
     return bool(row and row.share_health)
 
 
-def _loaded(db: Session) -> Loaded | None:
-    try:
-        return Loaded(db)
-    except HTTPException:
-        return None  # planu jeszcze nie wgrano
-
-
 def _sessions(data: Loaded, start: dt.date, zone: ZoneInfo) -> list[core.SessionInput]:
     out = []
     for slot in season.all_sessions(data.season):
@@ -125,40 +120,12 @@ def _sessions(data: Loaded, start: dt.date, zone: ZoneInfo) -> list[core.Session
             core.SessionInput(
                 title=slot.day.get("title") or slot.day["code"],
                 planned=slot.date,
-                performed=core.performed_date(slot.date, saved) if status != "none" else None,
+                performed=season.performed_date(slot.date, saved) if status != "none" else None,
                 status=status,
                 rpe=rpe,
             )
         )
     return out
-
-
-def _weights(
-    db: Session, data: Loaded | None, start: dt.date, end: dt.date, zone: ZoneInfo
-) -> dict[dt.date, float]:
-    """Masa ciała na dzień: średnia z Apple Zdrowie, a bez niej wpis z sesji treningowej."""
-    first = dt.datetime.combine(start, dt.time(), zone)
-    last = dt.datetime.combine(end + dt.timedelta(days=1), dt.time(), zone)
-    by_day: dict[dt.date, list[float]] = {}
-    for sample in db.scalars(
-        select(HealthSample).where(
-            HealthSample.type == "weight",
-            HealthSample.starts_at >= first,
-            HealthSample.starts_at < last,
-        )
-    ):
-        if sample.value and sample.unit in (None, "", "kg"):
-            by_day.setdefault(sample.starts_at.astimezone(zone).date(), []).append(sample.value)
-    weights = {day: sum(values) / len(values) for day, values in by_day.items()}
-    if data is None:
-        return weights
-    for slot in season.all_sessions(data.season):
-        entry_log = data.logs.get(slot.key) or {}
-        value, at = season.number(entry_log.get("bodyweight")), entry_log.get("at")
-        day = core.performed_date(slot.date, at.astimezone(zone).date() if at else None)
-        if value and start <= day <= end:
-            weights.setdefault(day, value)
-    return weights
 
 
 def _micros(db: Session, end: dt.date) -> list[core.Micro]:
@@ -181,11 +148,20 @@ def _micros(db: Session, end: dt.date) -> list[core.Micro]:
     ]
 
 
-def _meet(data: Loaded | None) -> core.Meet | None:
+def _meet(db: Session, data: Loaded | None) -> core.Meet | None:
+    limit = meet_limit(data)
+    return core.Meet(data.meet, limit, threshold(db)) if limit else None
+
+
+def _meet_day(
+    db: Session, data: Loaded | None, end: dt.date, weights: dict[dt.date, Measurement]
+) -> tuple[float, float] | None:
     if data is None:
         return None
-    limit = season.number((data.plan.get("meta") or {}).get("weight_class_kg"))
-    return core.Meet(data.meet, limit) if limit else None
+    for day in plan_days(template(db), data.meet, weights, []):
+        if day.date == end and day.weight_kg and day.target_kg is not None:
+            return day.weight_kg, day.target_kg
+    return None
 
 
 def _pace(db: Session, end: dt.date) -> float | None:
@@ -199,7 +175,7 @@ def _pace(db: Session, end: dt.date) -> float | None:
 
 def _facts(db: Session, scope: Scope, end: dt.date, zone: ZoneInfo) -> list[core.Fact]:
     start = end - dt.timedelta(days=core.HISTORY_DAYS - 1)
-    data = _loaded(db)
+    data = load_or_none(db)
     entries = repo.meal_entries_between(db, start, end)
     totals = day_totals(
         [start + dt.timedelta(days=i) for i in range(core.HISTORY_DAYS)],
@@ -216,7 +192,8 @@ def _facts(db: Session, scope: Scope, end: dt.date, zone: ZoneInfo) -> list[core
             goals_by_version[version] = rows_to_goals(repo.target_rows(db, version))
         return goals_by_version[version]
 
-    weights = _weights(db, data, end - dt.timedelta(days=WEIGHT_HISTORY_DAYS - 1), end, zone)
+    measured = weights_for(db, data, end - dt.timedelta(days=WEIGHT_HISTORY_DAYS - 1), end, zone)
+    weights = {day: m.kg for day, m in measured.items()}
     built = core.CoachInput(
         end=end,
         days=[core.DayInput(d.date, d.entries, d.totals, goals(d.date)) for d in totals],
@@ -228,7 +205,8 @@ def _facts(db: Session, scope: Scope, end: dt.date, zone: ZoneInfo) -> list[core
             {d.date: d.totals["kcal"] for d in totals if d.entries > 0}, weight_trend(weights)
         ),
         pace_kg_week=_pace(db, end),
-        meet=_meet(data),
+        meet=_meet(db, data),
+        meet_day=_meet_day(db, data, end, measured),
     )
     return core.day_facts(built) if scope == "day" else core.week_facts(built)
 
