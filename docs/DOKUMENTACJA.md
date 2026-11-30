@@ -1,6 +1,8 @@
-# BarbellOS — dokumentacja techniczna v0.29
+# BarbellOS — dokumentacja techniczna v0.30
 
 Stan: 26.11.2026.
+
+Zmiany w v0.30: dania, czyli kilka wpisów jako jedna pozycja w Diecie (4.9); zakładki Ostatnie, Ulubione i Dania w dodawaniu, gwiazdka na listach i przy daniach (4.8, 4.9); brakujący składnik w szkicu AI (7.1); kolumny `meal_entry.dish_id`, `dish_name`, `meal_template.as_dish`, `favorite_at` (8).
 
 Zmiany w v0.29: ekran „Waga na start” w zakładce „Zdrowie”: ręczna poranna waga, trend, różnica do limitu, szablon tygodnia startowego (7.4); wspólne pomiary masy ciała dla Coacha (7.3); tabele `body_weight`, `meet_week`, `meet_week_check` (8).
 
@@ -380,12 +382,12 @@ Cele dotyczą ośmiu wartości z etykiety. Każda ma stały rodzaj celu (`backen
 
 ### 4.8 Wyszukiwarka, ostatnie, ulubione, produkt bez kodu
 
-Ekran „Dodaj do: [posiłek]” (z przycisku przy posiłku w Diecie): wyszukiwarka, kafelki „Skanuj kod”, „Zdjęcie posiłku (AI)”, „Opisz posiłek (AI)”, „Dodaj własny”, a pod spodem „Zapisane posiłki” (gdy jakieś są), „Ulubione” i „Ostatnie”. Wynik wyszukiwania to jedna lista: najpierw własna baza, potem duża baza produktów; użytkownik nie widzi, skąd pochodzi wynik.
+Ekran „Dodaj do: [posiłek]” (z przycisku przy posiłku w Diecie): wyszukiwarka, kafelki „Skanuj kod”, „Zdjęcie posiłku (AI)”, „Opisz posiłek (AI)”, „Dodaj własny”, a pod spodem zakładki (od 30.11.2026): **Ostatnie** (kopiowanie z innego dnia, poprzednie posiłki, ostatnie produkty), **Ulubione** (dania i produkty z gwiazdką) i **Dania** (wszystkie zapisane). Telefon pamięta ostatnio wybraną zakładkę. Wynik wyszukiwania to jedna lista: najpierw własna baza, potem duża baza produktów; użytkownik nie widzi, skąd pochodzi wynik.
 
 - **Własna baza** jest przeszukiwana przy pisaniu (`GET /api/foods/search?q=`). Każde słowo zapytania musi być początkiem słowa w nazwie albo marce, bez polskich znaków i wielkości liter („ser wiej" znajduje „Serek wiejski"). Wyżej są całe słowa, nazwa zaczynająca się od zapytania, produkty często dodawane do dziennika i ulubione. Logika: `backend/app/core/search.py`. Dopasowanie jest liczone w Pythonie, bo baza jednego użytkownika ma setki produktów; indeksy pg_trgm przydadzą się w etapie 6.
 - **Open Food Facts** jest przeszukiwane samo, po 0,9 s pauzy w pisaniu (od 3 znaków) albo od razu po „Szukaj” na klawiaturze, które też chowa klawiaturę (`GET /api/foods/search/off?q=`; do 19.11.2026 tylko na przycisk). Wyniki są pamiętane na czas sesji, więc powrót do tego samego zapytania nie zużywa limitu. Wyszukiwanie idzie przez search-a-licious (`https://search.openfoodfacts.org/search`): stare API v2 nie ma wyszukiwania po nazwie. OFF pozwala na 10 wyszukiwań na minutę z jednego adresu i za przekroczenie blokuje adres, dlatego serwer przepuszcza najwyżej 8 na minutę i nie wyszukuje przy każdym znaku. Wynik z OFF nie zapisuje się w bazie: po wybraniu produkt jest pobierany po kodzie kreskowym, jak przy skanie.
 - **Ostatnie** (`GET /api/foods/recent`): 20 ostatnio jedzonych produktów, każdy raz, z ilością z ostatniego wpisu, która jest podpowiedzią przy dodawaniu.
-- **Ulubione:** gwiazdka na karcie produktu (`PUT /api/foods/{id}/favorite` ze stanem, nie przełącznikiem, więc powtórka jest bezpieczna).
+- **Ulubione:** gwiazdka na karcie produktu i (od 30.11.2026) wprost na listach: ostatnich, ulubionych i w wynikach z własnej bazy. Zmienia się od razu, także bez sieci (`PUT /api/foods/{id}/favorite` ze stanem, nie przełącznikiem, więc powtórka jest bezpieczna).
 - **Produkty podstawowe z tabel USDA** (od 19.11.2026, `GET /api/foods/search/generic?q=`, `services/generic_search.py`): duża baza zna głównie produkty paczkowane, więc „papryka” dawała chipsy i przyprawy. Tani model tłumaczy zapytanie na styl USDA („papryka czerwona” → „Peppers, sweet, red”), USDA zwraca rekordy (Foundation i SR Legacy), kod wybiera najwyżej 6 z kaloriami i oceną nazwy od 0,35 (`core/micros.py`, `generic_candidates`), a drugi krótki model nadaje im polskie nazwy w tej samej kolejności (bez identyfikatorów, zasada 8; przy złej liczbie nazw zostają opisy USDA). Ta sama polska nazwa dwa razy (dwa zbiory USDA) zostaje raz. Wynik jest pamiętany dla zapytania (do 200 zapytań w pamięci serwera), więc powtórka nic nie kosztuje. Pomiar 19.11.2026: ok. 4 s na nowe zapytanie, trafne wyniki dla „papryka”, „sałata lodowa”, „pierś z kurczaka”. Wybór wyniku (`PUT /api/foods/generic/{fdc_id}` z polską nazwą) zapisuje produkt `kind = generic`, `origin = fdc`, `macro_source = reference` z makro (sól = sód × 2,5) i witaminami z rekordu; kluczem jest rekord USDA, więc powtórny wybór zwraca ten sam produkt. Brak wartości w rekordzie to NULL. Karta takiego produktu nie proponuje porównania z etykietą.
 - **Rynek polski** (od 24.11.2026): zapytanie do search-a-licious ma filtr kraju sprzedaży `countries:"en:poland"` (`OFF_SEARCH_COUNTRY`, puste = wszystkie kraje) i sortowanie po popularności (`sort_by=-popularity_key`), więc „chleb tostowy” daje Pano z Biedronki, Carrefour, Lidl, Dan Cake, a nie marki z innych krajów. Marki przychodzą z przedrostkiem języka („xx:Pano”), który serwer zdejmuje.
 - **Kalorie na liście:** search-a-licious przestał zwracać pole `nutriments` (sprawdzone 24.11.2026), przez co wszystkie wyniki miały „brak kcal” i poprzednia reguła je odrzucała, zostawiając praktycznie tylko skan kodu. Teraz kalorie są brane z `nutriscore_data` (energia w kJ). Produkt bez nich (np. masło, którego Nutri-Score nie podaje całkowitej energii) zostaje na liście z „–”, a jego karta pobiera pełne dane po kodzie kreskowym.
@@ -393,13 +395,18 @@ Ekran „Dodaj do: [posiłek]” (z przycisku przy posiłku w Diecie): wyszukiwa
 - **Oszacuj (AI):** pod wynikami jest „Oszacuj „…” (AI)”, który otwiera opis posiłku z wpisanym zapytaniem. Warzywa na wagę i dania domowe rzadko są w bazie produktów (np. „sałata lodowa” daje tam tylko mieszanki paczkowane).
 - **Dodaj własny** (do 19.11.2026 „Produkt bez kodu”; danie domowe, produkt na wagę): ten sam formularz co „Popraw", także ze zdjęciem etykiety. `PUT /api/foods/custom/{uuid}` z identyfikatorem nadanym na telefonie, więc zapis może czekać w kolejce offline bez ryzyka duplikatu.
 
-### 4.9 Zapisane posiłki
+### 4.9 Dania i zapisane posiłki
 
 Zestaw produktów z ilościami, np. „Śniadanie standard", dodawany do dnia jednym stuknięciem.
 
-- **Zapis:** w dzienniku przy posiłku (śniadanie, obiad…) przycisk „Zapisz jako posiłek" zapisuje jego produkty z ilościami. Od 22.11.2026 także składniki ze zdjęcia i opisu, bo szacunek AI jest produktem (7.1); wcześniej były pomijane. Formularz pokazuje produkty posiłku z polami do odznaczenia (np. spaghetti bez zjedzonych przy okazji żelków). Ten sam formularz jest po „Dodaj do dnia” na ekranie AI, z nazwą podpowiedzianą ze składników.
+- **Danie** (od 30.11.2026): kilka wpisów pokazanych w Diecie jako jedna pozycja. Wpisy zostają osobno w bazie, łączą je `dish_id` i `dish_name`, więc sumy, witaminy, zamrożone wartości i oznaczenie szacunku liczą się jak dotąd. Wybrano to zamiast jednego wpisu-przepisu, bo skład da się rozwinąć, poprawić i rozdzielić bez utraty danych.
+- **Zmiany dania** to zwykłe zapisy wpisów (działają bez sieci): nazwa, posiłek, porcja całego dania (gramy albo ½, 1½, 2×; składniki skalują się proporcjonalnie), ilość jednego składnika, „Rozdziel na produkty”, usunięcie. Składnik przeniesiony samodzielnie do innego posiłku wychodzi z dania. Kopia posiłku dostaje nowe `dish_id`.
+- `PUT /api/diary/entries/{id}`: pole `dish_id` pominięte zostawia danie bez zmian (zapisy z kolejki sprzed tej wersji), jawny `null` wyjmuje wpis z dania. Identyfikator i nazwa muszą być razem.
+- **Zapis:** „Zapisz jako danie” przy posiłku w Diecie, „Zapamiętaj danie” w rozwiniętym daniu albo przy szkicu AI. Formularz ma wybór „Jedno danie” albo „Osobne produkty” (`meal_template.as_dish`) i może od razu połączyć wpisy tego dnia. Gwiazdka: `PUT /api/meals/{id}/favorite` ze stanem.
+
+- **Skład:** zapis bierze produkty posiłku z ilościami. Od 22.11.2026 także składniki ze zdjęcia i opisu, bo szacunek AI jest produktem (7.1); wcześniej były pomijane. Formularz pokazuje produkty posiłku z polami do odznaczenia (np. spaghetti bez zjedzonych przy okazji żelków). Ten sam formularz jest po „Dodaj do dnia” na ekranie AI, z nazwą podpowiedzianą ze składników.
 - **Posiłek z wpisów:** `PUT /api/meals/{id}` przyjmuje zamiast `items` listę `entry_ids`; serwer bierze produkty i ilości z tych wpisów, w podanej kolejności. Potrzebne, bo telefon nie zna numeru produktu, który serwer zakłada dla szacunku AI. Zapis posiłku jest w tej samej kolejce offline co wpisy dziennika (`DIARY_SCOPE`), więc dociera po nich także po powrocie sieci.
-- **Dodanie:** przy posiłku w Diecie stukasz „+ Dodaj”, a potem zestaw z listy „Zapisane posiłki”; trafia do tego posiłku. Powstają zwykłe wpisy dziennika, po jednym na produkt, ze źródłem `meal`. Działa bez sieci tak samo jak pojedynczy produkt. „Cofnij" usuwa właśnie dodane wpisy.
+- **Dodanie:** przy posiłku w Diecie stukasz „+ Dodaj”, a potem danie albo zestaw z zakładki „Dania” lub „Ulubione”; trafia do tego posiłku. Powstają zwykłe wpisy dziennika, po jednym na produkt, ze źródłem `meal`; danie ma wspólne `dish_id`, więc jest jedną pozycją. Działa bez sieci tak samo jak pojedynczy produkt. „Cofnij" usuwa właśnie dodane wpisy.
 - **Zestaw przechowuje produkty i ilości, nie wartości.** Wartości liczy i zamraża wpis dziennika w chwili dodania (rozdział 8), więc poprawka produktu działa od tej pory w przód, a dodane wcześniej wpisy się nie zmieniają. Kalorie zestawu na liście są liczone według produktów na dziś.
 - `GET /api/meals`, `PUT /api/meals/{uuid}` (nazwa i skład; powtórka zastępuje skład), `DELETE /api/meals/{uuid}` (wpisy w dzienniku zostają). Logika: `backend/app/core/meals.py`.
 - Edycja składu zestawu (zmiana ilości, usunięcie produktu) nie jest jeszcze dostępna: zestaw zapisuje się od nowa z dziennika.
@@ -648,6 +655,8 @@ Ekran dodawania ma kafelki „Zdjęcie posiłku (AI)” i „Opisz posiłek (AI)
 
 - `POST /api/ai/meal/photo` (zdjęcie w treści żądania, zmniejszone na telefonie jak etykieta; opcjonalnie `?description=`) i `POST /api/ai/meal/text` (`{"text": …}`) zwracają szkic: składniki z gramaturą i zakresem, pewnością, dopasowanym produktem, listą innych produktów do wyboru, szacunkiem na 100 g i wartościami porcji. Szkic niczego nie zapisuje.
 - Na ekranie szkicu zmieniasz gramaturę, produkt (z listy albo „Szacunek AI"), odznaczasz składniki i wybierasz posiłek dnia. Podgląd kalorii przelicza telefon, tak jak w dzienniku.
+- **Brakujący składnik** (od 30.11.2026): „+ Dodaj składnik” na ekranie szkicu otwiera ulubione, ostatnie i wyszukiwarkę; produkt dochodzi do szkicu jako zwykła pozycja (`source = search`, bez `ai_run_id`). Gdy go nie ma, „Oszacuj (AI)” wywołuje `POST /api/ai/meal/text` z samą nazwą i dokłada wynik z numerem tego wywołania. Poprawki w szkicu zostają.
+- **Jedno danie albo osobne produkty:** przy co najmniej dwóch składnikach wybierasz, jak zapisać (domyślnie jedno danie), nadajesz nazwę i możesz zapamiętać danie na następny raz.
 - „Dodaj do dnia" zapisuje zwykłe wpisy przez kolejkę offline (`PUT /api/diary/entries/{id}`): z `food_id`, gdy wybrano produkt, albo z `estimate` (nazwa i wartości na 100 g), gdy szacunek. Wpis pamięta `ai_run_id`. Samo rozpoznanie wymaga sieci.
 - **Szacunek staje się produktem** (od 22.11.2026, `repo.food_from_estimate`): serwer zakłada produkt `kind = generic`, `origin = ai`, `macro_source = estimated` z wartościami i mikroskładnikami szacunku i łączy z nim wpis. Dzięki temu oszacowany raz „pączek z polewą” jest w wyszukiwarce, w „Ostatnich”, da się go zapisać w posiłku, a kolejny opis AI dopasuje się do niego. Ta sama nazwa (bez wielkości liter i polskich znaków) to ten sam produkt: nowy szacunek odświeża jego wartości, dopóki są szacunkiem; poprawionych przez użytkownika nie rusza. Zamrożone wartości wpisu pochodzą ze szacunku, jak wcześniej. Telefon nie zna jeszcze numeru produktu, więc późniejsza zmiana ilości z `food_id` NULL dotyczy wpisu, który już ma produkt. Migracja `0011` zrobiła to samo dla wpisów sprzed zmiany (wartości na 100 g odtworzone z najnowszego wpisu o danej nazwie, `core/diary.py`, `per_100_of_entry`).
 - Wpis z szacunkiem można potem zmieniać w dzienniku jak każdy inny: zamrożone wartości są skalowane.
@@ -730,12 +739,15 @@ meal_entry(id UUID PK,            -- nadawany na telefonie (idempotentny zapis o
            micros JSONB,          -- { "magnesium": { "amount": 48, "source": "estimated" } }
            macro_source NULL,     -- źródło wartości: jak w produkcie albo 'estimated' (szacunek AI)
            source,                -- 'scan' | 'search' | 'photo' | 'text' | 'manual' | 'meal'
-           ai_run_id NULL, created_at)
+           ai_run_id NULL,
+           dish_id UUID NULL, dish_name NULL,   -- wpisy jednego dania (4.9)
+           created_at)
 daily_target(date_from, nutrient_id, min, max)  -- wersja celów od date_from; min i max puste = bez celu
 user_profile(id PK = 1, sex, birth_date, height_cm, weight_kg,              -- 4.10
              lifestyle, steps_per_day, strength_sessions_week, strength_minutes,
              cardio_minutes_week, goal, pace_kg_week, protein_g_per_kg NULL, updated_at)
-meal_template(id UUID PK, name, created_at, updated_at)   -- zapisany posiłek (4.9)
+meal_template(id UUID PK, name, as_dish, favorite_at NULL,
+              created_at, updated_at)                     -- zapisane danie albo zestaw (4.9)
 meal_template_item(meal_id, position, food_id, amount,   -- skład: produkty i ilości, bez wartości
                    PRIMARY KEY(meal_id, position))
 

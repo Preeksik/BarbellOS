@@ -121,3 +121,14 @@ Co sprawdzić:
 5. „Zmień profil" → zmień masę ciała → plan się przelicza, ale cele w dzienniku zostają, dopóki nie stukniesz „Ustaw jako cele…" ponownie.
 6. Na telefonie: tryb samolotowy → zmień profil → „Profil czeka na wysłanie". Po powrocie sieci pojawia się nowy plan.
 7. Zmień tylko kroki (np. 5000 → 10 000): w tabeli „Na co idą kalorie" zmienia się tylko wiersz „Kroki" (i trawienie o 10% różnicy).
+
+## Dania i ulubione (30.11.2026): co sprawdzić na iPhonie
+
+1. „+ Dodaj” → zakładki Ostatnie, Ulubione, Dania. Po wyjściu i powrocie zostaje ostatnio wybrana.
+2. Gwiazdka przy produkcie na liście Ostatnie: produkt jest w Ulubionych. Ponowne stuknięcie go usuwa.
+3. „Opisz posiłek” albo zdjęcie → „+ Dodaj składnik”: dodaj produkt z wyszukiwarki, a drugi przez „Oszacuj (AI)”. Wcześniejsze poprawki ilości zostają.
+4. „Jedno danie”, nazwa, „Zapamiętaj danie” → „Dodaj danie do dnia”: w Diecie jest jeden wiersz, a suma dnia zgadza się z sumą składników.
+5. Stuknij danie: ½ zmienia wszystkie składniki; zmiana jednego składnika nie rusza reszty; „Rozdziel na produkty” daje osobne wiersze z tymi samymi wartościami.
+6. „+ Dodaj” → Dania: gwiazdka przenosi danie do Ulubionych, stuknięcie dodaje je jako jedną pozycję, „Cofnij” usuwa.
+7. W Diecie przy posiłku z osobnymi produktami „Zapisz jako danie” z „Połącz też te produkty w tym dniu”: zostaje jeden wiersz.
+8. **Bez zasięgu:** tryb samolotowy, dodaj zapisane danie i zmień jego porcję, zamknij aplikację przesunięciem w górę, otwórz ponownie nadal bez sieci: danie jest, na górze „niewysłane”. Włącz sieć: znacznik znika, wartości zostają.

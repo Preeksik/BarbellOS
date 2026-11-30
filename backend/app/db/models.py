@@ -11,7 +11,19 @@ from __future__ import annotations
 import uuid
 from datetime import UTC, date, datetime
 
-from sqlalchemy import JSON, Date, DateTime, ForeignKey, Index, String, Text, Uuid, func, true
+from sqlalchemy import (
+    JSON,
+    Date,
+    DateTime,
+    ForeignKey,
+    Index,
+    String,
+    Text,
+    Uuid,
+    false,
+    func,
+    true,
+)
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
 from sqlalchemy.types import TypeDecorator
@@ -160,6 +172,10 @@ class MealEntry(MacroColumns, Base):
     macro_source: Mapped[str | None] = mapped_column(String(16))
     source: Mapped[str] = mapped_column(String(16))  # scan | search | photo | text | manual | meal
     ai_run_id: Mapped[int | None] = mapped_column(ForeignKey("ai_run.id"))
+    # Wpisy z tym samym `dish_id` to w Diecie jedna pozycja o nazwie `dish_name` (30.11.2026).
+    # Wartości zostają we wpisach, więc sumy, witaminy i historia liczą się jak dotąd.
+    dish_id: Mapped[uuid.UUID | None] = mapped_column(Uuid)
+    dish_name: Mapped[str | None] = mapped_column(String(120))
     created_at: Mapped[datetime] = mapped_column(
         TZDateTime, default=utcnow, server_default=func.now()
     )
@@ -251,6 +267,9 @@ class MealTemplate(Base):
     # UUID nadaje telefon: zapis zestawu może czekać w kolejce offline.
     id: Mapped[uuid.UUID] = mapped_column(Uuid, primary_key=True)
     name: Mapped[str] = mapped_column(String(120))
+    # Danie: w Diecie jedna pozycja zamiast osobnych produktów (30.11.2026).
+    as_dish: Mapped[bool] = mapped_column(default=False, server_default=false())
+    favorite_at: Mapped[datetime | None] = mapped_column(TZDateTime)
     created_at: Mapped[datetime] = mapped_column(TZDateTime, default=utcnow)
     updated_at: Mapped[datetime] = mapped_column(TZDateTime, default=utcnow, onupdate=utcnow)
 

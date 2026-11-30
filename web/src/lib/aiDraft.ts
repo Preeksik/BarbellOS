@@ -20,8 +20,45 @@ export interface ItemState {
   choice: Choice;
 }
 
+/** Składnik dodany ręcznie do szkicu (30.11.2026): skąd jest i czy ma szacunek modelu. */
+export type LocalItem = DraftItem & {
+  origin?: { source: "photo" | "text" | "search"; ai_run_id: number | null };
+  /** Produkt wybrany przez użytkownika: nie ma szacunku AI do wyboru. */
+  manual?: boolean;
+};
+
+export type LocalDraft = Omit<MealDraft, "items"> & { items: LocalItem[] };
+
+/** Składnik z produktu z bazy, którego AI nie wykryło. */
+export function itemFromFood(food: Food): LocalItem {
+  const grams = food.serving_g && food.serving_g > 0 ? food.serving_g : 100;
+  return {
+    name: food.name,
+    category: "other",
+    grams,
+    grams_low: grams,
+    grams_high: grams,
+    confidence: "high",
+    match: food,
+    candidates: [],
+    estimate_per_100: food.per_100,
+    estimate_micros: {},
+    values: portionOf(food.per_100, grams),
+    origin: { source: "search", ai_run_id: null },
+    manual: true,
+  };
+}
+
+/** Składniki z drugiego wywołania AI (oszacowanie brakującego), z jego numerem. */
+export function addedItems(draft: MealDraft): LocalItem[] {
+  return draft.items.map((item) => ({
+    ...item,
+    origin: { source: draft.source, ai_run_id: draft.ai_run_id },
+  }));
+}
+
 /** Stan początkowy: wszystko zaznaczone, gramatura i dopasowanie od serwera. */
-export function initialState(draft: MealDraft): ItemState[] {
+export function initialState(draft: LocalDraft): ItemState[] {
   return draft.items.map((item) => ({
     include: true,
     grams: item.grams,
@@ -50,7 +87,7 @@ export function itemValues(item: DraftItem, state: ItemState): Per100 {
 }
 
 /** Suma zaznaczonych składników do podglądu. */
-export function draftTotals(draft: MealDraft, states: ItemState[]): MacroTotals {
+export function draftTotals(draft: LocalDraft, states: ItemState[]): MacroTotals {
   return sumValues(
     draft.items
       .map((item, i) => ({ item, state: states[i] }))
@@ -64,12 +101,14 @@ export function draftTotals(draft: MealDraft, states: ItemState[]): MacroTotals 
  * produktu z szacunkiem modelu (serwer oznaczy wartości jako `estimated`).
  */
 export function draftEntries(
-  draft: MealDraft,
+  draft: LocalDraft,
   states: ItemState[],
   day: string,
   slot: MealSlot,
   now: Date,
   newId: () => string,
+  /** Danie: wszystkie składniki jako jedna pozycja w Diecie. */
+  dish: { id: string; name: string } | null = null,
 ): DiaryPutInput[] {
   const inputs: DiaryPutInput[] = [];
   draft.items.forEach((item, index) => {
@@ -86,8 +125,10 @@ export function draftEntries(
       unit: food?.unit ?? "g",
       values: itemValues(item, state),
       macro_source: food ? food.macro_source : "estimated",
-      source: draft.source,
-      ai_run_id: draft.ai_run_id,
+      source: item.origin?.source ?? draft.source,
+      ai_run_id: item.origin ? item.origin.ai_run_id : draft.ai_run_id,
+      dish_id: dish?.id ?? null,
+      dish_name: dish?.name ?? null,
       // Kolejne milisekundy: wpisy zachowują w dzienniku kolejność ze szkicu.
       created_at: new Date(now.getTime() + inputs.length).toISOString(),
     };

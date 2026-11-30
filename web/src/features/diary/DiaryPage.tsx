@@ -2,7 +2,6 @@ import { useMutation, useMutationState, useQuery } from "@tanstack/react-query";
 import { type FormEvent, useState } from "react";
 import {
   type DiaryDay,
-  type DiaryEntry,
   type GoalKind,
   type MacroKey,
   type MealSlot,
@@ -19,12 +18,11 @@ import {
   missingCounts,
   shiftDay,
   toIsoDay,
-  withAmount,
 } from "../../lib/diary";
+import { diaryRows } from "../../lib/dishes";
 import { INVALID, formatDecimal, parseDecimal } from "../../lib/number";
 import {
   DIARY_MUTATIONS,
-  type DiaryDeleteInput,
   type DiaryPutInput,
   PROFILE_QUERY_KEY,
   type TargetsPutInput,
@@ -42,10 +40,10 @@ import {
 } from "../../lib/targets";
 import { formatGrams, formatKcal } from "../diet/macros";
 import { SaveMealForm } from "../diet/SaveMealForm";
+import { DishRow } from "./DishRow";
+import { EntryEditor } from "./EntryEditor";
 import { SupplementsView } from "./SupplementsView";
 import { WeekView } from "./WeekView";
-
-const MAX_AMOUNT = 5000; // ta sama granica co na serwerze
 
 /**
  * Dieta: dzień z sumą i celami, a pod nią wszystkie posiłki. Każdy ma przycisk „Dodaj"
@@ -207,7 +205,23 @@ export function DiaryPage({
               </div>
               <MacroLine totals={slotTotals} />
               <ul className="entries">
-                {slotEntries.map((entry) => (
+                {diaryRows(slotEntries).map((row) => {
+                  if (row.kind === "dish") {
+                    const key = `${slot.id}-${row.dish.id}`;
+                    return (
+                      <li key={key}>
+                        <DishRow
+                          dish={row.dish}
+                          open={editingId === key}
+                          waiting={row.dish.entries.some((e) => waiting.has(e.id))}
+                          onOpen={() => setEditingId(key)}
+                          onClose={() => setEditingId(null)}
+                        />
+                      </li>
+                    );
+                  }
+                  const { entry } = row;
+                  return (
                     <li key={entry.id}>
                       {editingId === entry.id ? (
                         <EntryEditor entry={entry} onDone={() => setEditingId(null)} />
@@ -237,7 +251,8 @@ export function DiaryPage({
                         </button>
                       )}
                     </li>
-                  ))}
+                  );
+                })}
               </ul>
               {savingSlot === slot.id ? (
                 <SaveMealForm
@@ -252,13 +267,13 @@ export function DiaryPage({
                 <>
                 {saved?.slot === slot.id && (
                   <p className="status ok">
-                    Zapisano posiłek „{saved.name}": znajdziesz go w „+ Dodaj".
+                    Zapisano „{saved.name}": znajdziesz w „+ Dodaj", w zakładce Dania.
                   </p>
                 )}
                 <div className="slotactions">
                   {addButton}
                   <button type="button" className="link" onClick={() => setSavingSlot(slot.id)}>
-                    Zapisz jako posiłek
+                    Zapisz jako danie
                   </button>
                 </div>
                 </>
@@ -632,79 +647,6 @@ function Macro({
         {missing > 0 && missing < total && "*"}
       </dd>
     </div>
-  );
-}
-
-function EntryEditor({ entry, onDone }: { entry: DiaryEntry; onDone: () => void }) {
-  const [amountText, setAmountText] = useState(formatDecimal(entry.amount));
-  const [slot, setSlot] = useState<MealSlot>(entry.meal_slot);
-  const put = useMutation<DiaryEntry, Error, DiaryPutInput>({ mutationKey: mutationKeys.diaryPut });
-  const remove = useMutation<void, Error, DiaryDeleteInput>({
-    mutationKey: mutationKeys.diaryDelete,
-  });
-
-  const parsed = parseDecimal(amountText);
-  const amount =
-    typeof parsed === "number" && parsed > 0 && parsed <= MAX_AMOUNT ? parsed : null;
-
-  function save(event: FormEvent) {
-    event.preventDefault();
-    if (amount == null) return;
-    if (amount !== entry.amount || slot !== entry.meal_slot) {
-      put.mutate({ entry: { ...withAmount(entry, amount), meal_slot: slot } });
-    }
-    onDone();
-  }
-
-  return (
-    <form className="editor" onSubmit={save}>
-      <strong>{entry.food_name}</strong>
-      <div className="row">
-        <label>
-          Ilość ({entry.unit})
-          <input
-            inputMode="decimal"
-            value={amountText}
-            aria-invalid={amount == null}
-            onChange={(e) => setAmountText(e.target.value)}
-            onFocus={(e) => e.target.select()}
-          />
-        </label>
-        <label>
-          Posiłek
-          <select value={slot} onChange={(e) => setSlot(e.target.value as MealSlot)}>
-            {MEAL_SLOTS.map((s) => (
-              <option key={s.id} value={s.id}>
-                {s.label}
-              </option>
-            ))}
-          </select>
-        </label>
-      </div>
-      {amount == null && (
-        <p className="error">
-          Podaj ilość większą od zera, najwyżej {MAX_AMOUNT} {entry.unit}.
-        </p>
-      )}
-      <div className="row">
-        <button type="submit" className="primary" disabled={amount == null}>
-          Zapisz
-        </button>
-        <button
-          type="button"
-          className="danger"
-          onClick={() => {
-            remove.mutate({ id: entry.id, date: entry.date });
-            onDone();
-          }}
-        >
-          Usuń
-        </button>
-        <button type="button" onClick={onDone}>
-          Anuluj
-        </button>
-      </div>
-    </form>
   );
 }
 

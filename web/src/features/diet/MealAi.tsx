@@ -4,6 +4,7 @@ import { ApiError, type DiaryEntry, type MealDraft, type MealSlot, api } from ".
 import {
   type Choice,
   type ItemState,
+  type LocalItem,
   chosenFood,
   draftEntries,
   draftTotals,
@@ -12,10 +13,13 @@ import {
   itemValues,
 } from "../../lib/aiDraft";
 import { MEAL_SLOTS, dayLabel, defaultSlot, toIsoDay } from "../../lib/diary";
+import { nameFrom } from "../../lib/dishes";
 import { shrinkPhoto } from "../../lib/label";
+import { mealFromEntries } from "../../lib/meals";
 import { INVALID, formatDecimal, parseDecimal } from "../../lib/number";
-import { type DiaryPutInput, mutationKeys } from "../../lib/offline";
-import { SaveMealForm } from "./SaveMealForm";
+import { type DiaryPutInput, type MealPutInput, mutationKeys } from "../../lib/offline";
+import { IngredientPicker } from "./IngredientPicker";
+import { DishChoice, SaveMealForm } from "./SaveMealForm";
 import { formatGrams, formatKcal } from "./macros";
 
 const CONFIDENCE: Record<string, string> = { low: "niepewne", medium: "", high: "" };
@@ -155,7 +159,7 @@ function DraftRequest({
 }
 
 function DraftEditor({
-  draft,
+  draft: initial,
   day,
   photoUrl,
   onAgain,
@@ -171,8 +175,16 @@ function DraftEditor({
   onShowDiary: () => void;
   initialSlot?: MealSlot;
 }) {
-  const [states, setStates] = useState<ItemState[]>(() => initialState(draft));
-  const [texts, setTexts] = useState<string[]>(() => draft.items.map((i) => formatDecimal(i.grams)));
+  // Składniki z AI i dodane ręcznie (30.11.2026): stan i teksty pól idą równolegle.
+  const [items, setItems] = useState<LocalItem[]>(initial.items);
+  const draft = { ...initial, items };
+  const [states, setStates] = useState<ItemState[]>(() => initialState(initial));
+  const [texts, setTexts] = useState<string[]>(() => initial.items.map((i) => formatDecimal(i.grams)));
+  const [picking, setPicking] = useState(false);
+  // Danie: jedna pozycja w Diecie. Nazwa podąża za składnikami, dopóki jej nie zmienisz.
+  const [asDish, setAsDish] = useState(true);
+  const [dishName, setDishName] = useState<string | null>(null);
+  const [remember, setRemember] = useState(false);
   const [slot, setSlot] = useState<MealSlot>(
     () => initialSlot ?? defaultSlot(new Date().getHours()),
   );
@@ -182,10 +194,14 @@ function DraftEditor({
   const [savedMeal, setSavedMeal] = useState<string | null>(null);
   // Funkcja zapisu jest w rejestrze lib/offline.ts: dodanie działa bez sieci.
   const put = useMutation<DiaryEntry, Error, DiaryPutInput>({ mutationKey: mutationKeys.diaryPut });
+  const saveMeal = useMutation<void, Error, MealPutInput>({ mutationKey: mutationKeys.mealPut });
 
   const totals = draftTotals(draft, states);
   const invalid = states.some((s) => s.include && !(s.grams > 0 && s.grams <= 5000));
   const count = states.filter((s) => s.include && s.grams > 0).length;
+  const suggested = nameFrom(items.filter((_, i) => states[i].include).map((i) => i.name));
+  const name = (dishName ?? suggested).trim();
+  const joins = asDish && count > 1;
 
   function update(index: number, change: Partial<ItemState>) {
     setStates(states.map((s, i) => (i === index ? { ...s, ...change } : s)));
@@ -197,10 +213,35 @@ function DraftEditor({
     update(index, { grams: parsed === INVALID || parsed == null ? 0 : parsed });
   }
 
+  function addItems(extra: LocalItem[]) {
+    setItems([...items, ...extra]);
+    setStates([...states, ...initialState({ ...draft, items: extra })]);
+    setTexts([...texts, ...extra.map((i) => formatDecimal(i.grams))]);
+    setPicking(false);
+  }
+
   function save() {
-    const inputs = draftEntries(draft, states, day, slot, new Date(), () => crypto.randomUUID());
+    const dish = joins ? { id: crypto.randomUUID(), name } : null;
+    const inputs = draftEntries(
+      draft,
+      states,
+      day,
+      slot,
+      new Date(),
+      () => crypto.randomUUID(),
+      dish,
+    );
     for (const input of inputs) put.mutate(input);
-    setAdded(inputs.map((input) => input.entry));
+    const entries = inputs.map((input) => input.entry);
+    if (dish && remember) {
+      // Po wpisach, w tej samej kolejce: serwer bierze z nich produkty.
+      saveMeal.mutate({
+        meal: mealFromEntries(crypto.randomUUID(), name, entries, true),
+        entryIds: entries.map((e) => e.id),
+      });
+      setSavedMeal(name);
+    }
+    setAdded(entries);
   }
 
   if (added != null) {
@@ -208,16 +249,20 @@ function DraftEditor({
     return (
       <section className="card">
         <p className="status ok">
-          Dodano {n} {n === 1 ? "pozycję" : n < 5 ? "pozycje" : "pozycji"} ·{" "}
+          {added[0]?.dish_name
+            ? `Dodano danie „${added[0].dish_name}"`
+            : `Dodano ${n} ${n === 1 ? "pozycję" : n < 5 ? "pozycje" : "pozycji"}`}{" "}
+          ·{" "}
           {MEAL_SLOTS.find((s) => s.id === slot)?.label} · {formatKcal(totals.kcal)} kcal
         </p>
         {savedMeal ? (
           <p className="status ok">
-            Zapisano posiłek „{savedMeal}": następnym razem dodasz go w „+ Dodaj" bez pytania AI.
+            Zapisano „{savedMeal}": następnym razem dodasz w „+ Dodaj", w zakładce Dania, bez
+            pytania AI.
           </p>
         ) : savingMeal ? (
           <SaveMealForm
-            defaultName={mealName(added)}
+            defaultName={added[0]?.dish_name ?? nameFrom(added.map((e) => e.food_name))}
             entries={added}
             onDone={(name) => {
               setSavingMeal(false);
@@ -226,7 +271,7 @@ function DraftEditor({
           />
         ) : (
           <button type="button" onClick={() => setSavingMeal(true)}>
-            Zapisz jako posiłek
+            Zapisz na następny raz
           </button>
         )}
         {/* W trakcie zapisu posiłku jedna główna akcja: „Zapisz" w formularzu. */}
@@ -276,7 +321,7 @@ function DraftEditor({
                 <>
                   <div className="row">
                     <label>
-                      Ilość (g)
+                      Ilość ({food?.unit ?? "g"})
                       <input
                         inputMode="decimal"
                         value={texts[index]}
@@ -284,9 +329,11 @@ function DraftEditor({
                         onChange={(e) => onGrams(index, e.target.value)}
                         onFocus={(e) => e.target.select()}
                       />
-                      <span className="muted">
-                        AI: {formatDecimal(item.grams_low)}–{formatDecimal(item.grams_high)} g
-                      </span>
+                      {!item.manual && (
+                        <span className="muted">
+                          AI: {formatDecimal(item.grams_low)}–{formatDecimal(item.grams_high)} g
+                        </span>
+                      )}
                     </label>
                     <label>
                       Produkt
@@ -306,12 +353,14 @@ function DraftEditor({
                             {f.brand ? ` · ${f.brand}` : ""}
                           </option>
                         ))}
-                        <option value="estimate">
-                          Szacunek AI
-                          {item.estimate_per_100.kcal != null
-                            ? ` (${formatKcal(item.estimate_per_100.kcal)} kcal/100 g)`
-                            : ""}
-                        </option>
+                        {!item.manual && (
+                          <option value="estimate">
+                            Szacunek AI
+                            {item.estimate_per_100.kcal != null
+                              ? ` (${formatKcal(item.estimate_per_100.kcal)} kcal/100 g)`
+                              : ""}
+                          </option>
+                        )}
                       </select>
                     </label>
                   </div>
@@ -319,7 +368,7 @@ function DraftEditor({
                     {values.kcal == null ? "brak danych o kaloriach" : `${formatKcal(values.kcal)} kcal`}
                     {" · "}B {formatGrams(values.protein_g)} · T {formatGrams(values.fat_g)} · W{" "}
                     {formatGrams(values.carbs_g)}
-                    {food ? "" : " · szacunek AI, bez mikroskładników"}
+                    {food ? "" : " · szacunek AI"}
                   </p>
                 </>
               )}
@@ -327,6 +376,14 @@ function DraftEditor({
           );
         })}
       </ul>
+
+      {picking ? (
+        <IngredientPicker onPick={addItems} onClose={() => setPicking(false)} />
+      ) : (
+        <button type="button" onClick={() => setPicking(true)}>
+          + Dodaj składnik
+        </button>
+      )}
 
       <div className="slothead">
         <strong>Razem: {formatKcal(totals.kcal)} kcal</strong>
@@ -345,9 +402,36 @@ function DraftEditor({
           ))}
         </select>
       </label>
+      {count > 1 && (
+        <>
+          <DishChoice value={asDish} onChange={setAsDish} />
+          {asDish && (
+            <>
+              <label>
+                Nazwa dania
+                <input
+                  value={dishName ?? suggested}
+                  maxLength={120}
+                  aria-invalid={!name}
+                  onChange={(e) => setDishName(e.target.value)}
+                  onFocus={(e) => e.target.select()}
+                />
+              </label>
+              <label className="dish-check">
+                <input
+                  type="checkbox"
+                  checked={remember}
+                  onChange={(e) => setRemember(e.target.checked)}
+                />
+                Zapamiętaj danie na następny raz
+              </label>
+            </>
+          )}
+        </>
+      )}
       {invalid && <p className="error">Popraw ilości: większe od zera, najwyżej 5000 g.</p>}
-      <button type="button" className="primary" disabled={invalid || count === 0} onClick={save}>
-        Dodaj do dnia ({count})
+      <button type="button" className="primary" disabled={invalid || count === 0 || (joins && !name)} onClick={save}>
+        {joins ? "Dodaj danie do dnia" : `Dodaj do dnia (${count})`}
       </button>
       <div className="row">
         <button type="button" onClick={onAgain}>
@@ -359,10 +443,4 @@ function DraftEditor({
       </div>
     </section>
   );
-}
-
-/** Podpowiedź nazwy posiłku z AI: nazwy składników, krótko („Spaghetti, leczo, mięso…"). */
-function mealName(entries: DiaryEntry[]): string {
-  const names = entries.map((entry) => entry.food_name).join(", ");
-  return names.length <= 60 ? names : `${names.slice(0, 59).trimEnd()}…`;
 }

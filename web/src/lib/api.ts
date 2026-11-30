@@ -130,6 +130,9 @@ export interface DiaryEntry {
   macro_source?: string | null;
   source: string;
   ai_run_id?: number | null;
+  /** Danie, do którego należy wpis (30.11.2026): w Diecie jedna pozycja. */
+  dish_id?: string | null;
+  dish_name?: string | null;
   created_at: string;
 }
 
@@ -227,6 +230,9 @@ export interface Meal {
   name: string;
   items: MealItem[];
   totals: MacroTotals;
+  /** Danie: dodaje się jako jedna pozycja (30.11.2026). Brak pola: osobne produkty. */
+  as_dish?: boolean;
+  favorite?: boolean;
 }
 
 export interface HealthTypeSummary {

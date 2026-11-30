@@ -6,7 +6,7 @@
  */
 
 import type { DiaryEntry, Meal, MealSlot, RecentMeal } from "./api";
-import { portionOf } from "./diary";
+import { portionOf, scaleValues, sumValues } from "./diary";
 
 /** Wpisy dziennika z zestawu. Każdy dostaje własny identyfikator (idempotentny zapis). */
 export function mealEntries(
@@ -16,7 +16,11 @@ export function mealEntries(
   now: Date,
   newId: () => string,
 ): DiaryEntry[] {
+  const dish = meal.as_dish
+    ? { dish_id: newId(), dish_name: meal.name }
+    : { dish_id: null, dish_name: null };
   return meal.items.map((item, index) => ({
+    ...dish,
     id: newId(),
     date: day,
     meal_slot: slot,
@@ -42,10 +46,18 @@ export function copiedEntries(
   now: Date,
   newId: () => string,
 ): { entry: DiaryEntry; copyOf: string }[] {
+  // Kopia dania to nowe danie: zmiana jednego dnia nie może ruszyć drugiego.
+  const dishes = new Map<string, string>();
+  const dishOf = (id: string) => {
+    if (!dishes.has(id)) dishes.set(id, newId());
+    return dishes.get(id)!;
+  };
   return meal.entries.map((original, index) => ({
     copyOf: original.id,
     entry: {
       ...original,
+      dish_id: original.dish_id ? dishOf(original.dish_id) : null,
+      dish_name: original.dish_id ? original.dish_name : null,
       id: newId(),
       date: day,
       meal_slot: slot,
@@ -54,4 +66,33 @@ export function copiedEntries(
       created_at: new Date(now.getTime() + index).toISOString(),
     },
   }));
+}
+
+/**
+ * Posiłek do zapisania z wpisów. Podgląd składu tylko, gdy telefon zna wszystkie produkty;
+ * inaczej pojawi się po odpowiedzi serwera (szacunek AI dostaje produkt dopiero tam).
+ */
+export function mealFromEntries(
+  id: string,
+  name: string,
+  entries: DiaryEntry[],
+  asDish: boolean,
+): Meal {
+  const known = entries.every((entry) => entry.food_id != null);
+  return {
+    id,
+    name: name.trim(),
+    as_dish: asDish,
+    favorite: false,
+    items: known
+      ? entries.map((entry) => ({
+          food_id: entry.food_id!,
+          food_name: entry.food_name,
+          amount: entry.amount,
+          unit: entry.unit,
+          per_100: scaleValues(entry.values, 100 / entry.amount),
+        }))
+      : [],
+    totals: sumValues(entries),
+  };
 }

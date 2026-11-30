@@ -1,13 +1,11 @@
 import { useMutation, useQuery } from "@tanstack/react-query";
-import { type FormEvent, type ReactNode, useEffect, useRef, useState } from "react";
+import { type ReactNode, useState } from "react";
 import {
   type DiaryDay,
   type DiaryEntry,
   type Food,
-  type GenericHit,
   type Meal,
   type MealSlot,
-  type OffHit,
   type RecentFood,
   type RecentMeal,
   api,
@@ -15,12 +13,12 @@ import {
 import { WEEKDAYS, monthGrid, monthLabel, monthOf, shiftMonth } from "../../lib/calendar";
 import { MEAL_SLOTS, dayLabel, toIsoDay } from "../../lib/diary";
 import { copiedEntries, mealEntries } from "../../lib/meals";
-import { formatDecimal } from "../../lib/number";
 import {
   type DiaryDeleteInput,
   type DiaryPutInput,
   MEALS_QUERY_KEY,
   type MealDeleteInput,
+  type MealFavoriteInput,
   diaryQueryKey,
   mutationKeys,
 } from "../../lib/offline";
@@ -29,14 +27,8 @@ import { FoodCard, type FoodRef } from "./FoodCard";
 import { FoodEditForm } from "./FoodEditForm";
 import { MealAi } from "./MealAi";
 import { Scanner } from "./Scanner";
+import { FoodRows, MIN_QUERY, SearchBar, SearchResults } from "./SearchResults";
 import { formatKcal } from "./macros";
-
-const MIN_QUERY = 2; // jak na serwerze (`core/search.py`)
-const TYPING_PAUSE_MS = 250;
-// Duża baza produktów pozwala na kilka wyszukiwań na minutę (limit na serwerze), więc
-// pytamy ją dopiero po dłuższej pauzie w pisaniu albo od razu po „Szukaj" na klawiaturze.
-const WIDE_QUERY = 3;
-const WIDE_PAUSE_MS = 900;
 
 type View =
   | { kind: "home" }
@@ -49,7 +41,7 @@ type View =
 /**
  * Dodawanie do posiłku, otwierane przyciskiem „Dodaj" przy posiłku w Diecie:
  * wyszukiwarka, skan kodu, posiłek ze zdjęcia lub opisu (AI), własny produkt,
- * zapisane posiłki, ulubione i ostatnie. Widoki są stanem, nie adresami (AGENTS.md, zasada 11).
+ * zakładki Ostatnie, Ulubione i Dania. Widoki są stanem, nie adresami (AGENTS.md, zasada 11).
  */
 export function AddPage({
   day,
@@ -187,32 +179,26 @@ function Home({
 }) {
   // „Szukaj" na klawiaturze: od razu pyta dużą bazę i chowa klawiaturę, żeby było widać wyniki.
   const [submitted, setSubmitted] = useState<string | null>(null);
-  const input = useRef<HTMLInputElement>(null);
+  const [tab, setTab] = useState<AddTab>(savedTab);
   const searching = query.trim().length >= MIN_QUERY;
 
-  function submit(event: FormEvent) {
-    event.preventDefault();
-    setSubmitted(query.trim());
-    input.current?.blur();
+  function choose(next: AddTab) {
+    setTab(next);
+    try {
+      localStorage.setItem(TAB_KEY, next);
+    } catch {
+      /* tryb prywatny: zakładka po prostu się nie zapamięta */
+    }
   }
 
   return (
     <>
-      <form className="searchbar" role="search" onSubmit={submit}>
-        <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round">
-          <circle cx="11" cy="11" r="7" />
-          <path d="M20 20l-3.5-3.5" />
-        </svg>
-        <input
-          ref={input}
-          type="search"
-          enterKeyHint="search"
-          placeholder="Szukaj produktu, np. sałata lodowa"
-          aria-label="Szukaj produktu"
-          value={query}
-          onChange={(e) => onQuery(e.target.value)}
-        />
-      </form>
+      <SearchBar
+        query={query}
+        onQuery={onQuery}
+        onSubmit={() => setSubmitted(query.trim())}
+        placeholder="Szukaj produktu, np. sałata lodowa"
+      />
 
       {searching ? (
         <SearchResults
@@ -259,221 +245,69 @@ function Home({
               Dodaj własny
             </button>
           </div>
-          <button type="button" className="copyday" onClick={onCopyDay}>
-            <svg
-              aria-hidden="true"
-              viewBox="0 0 24 24"
-              fill="none"
-              stroke="currentColor"
-              strokeWidth={2}
-              strokeLinecap="round"
-            >
-              <rect x="4" y="5" width="16" height="15" rx="2" />
-              <path d="M4 10h16M9 3v4M15 3v4" />
-            </svg>
-            Kopiuj posiłek z innego dnia
-          </button>
-          <RecentMeals day={day} slot={slot} />
-          <MealList day={day} slot={slot} />
-          <FavoriteList onOpen={onOpen} />
-          <RecentList onOpen={onOpen} />
+          <fieldset className="segmented add-tabs">
+            <legend className="visually-hidden">Co pokazać</legend>
+            {ADD_TABS.map(({ id, label }) => (
+              <label key={id} className={tab === id ? "active" : ""}>
+                <input
+                  type="radio"
+                  name="add-tab"
+                  checked={tab === id}
+                  onChange={() => choose(id)}
+                />
+                {label}
+              </label>
+            ))}
+          </fieldset>
+          {tab === "recent" && (
+            <>
+              <button type="button" className="copyday" onClick={onCopyDay}>
+                <svg
+                  aria-hidden="true"
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  strokeWidth={2}
+                  strokeLinecap="round"
+                >
+                  <rect x="4" y="5" width="16" height="15" rx="2" />
+                  <path d="M4 10h16M9 3v4M15 3v4" />
+                </svg>
+                Kopiuj posiłek z innego dnia
+              </button>
+              <RecentMeals day={day} slot={slot} />
+              <RecentList onOpen={onOpen} />
+            </>
+          )}
+          {tab === "favorites" && (
+            <>
+              <MealList day={day} slot={slot} favoritesOnly />
+              <FavoriteList onOpen={onOpen} />
+            </>
+          )}
+          {tab === "dishes" && <MealList day={day} slot={slot} />}
         </>
       )}
     </>
   );
 }
 
-// ---------- wyszukiwanie ----------
+type AddTab = "recent" | "favorites" | "dishes";
+const ADD_TABS: { id: AddTab; label: string }[] = [
+  { id: "recent", label: "Ostatnie" },
+  { id: "favorites", label: "Ulubione" },
+  { id: "dishes", label: "Dania" },
+];
+const TAB_KEY = "barbellos-add-tab";
 
-function useDebounced<T>(value: T, delayMs: number): T {
-  const [settled, setSettled] = useState(value);
-  useEffect(() => {
-    const timer = setTimeout(() => setSettled(value), delayMs);
-    return () => clearTimeout(timer);
-  }, [value, delayMs]);
-  return settled;
-}
-
-/** Jedna lista: najpierw Twoje produkty, potem duża baza. Skąd są dane, nie ma znaczenia. */
-function SearchResults({
-  query,
-  submitted,
-  onOpen,
-  onOpenBarcode,
-  onNew,
-  onEstimate,
-}: {
-  query: string;
-  submitted: string | null;
-  onOpen: (food: Food) => void;
-  onOpenBarcode: (barcode: string) => void;
-  onNew: () => void;
-  onEstimate: (text: string) => void;
-}) {
-  const settled = useDebounced(query, TYPING_PAUSE_MS);
-  const paused = useDebounced(query, WIDE_PAUSE_MS);
-  const wide = submitted === query ? query : paused === query ? paused : null;
-  const own = useQuery({
-    queryKey: ["search", settled],
-    queryFn: () =>
-      api.get<{ foods: Food[] }>(`/api/foods/search?q=${encodeURIComponent(settled)}`),
-    enabled: settled.length >= MIN_QUERY,
-    placeholderData: (previous) => previous,
-  });
-  const big = useQuery({
-    queryKey: ["search-off", wide],
-    queryFn: () => api.get<OffHit[]>(`/api/foods/search/off?q=${encodeURIComponent(wide!)}`),
-    enabled: wide != null && wide.length >= WIDE_QUERY,
-    retry: false,
-    staleTime: Number.POSITIVE_INFINITY,
-    // W trakcie pisania zostają poprzednie wyniki, zamiast znikać do następnej pauzy.
-    placeholderData: (previous) => previous,
-  });
-  // Produkty podstawowe (warzywa, mięso, kasze) z tabel: tłumaczy je serwer, więc też po pauzie.
-  const basic = useQuery({
-    queryKey: ["search-generic", wide],
-    queryFn: () =>
-      api.get<GenericHit[]>(`/api/foods/search/generic?q=${encodeURIComponent(wide!)}`),
-    enabled: wide != null && wide.length >= WIDE_QUERY,
-    retry: false,
-    staleTime: Number.POSITIVE_INFINITY,
-    placeholderData: (previous) => previous,
-  });
-  const [opening, setOpening] = useState<number | null>(null);
-  const [openError, setOpenError] = useState<string | null>(null);
-  const foods = own.data?.foods ?? [];
-  const known = new Set(foods.map((food) => food.barcode).filter(Boolean));
-  const knownBasic = new Set(foods.filter((f) => !f.barcode).map((f) => f.fdc_id));
-  const hits = (big.data ?? []).filter((hit) => !known.has(hit.barcode));
-  // Produkty podstawowe z tabel: przy wynikach z polskich sklepów najwyżej 3, żeby nie
-  // spychały marek w dół (24.11.2026); bez nich (np. „sałata lodowa") wszystkie.
-  const basics = (basic.data ?? [])
-    .filter((hit) => !knownBasic.has(hit.fdc_id))
-    .slice(0, (big.data ?? []).length > 0 ? 3 : undefined);
-  const waitingForBig =
-    big.isFetching || basic.isFetching || (wide == null && query.length >= WIDE_QUERY);
-  const nothing =
-    foods.length === 0 && hits.length === 0 && basics.length === 0 && !own.isPending && !waitingForBig;
-
-  // Wybrany produkt podstawowy zapisuje się w bazie (z witaminami) i otwiera jak każdy inny.
-  async function openBasic(hit: GenericHit) {
-    setOpening(hit.fdc_id);
-    setOpenError(null);
-    try {
-      onOpen(await api.put<Food>(`/api/foods/generic/${hit.fdc_id}`, { name: hit.name }));
-    } catch (err) {
-      setOpenError(err instanceof Error ? err.message : String(err));
-    } finally {
-      setOpening(null);
-    }
+/** Ostatnio wybrana zakładka na tym telefonie (wygoda, nie dane). */
+function savedTab(): AddTab {
+  try {
+    const saved = localStorage.getItem(TAB_KEY);
+    return ADD_TABS.find((t) => t.id === saved)?.id ?? "recent";
+  } catch {
+    return "recent";
   }
-
-  return (
-    <section className="card">
-      {own.error && <p className="error">{own.error.message}</p>}
-      {(foods.length > 0 || hits.length > 0 || basics.length > 0) && (
-        <ul className="list foods">
-          {foods.map((food) => (
-            <li key={`own-${food.id}`}>
-              <FoodRow food={food} onOpen={() => onOpen(food)} />
-            </li>
-          ))}
-          {basics.map((hit) => (
-            <li key={`basic-${hit.fdc_id}`}>
-              <button
-                type="button"
-                className="food"
-                disabled={opening != null}
-                onClick={() => openBasic(hit)}
-              >
-                <span className="name">{hit.name}</span>
-                <span className="kcal">
-                  {opening === hit.fdc_id ? "otwieram…" : `${formatKcal(hit.kcal)} kcal/100 g`}
-                </span>
-              </button>
-            </li>
-          ))}
-          {hits.map((hit) => (
-            <li key={hit.barcode}>
-              <button type="button" className="food" onClick={() => onOpenBarcode(hit.barcode)}>
-                <span className="name">
-                  {hit.name}
-                  {hit.brand && <em> · {hit.brand}</em>}
-                </span>
-                <span className="kcal">
-                  {hit.kcal == null ? "–" : formatKcal(hit.kcal)} kcal/100 {hit.unit}
-                </span>
-              </button>
-            </li>
-          ))}
-        </ul>
-      )}
-      {openError && <p className="error">{openError}</p>}
-      {waitingForBig && <p className="muted">Szukam w bazie produktów…</p>}
-      {big.error && (
-        <div className="row added">
-          <p className="muted">{big.error.message}</p>
-          <button type="button" onClick={() => big.refetch()}>
-            Szukaj ponownie
-          </button>
-        </div>
-      )}
-      {nothing && !big.error && (
-        <p className="muted">Nic nie znaleziono dla „{query}". Spróbuj innej nazwy albo:</p>
-      )}
-      {/* Warzywa na wagę i dania domowe rzadko są w bazie produktów: AI je oszacuje. */}
-      {!own.isPending && !waitingForBig && (
-        <button type="button" className="estimate" onClick={() => onEstimate(query)}>
-          <span>
-            Oszacuj „{query}" <small>AI</small>
-          </span>
-          <span className="muted">kalorie, makro i witaminy na podstawie nazwy</span>
-        </button>
-      )}
-      {nothing && !big.error && (
-        <button type="button" onClick={onNew}>
-          Dodaj własny produkt
-        </button>
-      )}
-    </section>
-  );
-}
-
-// ---------- listy produktów ----------
-
-function FoodRow({ food, amount, onOpen }: { food: Food; amount?: number; onOpen: () => void }) {
-  return (
-    <button type="button" className="food" onClick={onOpen}>
-      <span className="name">
-        {food.favorite && <span aria-label="ulubiony">★ </span>}
-        {food.name}
-        {food.brand && <em> · {food.brand}</em>}
-      </span>
-      <span className="kcal">
-        {amount != null
-          ? `${formatDecimal(amount)} ${food.unit}`
-          : `${food.per_100.kcal == null ? "–" : formatKcal(food.per_100.kcal)} kcal/100 ${food.unit}`}
-      </span>
-    </button>
-  );
-}
-
-function FoodRows({
-  foods,
-  onOpen,
-}: {
-  foods: { food: Food; amount?: number }[];
-  onOpen: (food: Food, amount?: number) => void;
-}) {
-  return (
-    <ul className="list foods">
-      {foods.map(({ food, amount }) => (
-        <li key={food.id}>
-          <FoodRow food={food} amount={amount} onOpen={() => onOpen(food, amount)} />
-        </li>
-      ))}
-    </ul>
-  );
 }
 
 function FavoriteList({ onOpen }: { onOpen: (food: Food) => void }) {
@@ -481,11 +315,14 @@ function FavoriteList({ onOpen }: { onOpen: (food: Food) => void }) {
     queryKey: ["favorites"],
     queryFn: () => api.get<Food[]>("/api/foods/favorites"),
   });
-  if (!favorites.data?.length) return null;
+  if (favorites.error && !favorites.data) return <p className="error">{favorites.error.message}</p>;
   return (
     <section className="card">
-      <h2>Ulubione</h2>
-      <FoodRows foods={favorites.data.map((food) => ({ food }))} onOpen={onOpen} />
+      <h2>Ulubione produkty</h2>
+      {favorites.data?.length === 0 && (
+        <p className="muted">Stuknij gwiazdkę przy produkcie na liście, a pojawi się tutaj.</p>
+      )}
+      <FoodRows foods={(favorites.data ?? []).map((food) => ({ food }))} onOpen={onOpen} />
     </section>
   );
 }
@@ -731,8 +568,19 @@ function CopyFromDay({ day, slot }: { day: string; slot: MealSlot }) {
 
 // ---------- zapisane posiłki ----------
 
-/** Zapisane posiłki trafiają do posiłku, przy którym stuknięto „Dodaj". */
-function MealList({ day, slot }: { day: string; slot: MealSlot }) {
+/**
+ * Zapisane dania i zestawy trafiają do posiłku, przy którym stuknięto „Dodaj": danie jako
+ * jedna pozycja, zestaw jako osobne produkty (30.11.2026).
+ */
+function MealList({
+  day,
+  slot,
+  favoritesOnly = false,
+}: {
+  day: string;
+  slot: MealSlot;
+  favoritesOnly?: boolean;
+}) {
   const [added, setAdded] = useState<{ meal: Meal; entries: DiaryEntry[] } | null>(null);
   const meals = useQuery({
     queryKey: MEALS_QUERY_KEY,
@@ -745,6 +593,9 @@ function MealList({ day, slot }: { day: string; slot: MealSlot }) {
   });
   const removeMeal = useMutation<void, Error, MealDeleteInput>({
     mutationKey: mutationKeys.mealDelete,
+  });
+  const star = useMutation<void, Error, MealFavoriteInput>({
+    mutationKey: mutationKeys.mealFavorite,
   });
 
   function add(meal: Meal) {
@@ -760,22 +611,29 @@ function MealList({ day, slot }: { day: string; slot: MealSlot }) {
   }
 
   function forget(meal: Meal) {
-    if (window.confirm(`Usunąć zapisany posiłek „${meal.name}"? Wpisy w Diecie się nie zmienią.`)) {
+    if (window.confirm(`Usunąć zapisane „${meal.name}"? Wpisy w Diecie się nie zmienią.`)) {
       removeMeal.mutate({ id: meal.id });
     }
   }
 
-  // Bez zapisanych posiłków karta tylko zajmowałaby miejsce: podpowiedź jest przy posiłkach.
-  if (!meals.data?.length && !meals.error) return null;
+  const shown = (meals.data ?? []).filter((meal) => !favoritesOnly || meal.favorite);
+  // W ulubionych pusta karta dań tylko zajmowałaby miejsce nad produktami.
+  if (favoritesOnly && shown.length === 0) return null;
 
   return (
     <section className="card">
-      <h2>Zapisane posiłki</h2>
+      <h2>{favoritesOnly ? "Ulubione dania" : "Zapisane dania i zestawy"}</h2>
+      {meals.data && shown.length === 0 && (
+        <p className="muted">
+          Nie masz jeszcze dań. W Diecie przy posiłku stuknij „Zapisz jako danie" albo zapisz
+          składniki z AI jako jedno danie.
+        </p>
+      )}
       {added && (
         <div className="row added">
           <p className="status ok">
-            Dodano „{added.meal.name}" ({added.entries.length}{" "}
-            {added.entries.length === 1 ? "produkt" : "produkty"})
+            Dodano „{added.meal.name}"
+            {added.meal.as_dish ? " jako jedną pozycję" : ` (pozycje: ${added.entries.length})`}
           </p>
           <button type="button" onClick={undo}>
             Cofnij
@@ -786,19 +644,32 @@ function MealList({ day, slot }: { day: string; slot: MealSlot }) {
         <p className="error">{meals.error.message}</p>
       ) : (
         <ul className="list meals">
-          {meals.data!.map((meal) => (
+          {shown.map((meal) => (
             <li key={meal.id}>
               <button type="button" className="food" onClick={() => add(meal)}>
                 <span className="name">
                   {meal.name}
-                  <em> · {meal.items.map((item) => item.food_name).join(", ")}</em>
+                  <em>
+                    {" "}
+                    · {meal.as_dish ? "" : "osobno: "}
+                    {meal.items.map((item) => item.food_name).join(", ")}
+                  </em>
                 </span>
                 <span className="kcal">{formatKcal(meal.totals.kcal)} kcal</span>
               </button>
               <button
                 type="button"
+                className={meal.favorite ? "star on" : "star"}
+                aria-pressed={Boolean(meal.favorite)}
+                aria-label={`${meal.favorite ? "Usuń z ulubionych" : "Dodaj do ulubionych"}: ${meal.name}`}
+                onClick={() => star.mutate({ id: meal.id, favorite: !meal.favorite })}
+              >
+                {meal.favorite ? "★" : "☆"}
+              </button>
+              <button
+                type="button"
                 className="forget"
-                aria-label={`Usuń zapisany posiłek ${meal.name}`}
+                aria-label={`Usuń zapisane: ${meal.name}`}
                 onClick={() => forget(meal)}
               >
                 ✕

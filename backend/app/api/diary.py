@@ -61,6 +61,10 @@ class EntryIn(BaseModel):
     # copy: skopiowany z poprzedniego posiłku
     source: Literal["scan", "search", "photo", "text", "manual", "meal", "copy"] = "scan"
     ai_run_id: int | None = None  # wywołanie modelu, z którego pochodzi wpis
+    # Danie, do którego należy wpis (30.11.2026). Pole pominięte: bez zmian; jawny null:
+    # wpis wychodzi z dania. Zapis z kolejki sprzed tej wersji nie rozbija dań.
+    dish_id: uuid.UUID | None = None
+    dish_name: str | None = Field(default=None, max_length=120)
 
 
 class EntryOut(BaseModel):
@@ -75,6 +79,8 @@ class EntryOut(BaseModel):
     macro_source: str | None  # estimated = szacunek modelu; inaczej źródło produktu
     source: str
     ai_run_id: int | None
+    dish_id: uuid.UUID | None = None
+    dish_name: str | None = None
     created_at: dt.datetime
 
 
@@ -102,6 +108,8 @@ def _entry_out(entry: MealEntry) -> EntryOut:
         macro_source=entry.macro_source,
         source=entry.source,
         ai_run_id=entry.ai_run_id,
+        dish_id=entry.dish_id,
+        dish_name=entry.dish_name,
         created_at=entry.created_at,
     )
 
@@ -109,6 +117,19 @@ def _entry_out(entry: MealEntry) -> EntryOut:
 def _known_run(db: Session, run_id: int | None) -> int | None:
     """Powiązanie z wywołaniem modelu tylko, gdy takie wywołanie istnieje."""
     return run_id if run_id is not None and db.get(AiRun, run_id) is not None else None
+
+
+def _dish(body: EntryIn, entry: MealEntry | None) -> dict:
+    """Danie po zapisie: identyfikator i nazwa zawsze razem."""
+    if "dish_id" not in body.model_fields_set:
+        return {
+            "dish_id": entry.dish_id if entry is not None else None,
+            "dish_name": entry.dish_name if entry is not None else None,
+        }
+    name = (body.dish_name or "").strip()
+    if (body.dish_id is None) != (not name):
+        raise HTTPException(422, "Danie musi mieć i identyfikator, i nazwę.")
+    return {"dish_id": body.dish_id, "dish_name": name or None}
 
 
 def _estimate(body: EntryIn) -> EstimateIn:
@@ -141,6 +162,7 @@ def put_entry(
     skalowane, a nie pobierane ponownie z produktu.
     """
     entry = db.get(MealEntry, entry_id)
+    dish = _dish(body, entry)
     food_id = body.food_id
     if entry is not None and (body.food_id is None or entry.food_id == body.food_id):
         # Zmiana ilości lub posiłku: zamrożone wartości są skalowane (także szacunek modelu).
@@ -195,6 +217,7 @@ def put_entry(
         macro_source=macro_source,
         source=body.source,
         ai_run_id=entry.ai_run_id if entry is not None else _known_run(db, body.ai_run_id),
+        **dish,
         **values,
     )
     if settings.micros_autofill and entry.food_id is not None and not entry.micros:

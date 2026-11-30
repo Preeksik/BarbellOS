@@ -36,6 +36,7 @@ import {
   type Probe,
   type Profile,
   type ProfileResponse,
+  type RecentFood,
   type SupplementDay,
   type Targets,
   type TrainingEntry,
@@ -129,6 +130,7 @@ export const mutationKeys = {
   targetsPut: ["targets", "put"] as const,
   mealPut: ["meals", "put"] as const,
   mealDelete: ["meals", "delete"] as const,
+  mealFavorite: ["meals", "favorite"] as const,
   profilePut: ["profile", "put"] as const,
   supplementPut: ["supplements", "put"] as const,
   supplementDelete: ["supplements", "delete"] as const,
@@ -259,16 +261,40 @@ export interface FoodFavoriteInput {
   id: number;
   barcode: string | null;
   favorite: boolean;
+  /** Produkt z listy: bez sieci od razu pojawia się w ulubionych. */
+  food?: Food;
+}
+
+/** Gwiazdka na wszystkich listach w pamięci telefonu. */
+function previewFavorite({ id, favorite, food }: FoodFavoriteInput): void {
+  const mark = (f: Food) => (f.id === id ? { ...f, favorite } : f);
+  queryClient.setQueryData<Food[]>(["favorites"], (old) => {
+    if (!old) return old;
+    const rest = old.filter((f) => f.id !== id);
+    return favorite && food ? [{ ...food, favorite: true }, ...rest] : favorite ? old : rest;
+  });
+  queryClient.setQueryData<RecentFood[]>(["recent"], (old) =>
+    old?.map((r) => ({ ...r, food: mark(r.food) })),
+  );
+  queryClient.setQueriesData<{ foods: Food[] }>({ queryKey: ["search"] }, (old) =>
+    old?.foods ? { ...old, foods: old.foods.map(mark) } : old,
+  );
 }
 
 queryClient.setMutationDefaults(mutationKeys.foodFavorite, {
   mutationFn: ({ id, favorite }: FoodFavoriteInput) =>
     api.put<Food>(`/api/foods/${id}/favorite`, { favorite }),
   // Gwiazdka zmienia się od razu, także bez sieci.
-  onMutate: ({ id, barcode, favorite }: FoodFavoriteInput) =>
-    updateFood(id, barcode, (old) => ({ ...old, favorite })),
+  onMutate: (input: FoodFavoriteInput) => {
+    updateFood(input.id, input.barcode, (old) => ({ ...old, favorite: input.favorite }));
+    previewFavorite(input);
+  },
   onSuccess: storeFood,
-  onSettled: () => queryClient.invalidateQueries({ queryKey: ["favorites"] }),
+  onSettled: () => {
+    for (const queryKey of [["favorites"], ["recent"], ["search"]]) {
+      void queryClient.invalidateQueries({ queryKey });
+    }
+  },
 });
 
 // ---------- cele dzienne ----------
@@ -324,8 +350,8 @@ queryClient.setMutationDefaults(mutationKeys.mealPut, {
     api.put<void>(
       `/api/meals/${meal.id}`,
       entryIds
-        ? { name: meal.name, entry_ids: entryIds }
-        : { name: meal.name, items: meal.items.map(({ food_id, amount }) => ({ food_id, amount })) },
+        ? { name: meal.name, as_dish: meal.as_dish, entry_ids: entryIds }
+        : { name: meal.name, as_dish: meal.as_dish, items: meal.items.map(({ food_id, amount }) => ({ food_id, amount })) },
     ),
   onMutate: ({ meal }: MealPutInput) => {
     if (meal.items.length === 0) return;
@@ -333,6 +359,23 @@ queryClient.setMutationDefaults(mutationKeys.mealPut, {
       [...old.filter((m) => m.id !== meal.id), meal].sort((a, b) => a.name.localeCompare(b.name)),
     );
   },
+  onSettled: () => queryClient.invalidateQueries({ queryKey: MEALS_QUERY_KEY }),
+});
+
+export interface MealFavoriteInput {
+  id: string;
+  favorite: boolean;
+}
+
+queryClient.setMutationDefaults(mutationKeys.mealFavorite, {
+  // Ta sama kolejka co zapis posiłku: gwiazdka nie może dotrzeć przed posiłkiem.
+  scope: DIARY_SCOPE,
+  mutationFn: ({ id, favorite }: MealFavoriteInput) =>
+    api.put<void>(`/api/meals/${id}/favorite`, { favorite }),
+  onMutate: ({ id, favorite }: MealFavoriteInput) =>
+    queryClient.setQueryData<Meal[]>(MEALS_QUERY_KEY, (old = []) =>
+      old.map((m) => (m.id === id ? { ...m, favorite } : m)),
+    ),
   onSettled: () => queryClient.invalidateQueries({ queryKey: MEALS_QUERY_KEY }),
 });
 
@@ -744,6 +787,9 @@ queryClient.setMutationDefaults(mutationKeys.diaryPut, {
       estimate: estimate ?? null,
       copy_of: copyOf ?? null,
       ai_run_id: entry.ai_run_id ?? null,
+      // Wpis z pamięci sprzed dań nie ma tych pól: pominięte nie zmieniają dania na serwerze.
+      dish_id: entry.dish_id,
+      dish_name: entry.dish_name,
     }),
   onMutate: ({ entry }: DiaryPutInput) => previewDay(entry.date, (day) => withEntry(day, entry)),
   onSettled: refreshDiaryAfterLastWrite,

@@ -443,7 +443,11 @@ def list_meals(db: Session) -> list[tuple[MealTemplate, list[tuple[MealTemplateI
 
 
 def save_meal(
-    db: Session, meal_id: uuid.UUID, name: str, items: list[tuple[int, float]]
+    db: Session,
+    meal_id: uuid.UUID,
+    name: str,
+    items: list[tuple[int, float]],
+    as_dish: bool | None = None,
 ) -> MealTemplate:
     """Tworzy zestaw albo zastępuje jego nazwę i skład (idempotentne)."""
     meal = db.get(MealTemplate, meal_id)
@@ -453,6 +457,8 @@ def save_meal(
     else:
         meal.name = name
         meal.updated_at = datetime.now(UTC)
+    if as_dish is not None:
+        meal.as_dish = as_dish
     db.execute(delete(MealTemplateItem).where(MealTemplateItem.meal_id == meal_id))
     db.flush()
     db.add_all(
@@ -461,6 +467,19 @@ def save_meal(
     )
     db.commit()
     return meal
+
+
+def set_meal_favorite(db: Session, meal_id: uuid.UUID, favorite: bool) -> bool:
+    """Idempotentne, jak `set_favorite`. False, gdy posiłku już nie ma."""
+    meal = db.get(MealTemplate, meal_id)
+    if meal is None:
+        return False
+    if favorite and meal.favorite_at is None:
+        meal.favorite_at = datetime.now(UTC)
+    elif not favorite:
+        meal.favorite_at = None
+    db.commit()
+    return True
 
 
 def delete_meal(db: Session, meal_id: uuid.UUID) -> None:

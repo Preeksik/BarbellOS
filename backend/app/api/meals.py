@@ -34,6 +34,12 @@ class MealIn(BaseModel):
     # Zamiast `items`: wpisy dziennika, z których serwer bierze produkty i ilości (22.11.2026).
     # Telefon nie zna numeru produktu, który serwer założył dla szacunku AI.
     entry_ids: list[uuid.UUID] | None = None
+    # Danie: w Diecie jedna pozycja. Pominięte: bez zmian (nowy zestaw: osobne produkty).
+    as_dish: bool | None = None
+
+
+class FavoriteIn(BaseModel):
+    favorite: bool
 
 
 class MealItemOut(BaseModel):
@@ -50,6 +56,8 @@ class MealOut(BaseModel):
     name: str
     items: list[MealItemOut]
     totals: dict[str, float]  # według produktów na dziś
+    as_dish: bool = False
+    favorite: bool = False
 
 
 def _per_100(food: Food) -> dict[str, float | None]:
@@ -75,6 +83,8 @@ def list_meals(db: Session = Depends(get_db)) -> list[MealOut]:
                     for item, food in items
                 ],
                 totals=meal_totals((_per_100(food), item.amount) for item, food in items),
+                as_dish=meal.as_dish,
+                favorite=meal.favorite_at is not None,
             )
         )
     return out
@@ -100,7 +110,15 @@ def put_meal(meal_id: uuid.UUID, body: MealIn, db: Session = Depends(get_db)) ->
     known = {food.id for food in repo.foods_by_ids(db, [food_id for food_id, _ in items])}
     if missing := sorted({food_id for food_id, _ in items} - known):
         raise HTTPException(404, f"Nie ma produktów: {', '.join(map(str, missing))}.")
-    repo.save_meal(db, meal_id, body.name.strip(), items)
+    repo.save_meal(db, meal_id, body.name.strip(), items, body.as_dish)
+    return Response(status_code=204)
+
+
+@router.put("/{meal_id}/favorite", status_code=204)
+def put_favorite(meal_id: uuid.UUID, body: FavoriteIn, db: Session = Depends(get_db)) -> Response:
+    """Stan, nie przełącznik: powtórka z kolejki offline niczego nie psuje."""
+    if not repo.set_meal_favorite(db, meal_id, body.favorite):
+        raise HTTPException(404, "Nie ma takiego posiłku.")
     return Response(status_code=204)
 
 

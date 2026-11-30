@@ -1942,6 +1942,54 @@ button.supp .suppmix {
   padding-left: 20px;
 }
 
+/* ---------- dania i ulubione (30.11.2026) ---------- */
+
+.add-tabs {
+  margin-bottom: 16px;
+}
+
+.dish-parts {
+  padding-left: 12px;
+  border-left: 3px solid var(--border);
+}
+
+label.dish-check {
+  flex-direction: row;
+  align-items: center;
+  gap: 10px;
+  min-height: 44px;
+}
+
+.dish-check input {
+  width: 22px;
+  height: 22px;
+  min-height: 0;
+  accent-color: var(--green);
+}
+
+.dish-picker {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 12px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+}
+
+/* Suma szkicu: makro pod kaloriami, gdy nie mieści się obok. */
+.draft .slothead {
+  flex-wrap: wrap;
+}
+
+.draft .slothead strong {
+  white-space: nowrap;
+}
+
+.dish-picker .card {
+  margin: 0;
+  padding: 0;
+}
+
 /* ---------- waga na start (30.11.2026) ---------- */
 
 .wt-now {
