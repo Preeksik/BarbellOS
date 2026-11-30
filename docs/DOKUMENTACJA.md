@@ -1,6 +1,8 @@
-# BarbellOS — dokumentacja techniczna v0.30
+# BarbellOS — dokumentacja techniczna v0.31
 
 Stan: 26.11.2026.
+
+Zmiany w v0.31: suplementy z porcją z etykiety, składnikami spoza słownika, jednorazowe i ze zdjęcia etykiety (4.12); odhaczenie nie kasuje historii suplementów usuniętych z listy.
 
 Zmiany w v0.30: dania, czyli kilka wpisów jako jedna pozycja w Diecie (4.9); zakładki Ostatnie, Ulubione i Dania w dodawaniu, gwiazdka na listach i przy daniach (4.8, 4.9); brakujący składnik w szkicu AI (7.1); kolumny `meal_entry.dish_id`, `dish_name`, `meal_template.as_dish`, `favorite_at` (8).
 
@@ -282,12 +284,16 @@ Lista **[ZAŁOŻENIE]**: witaminy A, D, E, K, C, B1, B2, B3, B6, B12, foliany; w
 
 Trzecia opcja przełącznika w Diecie: „Dzień / Tydzień / Suplementy”. Suplement to pozycja z listy (nazwa i dawka tekstem, np. „2000 IU”, „5 g”), a nie produkt w dzienniku: nie liczy się do kalorii.
 
-- **Odhaczanie:** duże pole przy każdym suplemencie. Stan dnia zapisuje się w całości (`PUT /api/supplements/day/{dzień}` z listą wziętych), więc powtórka z kolejki niczego nie psuje.
+- **Odhaczanie:** duże pole przy każdym suplemencie. Stan dnia zapisuje się w całości (`PUT /api/supplements/day/{dzień}` z listą wziętych), więc powtórka z kolejki niczego nie psuje. Zapis dotyczy tylko suplementów widocznych tego dnia na liście; odhaczenia usuniętych zostają.
 - **„To co wczoraj”** (`POST /api/supplements/day/{dzień}/as-yesterday`): odhacza to, co wzięte dzień wcześniej, niczego nie odznaczając (`core/supplements.py`, `as_yesterday`). Przycisk pokazuje, ile doda, i jest nieaktywny, gdy nie ma czego dodać.
 - **Nawyk:** przy każdym suplemencie 7 kropek z ostatniego tygodnia i seria „X dni z rzędu” (`streak`, `last_days`). Rano, zanim dzisiejszy jest odhaczony, seria liczy się do wczoraj, żeby nie pokazywać zera. U góry „ile z ilu” na dany dzień.
 - **Lista:** `PUT /api/supplements/{uuid}` dodaje albo zmienia (UUID z telefonu), `DELETE` usuwa z listy, ale historia odhaczeń zostaje (`archived_at`); ponowne dodanie z tym samym identyfikatorem przywraca suplement.
 - **Offline:** cztery zapisy (`supplementPut`, `supplementDelete`, `supplementDay`, `supplementYesterday`) są w `web/src/lib/offline.ts` w jednej kolejce, żeby odhaczenie nowego suplementu dotarło po jego dodaniu. Podgląd do czasu odpowiedzi: `web/src/lib/supplements.ts`; serię i tydzień po zapisie liczy serwer.
 - **Skład dawki** (od 24.11.2026): przy dodawaniu albo w „Edytuj listę” → „Zmień” można podać składniki jednej dawki z opakowania (`supplement_nutrient`, w jednostce słownika). Jednostki: mg, µg, a dla witaminy D także IU (1 µg = 40 IU, `core/supplements.py`, `to_native`); IU dla witamin A i E nie przyjmujemy, bo przelicznik zależy od formy. Dawka powyżej `MICRO_LIMITS` jest odrzucana jako literówka.
+- **Porcja z etykiety** (od 30.11.2026): skład wpisuje się tak jak na etykiecie (np. na 20 g) i podaje, ile się bierze (5 g); serwer liczy dawkę (`portion_ratio`) i pamięta ilość z etykiety (`label_amount`), więc zmiana „biorę” liczy od nowa z etykiety. Pusty opis dawki wypełnia się sam („5 g”). Zmiana dawki działa też wstecz w widoku tygodnia, bo odhaczenie nie zamraża składu.
+- **Inne składniki** (kolagen, MSM): nazwa, ilość i jednostka spoza słownika witamin (`supplement.extras`). Są do wiadomości: nie mają normy i nie liczą się do kalorii ani białka.
+- **Jednorazowe** (`only_on`): suplement jest na liście tylko swojego dnia, od razu odhaczony, liczy się do witamin, a „To co wczoraj” go nie powtarza. Ostatnie pięć różnych jest pod listą do dodania jednym stuknięciem. Można go zmienić na stały; usunięty znika razem z odhaczeniem.
+- **Zdjęcie etykiety** (`POST /api/ai/supplement/label`): model przepisuje tabelę, a kod dopasowuje nazwy do słownika (`match_nutrient`, tylko cała nazwa: „cytrynian magnezu” to masa związku, nie magnezu). Wynik wypełnia formularz i niczego nie zapisuje.
 - **W tygodniu** (4.11) każde odhaczenie z 7 dni dodaje dawkę; suma dzielona przez 7, a nie przez dni z zapisanym jedzeniem (`supplement_daily`), bo suplement brany codziennie daje pełną dawkę także w dniach bez wpisów. Średnia z suplementów dodaje się do średniej z jedzenia, nie zmienia udziałów kalorii; pole `supplement_amount` daje dopisek „w tym z suplementów … dziennie”. Składnik pokryty w całości przez suplementy nie dostaje oznaczenia „za mało danych”. Liczą się też suplementy usunięte z listy (historia odhaczeń).
 
 ### 4.11 Widok tygodnia

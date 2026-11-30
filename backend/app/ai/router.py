@@ -20,6 +20,7 @@ from app.ai.provider import (
 
 class Task(StrEnum):
     LABEL_TO_FOOD = "label_to_food"
+    SUPPLEMENT_LABEL = "supplement_label"
     TEXT_TO_ITEMS = "text_to_items"
     MEAL_PHOTO = "meal_photo"
     DAY_SUMMARY = "day_summary"
@@ -33,6 +34,7 @@ class Task(StrEnum):
 # model ma osobny limit i osobne obciążenie (HTTP 503 „high demand" dotyczy jednego modelu).
 ROUTES: dict[Task, tuple[tuple[str, Tier], ...]] = {
     Task.LABEL_TO_FOOD: (("gemini", Tier.CHEAP), ("gemini", Tier.MID), ("claude", Tier.CHEAP)),
+    Task.SUPPLEMENT_LABEL: (("gemini", Tier.CHEAP), ("gemini", Tier.MID), ("claude", Tier.CHEAP)),
     Task.TEXT_TO_ITEMS: (("gemini", Tier.CHEAP), ("gemini", Tier.MID), ("claude", Tier.CHEAP)),
     Task.MEAL_PHOTO: (("gemini", Tier.MID), ("gemini", Tier.CHEAP), ("claude", Tier.MID)),
     # Coach: Flash-Lite przed Flashem. Komentuje gotowe fakty, odpowiada w ok. 2 s, a Flash

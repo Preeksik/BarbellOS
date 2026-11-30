@@ -227,6 +227,15 @@ class Supplement(Base):
     id: Mapped[uuid.UUID] = mapped_column(Uuid, primary_key=True)
     name: Mapped[str] = mapped_column(String(80))
     dose: Mapped[str | None] = mapped_column(String(40))  # np. „2000 IU", „5 g", „1 kapsułka"
+    # Etykieta podaje skład na `serving_amount`, a bierzesz `taken_amount` (30.11.2026).
+    # Obie puste: skład jest od razu na jedną dawkę.
+    serving_amount: Mapped[float | None]
+    taken_amount: Mapped[float | None]
+    amount_unit: Mapped[str | None] = mapped_column(String(16))
+    # Składniki spoza słownika (kolagen, MSM): [{name, amount, unit}], ilości z etykiety.
+    extras: Mapped[list | None] = mapped_column(JsonType)
+    # Jednorazowy: jest na liście tylko tego dnia. NULL = stały.
+    only_on: Mapped[date | None] = mapped_column(Date)
     created_at: Mapped[datetime] = mapped_column(TZDateTime, default=utcnow)
     archived_at: Mapped[datetime | None] = mapped_column(TZDateTime)
 
@@ -240,7 +249,8 @@ class SupplementNutrient(Base):
         ForeignKey("supplement.id", ondelete="CASCADE"), primary_key=True
     )
     nutrient_id: Mapped[str] = mapped_column(ForeignKey("nutrient.id"), primary_key=True)
-    amount: Mapped[float]
+    amount: Mapped[float]  # w dawce, którą bierzesz
+    label_amount: Mapped[float | None]  # na porcję z etykiety; NULL = to samo co `amount`
 
 
 class SupplementIntake(Base):

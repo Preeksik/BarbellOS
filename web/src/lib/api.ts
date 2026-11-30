@@ -149,7 +149,15 @@ export interface SupplementItem {
   /** Ostatnie 7 dni, od najstarszego. */
   last7: boolean[];
   /** Skład jednej dawki w jednostkach słownika (mg albo µg). */
-  micros: { nutrient_id: string; amount: number }[];
+  micros: { nutrient_id: string; amount: number; label_amount?: number }[];
+  /** Skład na porcję z etykiety i ile z niej bierzesz (30.11.2026). Brak: skład na dawkę. */
+  serving_amount?: number | null;
+  taken_amount?: number | null;
+  amount_unit?: string | null;
+  /** Składniki spoza słownika (kolagen); `amount` w dawce, którą bierzesz. */
+  extras?: { name: string; amount: number; label_amount: number; unit: string }[];
+  /** Jednorazowy: na liście tylko tego dnia. */
+  only_on?: string | null;
 }
 
 export interface SupplementDay {
@@ -157,6 +165,16 @@ export interface SupplementDay {
   supplements: SupplementItem[];
   taken_ids: string[];
   yesterday_ids: string[];
+  /** Ostatnie jednorazowe, do ponownego dodania. */
+  recent_once?: SupplementItem[];
+}
+
+/** Przepisana etykieta suplementu: szkic do formularza. */
+export interface SupplementLabel {
+  name: string | null;
+  serving_amount: number | null;
+  amount_unit: string | null;
+  items: { nutrient_id: string | null; name: string; amount: number; unit: string }[];
 }
 
 /** Posiłek z ostatnich dwóch tygodni do skopiowania (`GET /api/diary/recent-meals/{dzień}`). */

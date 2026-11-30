@@ -146,6 +146,31 @@ class GenericNames(BaseModel):
     )
 
 
+class ServingUnit(StrEnum):
+    G = "g"
+    ML = "ml"
+    CAPSULE = "capsule"
+    TABLET = "tablet"
+    SCOOP = "scoop"
+
+
+class SupplementRow(BaseModel):
+    name: str = Field(description="Nazwa składnika po polsku, jak na etykiecie.")
+    amount: float = Field(description="Ilość w porcji, dokładnie jak na etykiecie.")
+    unit: str = Field(description="Jednostka jak na etykiecie: mg, g, µg, IU, ml, mld CFU.")
+
+
+class SupplementLabel(BaseModel):
+    """Zdjęcie etykiety suplementu -> przepisana tabela. Dopasowanie składników robi backend."""
+
+    name: str | None = Field(description="Nazwa produktu z opakowania; null, gdy jej nie widać.")
+    serving_amount: float | None = Field(
+        description="Wielkość porcji, której dotyczy tabela (np. 20 dla 20 g); null, gdy brak."
+    )
+    serving_unit: ServingUnit | None = Field(description="Jednostka tej porcji; null, gdy brak.")
+    items: list[SupplementRow]
+
+
 class CoachArea(StrEnum):
     DIET = "diet"
     TRAINING = "training"

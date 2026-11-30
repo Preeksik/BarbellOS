@@ -132,3 +132,11 @@ Co sprawdzić:
 6. „+ Dodaj” → Dania: gwiazdka przenosi danie do Ulubionych, stuknięcie dodaje je jako jedną pozycję, „Cofnij” usuwa.
 7. W Diecie przy posiłku z osobnymi produktami „Zapisz jako danie” z „Połącz też te produkty w tym dniu”: zostaje jeden wiersz.
 8. **Bez zasięgu:** tryb samolotowy, dodaj zapisane danie i zmień jego porcję, zamknij aplikację przesunięciem w górę, otwórz ponownie nadal bez sieci: danie jest, na górze „niewysłane”. Włącz sieć: znacznik znika, wartości zostają.
+
+## Suplementy (30.11.2026): co sprawdzić na iPhonie
+
+1. Dieta → Suplementy → „Zdjęcie etykiety (AI)”: iPhone pyta, czy zrobić zdjęcie, czy wybrać z biblioteki. Skład i porcja wpisują się do formularza.
+2. Zmień „Biorę” na swoją ilość (np. 5 g z 20 g) i dodaj: na liście jest dawka przeliczona, a w „Zmień” ilości z etykiety.
+3. „+ Inny składnik”: dodaj składnik ręcznie, z własną nazwą.
+4. „Tylko dziś” → „Dodaj i odhacz”: jest na dzisiejszej liście, jutro jej nie ma, jest w „Ostatnio jednorazowe”. Widok tygodnia liczy witaminę.
+5. **Bez zasięgu:** tryb samolotowy, dodaj jednorazowy i odhacz stały, zamknij aplikację przesunięciem w górę, otwórz ponownie nadal bez sieci: oba są, na górze „niewysłane”. Włącz sieć: znacznik znika.

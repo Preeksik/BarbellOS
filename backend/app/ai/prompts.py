@@ -23,6 +23,23 @@ Zasady:
 """
 
 
+SUPPLEMENT_LABEL_PROMPT = """\
+Na zdjęciu jest etykieta suplementu diety z tabelą składu porcji.
+Przepisz tę tabelę do pól odpowiedzi.
+
+Zasady:
+- Przepisuj wyłącznie liczby widoczne na zdjęciu. Niczego nie przeliczaj, nie sumuj i nie
+  szacuj. Nie przepisuj procentów RWS.
+- serving_amount i serving_unit: porcja, której dotyczy tabela, w gramach, mililitrach,
+  kapsułkach, tabletkach albo miarkach. Gdy są gramy i miarki, wybierz gramy.
+- items: każdy wiersz tabeli osobno, także wiersze „w tym". Nazwa po polsku, bez tłumaczenia
+  na inne języki. Przecinek dziesiętny zamień na kropkę, odstępy w liczbie usuń.
+- Pomiń wartość energetyczną oraz wiersze bez ilości.
+- Nazwę produktu przepisz tylko wtedy, gdy widać ją na zdjęciu.
+- Jeśli na zdjęciu nie ma takiej tabeli, zwróć pustą listę items.
+"""
+
+
 FOOD_QUERY_PROMPT = """\
 Przetłumacz nazwę produktu spożywczego na krótkie zapytanie po angielsku do bazy USDA
 FoodData Central, w jej stylu: rzeczownik, potem przecinki i cechy, np. „Oats, rolled",

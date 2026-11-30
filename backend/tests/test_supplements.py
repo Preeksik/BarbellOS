@@ -158,7 +158,9 @@ def test_supplement_doses_count_in_week_coverage(logged_in, db_factory):
             "micros": [{"nutrient_id": "vit_d", "amount": 2000, "unit": "IU"}]}  # fmt: skip
     assert logged_in.put(f"/api/supplements/{d3}", json=body).status_code == 204
     day = logged_in.get("/api/supplements/day/2026-11-24").json()
-    assert day["supplements"][0]["micros"] == [{"nutrient_id": "vit_d", "amount": 50.0}]
+    assert day["supplements"][0]["micros"] == [
+        {"nutrient_id": "vit_d", "amount": 50.0, "label_amount": 50.0}
+    ]
 
     for d in ("2026-11-18", "2026-11-20", "2026-11-22", "2026-11-23", "2026-11-24"):
         logged_in.put(f"/api/supplements/day/{d}", json={"taken_ids": [d3]})

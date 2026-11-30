@@ -46,7 +46,7 @@ import {
   api,
 } from "./api";
 import { emptyDay, withEntry, withoutEntry } from "./diary";
-import { likeYesterday, withTaken } from "./supplements";
+import { likeYesterday, withSupplement, withTaken } from "./supplements";
 import { withCheck, withWeight, withoutWeight } from "./weight";
 
 const IDB_KEY = "barbellos-query-client";
@@ -399,6 +399,13 @@ export interface SupplementPutInput {
   dose: string | null;
   /** Skład dawki w jednostkach z opakowania; przelicza serwer (np. 2000 IU witaminy D). */
   micros: { nutrient_id: string; amount: number; unit: string }[];
+  /** Skład na porcję z etykiety i ile z niej bierzesz (30.11.2026). */
+  serving_amount?: number | null;
+  taken_amount?: number | null;
+  amount_unit?: string | null;
+  extras?: { name: string; amount: number; unit: string }[];
+  /** Tylko ten dzień; null: na stałe. */
+  only_on?: string | null;
 }
 
 export interface SupplementDeleteInput {
@@ -436,28 +443,10 @@ function refreshSupplementsAfterLastWrite(): void {
 
 queryClient.setMutationDefaults(mutationKeys.supplementPut, {
   scope: SUPPLEMENTS_SCOPE,
-  mutationFn: ({ id, name, dose, micros }: SupplementPutInput) =>
-    api.put<void>(`/api/supplements/${id}`, { name, dose, micros }),
-  onMutate: ({ id, name, dose }: SupplementPutInput) =>
-    previewSupplementDays((day) =>
-      day.supplements.some((s) => s.id === id)
-        ? { ...day, supplements: day.supplements.map((s) => (s.id === id ? { ...s, name, dose } : s)) }
-        : {
-            ...day,
-            supplements: [
-              ...day.supplements,
-              {
-                id,
-                name,
-                dose,
-                taken: false,
-                streak: 0,
-                last7: Array(7).fill(false),
-                micros: [],
-              },
-            ],
-          },
-    ),
+  // Pola spoza starej wersji pominięte w zapisie z kolejki nie zmieniają nic na serwerze.
+  mutationFn: ({ id, ...body }: SupplementPutInput) => api.put<void>(`/api/supplements/${id}`, body),
+  onMutate: (input: SupplementPutInput) =>
+    previewSupplementDays((day) => withSupplement(day, input)),
   onSettled: refreshSupplementsAfterLastWrite,
 });
 

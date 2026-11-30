@@ -5,12 +5,13 @@ import { dayLabel, shiftDay, toIsoDay } from "../../lib/diary";
 import {
   type SupplementDayInput,
   type SupplementDeleteInput,
+  type SupplementPutInput,
   type SupplementYesterdayInput,
   mutationKeys,
   supplementsQueryKey,
 } from "../../lib/offline";
 import { formatAmount } from "../../lib/micros";
-import { toggled, yesterdayGain } from "../../lib/supplements";
+import { againOn, shortMix, toggled, yesterdayGain } from "../../lib/supplements";
 import { useNutrients } from "../diet/FoodMicros";
 import { SupplementForm } from "./SupplementForm";
 
@@ -35,6 +36,10 @@ export function SupplementsView({ day }: { day: string }) {
   });
   const remove = useMutation<void, Error, SupplementDeleteInput>({
     mutationKey: mutationKeys.supplementDelete,
+  });
+
+  const put = useMutation<void, Error, SupplementPutInput>({
+    mutationKey: mutationKeys.supplementPut,
   });
 
   const data = supplements.data;
@@ -105,17 +110,23 @@ export function SupplementsView({ day }: { day: string }) {
                     <span className="name">
                       {s.name}
                       {s.dose && <span className="muted"> {s.dose}</span>}
-                      {s.micros.length > 0 && (
+                      {(s.micros.length > 0 || (s.extras ?? []).length > 0) && (
                         <span className="suppmix">
-                          {s.micros
-                            .map((m) => {
+                          {shortMix([
+                            ...s.micros.map((m) => {
                               const n = nutrients.data?.find((x) => x.id === m.nutrient_id);
                               return `${n?.name_pl ?? m.nutrient_id} ${formatAmount(m.amount)} ${n?.unit ?? ""}`;
-                            })
-                            .join(", ")}
+                            }),
+                            ...(s.extras ?? []).map(
+                              (e) => `${e.name} ${formatAmount(e.amount)} ${e.unit}`,
+                            ),
+                          ])}
                         </span>
                       )}
                     </span>
+                    {s.only_on ? (
+                      <span className="supp-once">tylko ten dzień</span>
+                    ) : (
                     <span className="habit">
                       <span className="dots" aria-label={`Ostatnie 7 dni: ${s.last7.filter(Boolean).length} z 7`}>
                         {s.last7.map((taken, i) => (
@@ -126,6 +137,7 @@ export function SupplementsView({ day }: { day: string }) {
                         {s.streak > 0 ? `${s.streak} ${s.streak === 1 ? "dzień" : "dni"} z rzędu` : "bez serii"}
                       </span>
                     </span>
+                    )}
                   </button>
                   {editing && (
                     <>
@@ -162,14 +174,35 @@ export function SupplementsView({ day }: { day: string }) {
           </>
         )}
       </section>
+      {(data.recent_once ?? []).length > 0 && (
+        <section className="card">
+          <h2>Ostatnio jednorazowe</h2>
+          <div className="chips">
+            {data.recent_once!.map((s) => (
+              <button
+                key={s.id}
+                type="button"
+                disabled={s.micros.length > 0 && !nutrients.data}
+                onClick={() =>
+                  put.mutate(againOn(s, day, crypto.randomUUID(), nutrients.data ?? []))
+                }
+              >
+                + {s.name}
+                {s.dose ? ` ${s.dose}` : ""}
+              </button>
+            ))}
+          </div>
+        </section>
+      )}
       {changing && data.supplements.some((s) => s.id === changing) ? (
         <SupplementForm
           key={changing}
+          day={day}
           current={data.supplements.find((s) => s.id === changing)}
           onDone={() => setChanging(null)}
         />
       ) : (
-        <SupplementForm />
+        <SupplementForm key={day} day={day} />
       )}
     </>
   );

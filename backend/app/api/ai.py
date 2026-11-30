@@ -15,9 +15,10 @@ from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
 
 from app.ai.meal_prompts import MEAL_PHOTO_PROMPT, MEAL_TEXT_PROMPT, with_description
+from app.ai.prompts import SUPPLEMENT_LABEL_PROMPT
 from app.ai.provider import AiResult
 from app.ai.router import AiRouter, AllProvidersFailed, FailureKind, Task
-from app.ai.schemas import MealEstimate
+from app.ai.schemas import MealEstimate, SupplementLabel
 from app.api.deps import get_ai_router, require_user
 from app.api.diet import FoodOut, Per100, _food_out, _label_image
 from app.config import Settings, get_settings
@@ -25,6 +26,7 @@ from app.core.ai_cost import usage_summary
 from app.core.label import image_mime
 from app.core.meal_draft import clean_items, match_item, portion
 from app.core.nutrients import MACRO_KEYS
+from app.core.supplements import MAX_AMOUNT, label_items
 from app.db import repo
 from app.db.session import get_db
 
@@ -77,14 +79,22 @@ class TextIn(BaseModel):
     text: str = Field(min_length=3, max_length=1000)
 
 
-def _run(db: Session, ai: AiRouter, task: Task, prompt: str, images: list[bytes] | None):
+def _run(
+    db: Session,
+    ai: AiRouter,
+    task: Task,
+    prompt: str,
+    images: list[bytes] | None,
+    schema: type[BaseModel] = MealEstimate,
+    failures: dict[FailureKind, tuple[int, str]] = AI_FAILURES,
+):
     try:
-        result = ai.run(task, prompt, MealEstimate, images=images)
+        result = ai.run(task, prompt, schema, images=images)
     except AllProvidersFailed as exc:
-        log.warning("Szkic posiłku nieudany: %s", exc)
+        log.warning("Szkic AI nieudany: %s", exc)
         for failure in exc.called:
             repo.log_ai_run(db, task, failure.provider, "", failure.kind)
-        status, message = AI_FAILURES[exc.kind]
+        status, message = failures[exc.kind]
         raise HTTPException(status, message) from exc
     run = repo.log_ai_run(
         db, task, result.provider, result.model, "ok", result.input_tokens, result.output_tokens
@@ -162,6 +172,68 @@ def meal_from_text(
     prompt = with_description(MEAL_TEXT_PROMPT, body.text)
     result, run_id = _run(db, ai, Task.TEXT_TO_ITEMS, prompt, None)
     return _draft(db, result, run_id, "text")
+
+
+# ---------- etykieta suplementu (30.11.2026) ----------
+
+LABEL_FAILURES = AI_FAILURES | {
+    FailureKind.RATE_LIMITED: (
+        429,
+        "Darmowy limit modelu jest wyczerpany. Spróbuj później albo wpisz skład ręcznie.",
+    ),
+    FailureKind.INVALID: (
+        502,
+        "Model nie odczytał etykiety. Spróbuj ponownie albo wpisz skład ręcznie.",
+    ),
+}
+SERVING_UNITS = {"g": "g", "ml": "ml", "capsule": "kaps.", "tablet": "tabl.", "scoop": "miarki"}
+
+
+class SupplementItemOut(BaseModel):
+    nutrient_id: str | None  # None = składnik spoza słownika
+    name: str
+    amount: float
+    unit: str
+
+
+class SupplementLabelOut(BaseModel):
+    """Szkic do formularza suplementu. Niczego nie zapisuje."""
+
+    name: str | None
+    serving_amount: float | None
+    amount_unit: str | None
+    items: list[SupplementItemOut]
+
+
+@router.post("/supplement/label", response_model=SupplementLabelOut)
+def supplement_from_label(
+    image: bytes = Depends(_label_image),
+    db: Session = Depends(get_db),
+    ai: AiRouter = Depends(get_ai_router),
+) -> SupplementLabelOut:
+    if image_mime(image) is None:
+        raise HTTPException(415, "To nie jest zdjęcie (JPEG, PNG, WebP albo HEIC).")
+    result, _ = _run(
+        db,
+        ai,
+        Task.SUPPLEMENT_LABEL,
+        SUPPLEMENT_LABEL_PROMPT,
+        [image],
+        SupplementLabel,
+        LABEL_FAILURES,
+    )
+    label: SupplementLabel = result.data
+    items = label_items((r.name, r.amount, r.unit) for r in label.items)
+    if not items:
+        raise HTTPException(422, "Nie widać tabeli składu. Zrób zdjęcie z bliska, na wprost.")
+    serving = label.serving_amount
+    known = serving is not None and 0 < serving <= MAX_AMOUNT and label.serving_unit is not None
+    return SupplementLabelOut(
+        name=(label.name or "").strip()[:80] or None,
+        serving_amount=serving if known else None,
+        amount_unit=SERVING_UNITS[label.serving_unit] if known else None,
+        items=[SupplementItemOut(**vars(i)) for i in items],
+    )
 
 
 # ---------- licznik kosztów ----------

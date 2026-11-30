@@ -648,6 +648,7 @@ function ProfileForm({
 
 const TASK_LABELS: Record<string, string> = {
   label_to_food: "Zdjęcie etykiety",
+  supplement_label: "Etykieta suplementu",
   meal_photo: "Zdjęcie posiłku",
   text_to_items: "Opis posiłku",
   day_summary: "Podsumowanie dnia",

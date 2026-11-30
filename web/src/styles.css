@@ -1942,6 +1942,28 @@ button.supp .suppmix {
   padding-left: 20px;
 }
 
+/* ---------- suplementy: porcja i jednorazowe (30.11.2026) ---------- */
+
+.supp-once {
+  align-self: center;
+  color: var(--muted);
+  font-size: 0.8rem;
+}
+
+.supp-part {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.supp-part + .supp-part {
+  margin-top: 10px;
+}
+
+label.file.ai {
+  color: var(--ai);
+}
+
 /* ---------- dania i ulubione (30.11.2026) ---------- */
 
 .add-tabs {
