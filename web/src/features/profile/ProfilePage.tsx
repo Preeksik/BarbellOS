@@ -15,6 +15,8 @@ import {
 import { toIsoDay } from "../../lib/diary";
 import { INVALID, formatDecimal, parseDecimal } from "../../lib/number";
 import {
+  COACH_SETTINGS_KEY,
+  type CoachSettingsInput,
   PROFILE_QUERY_KEY,
   type ProfilePutInput,
   TRAINING_EQUIPMENT_KEY,
@@ -120,6 +122,8 @@ export function ProfilePage() {
 
       <EquipmentCard />
 
+      <CoachPrivacyCard />
+
       <ThemeCard />
 
       <details className="card diagnostics">
@@ -200,6 +204,45 @@ function EquipmentCard() {
           <p className="muted">Od tego zależą talerze na stronę przy każdym ćwiczeniu.</p>
         </>
       )}
+    </section>
+  );
+}
+
+/** Co Coach wysyła do modelu i zgoda na masę ciała (do 30.11.2026 w zakładce Coach). */
+function CoachPrivacyCard() {
+  const settings = useQuery({
+    queryKey: COACH_SETTINGS_KEY,
+    queryFn: () => api.get<CoachSettingsInput>("/api/coach/settings"),
+  });
+  const put = useMutation<void, Error, CoachSettingsInput>({
+    mutationKey: mutationKeys.coachSettings,
+  });
+  if (!settings.data) return null;
+  const share = settings.data.share_health;
+  return (
+    <section className="card">
+      <h2>Coach: co dostaje model</h2>
+      <p className="muted">
+        Tylko zdania z faktami. Nazwy produktów, siłownie i notatki zostają na serwerze. Na darmowym
+        kluczu Google może używać wysłanych treści do ulepszania swoich usług.
+      </p>
+      <fieldset className="segmented">
+        <legend>Masa ciała w komentarzu</legend>
+        {[
+          { value: false, label: "Nie wysyłaj" },
+          { value: true, label: "Wysyłaj" },
+        ].map(({ value, label }) => (
+          <label key={label} className={share === value ? "active" : ""}>
+            <input
+              type="radio"
+              name="coach-health"
+              checked={share === value}
+              onChange={() => put.mutate({ share_health: value })}
+            />
+            {label}
+          </label>
+        ))}
+      </fieldset>
     </section>
   );
 }

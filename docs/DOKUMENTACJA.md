@@ -670,7 +670,7 @@ Na ekranie szkicu widać, do czego składnik został dopasowany, i można to zmi
 
 **Prywatność i bezpieczniki.**
 
-- Do API idą agregaty, nie surowe próbki. Danych zdrowotnych Coach nie wysyła, dopóki nie włączysz tego przełącznikiem w zakładce „Coach” (domyślnie wyłączone, 29.11.2026).
+- Do API idą agregaty, nie surowe próbki. Danych zdrowotnych Coach nie wysyła, dopóki nie włączysz tego przełącznikiem w Profilu (domyślnie wyłączone, 29.11.2026).
 - Coach nie stawia diagnoz; przy utrzymujących się odchyleniach sugeruje konsultację.
 
 ### 7.3 Coach (etap 5, od 29.11.2026)

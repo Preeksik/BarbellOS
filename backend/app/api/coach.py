@@ -243,6 +243,11 @@ def _zone(settings: Settings = Depends(get_settings)) -> ZoneInfo:
     return ZoneInfo(settings.default_timezone)
 
 
+@router.get("/settings", response_model=SettingsBody)
+def get_coach_settings(db: Session = Depends(get_db)) -> SettingsBody:
+    return SettingsBody(share_health=_share_health(db))
+
+
 @router.put("/settings", status_code=204)
 def put_settings(body: SettingsBody, db: Session = Depends(get_db)) -> None:
     """Zgoda na dane zdrowotne w komentarzach (idempotentne)."""

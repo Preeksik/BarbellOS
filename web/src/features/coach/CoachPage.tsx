@@ -1,9 +1,9 @@
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import { type Coach, type CoachFact, type CoachNote, type CoachScope, api } from "../../lib/api";
 import { AREA_LABELS, KIND_LABELS, periodLabel, splitFacts } from "../../lib/coach";
 import { dayLabel, shiftDay, toIsoDay } from "../../lib/diary";
-import { type CoachSettingsInput, coachQueryKey, mutationKeys } from "../../lib/offline";
+import { coachQueryKey } from "../../lib/offline";
 
 const SCOPES: { id: CoachScope; label: string }[] = [
   { id: "day", label: "Dzień" },
@@ -68,7 +68,6 @@ export function CoachPage() {
           <Facts facts={coach.data.facts} />
           {/* Inny okres to inny komentarz: błąd i stan przycisku nie przechodzą dalej. */}
           <Comment key={`${scope}-${date}`} coach={coach.data} />
-          <Privacy share={coach.data.share_health} />
         </>
       )}
     </>
@@ -171,37 +170,5 @@ function Note({ note }: { note: CoachNote }) {
       )}
       {note.stale && <p className="muted">Dane zmieniły się od tego komentarza.</p>}
     </>
-  );
-}
-
-function Privacy({ share }: { share: boolean }) {
-  const put = useMutation<void, Error, CoachSettingsInput>({
-    mutationKey: mutationKeys.coachSettings,
-  });
-  return (
-    <section className="card">
-      <h2>Co dostaje model</h2>
-      <p className="muted">
-        Tylko zdania z faktami. Nazwy produktów, siłownie i notatki zostają na serwerze. Na darmowym
-        kluczu Google może używać wysłanych treści do ulepszania swoich usług.
-      </p>
-      <fieldset className="segmented">
-        <legend>Masa ciała w komentarzu</legend>
-        {[
-          { value: false, label: "Nie wysyłaj" },
-          { value: true, label: "Wysyłaj" },
-        ].map(({ value, label }) => (
-          <label key={label} className={share === value ? "active" : ""}>
-            <input
-              type="radio"
-              name="coach-health"
-              checked={share === value}
-              onChange={() => put.mutate({ share_health: value })}
-            />
-            {label}
-          </label>
-        ))}
-      </fieldset>
-    </section>
   );
 }

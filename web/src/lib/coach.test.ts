@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { Coach, CoachFact } from "./api";
 import { periodLabel, splitFacts } from "./coach";
-import { coachQueryKey, mutationKeys, queryClient } from "./offline";
+import { COACH_SETTINGS_KEY, coachQueryKey, mutationKeys, queryClient } from "./offline";
 
 const fact = (key: string, kind: CoachFact["kind"]): CoachFact => ({
   key,
@@ -40,9 +40,11 @@ describe("coach", () => {
       share_health: false,
     };
     queryClient.setQueryData(key, data);
+    queryClient.setQueryData(COACH_SETTINGS_KEY, { share_health: false });
     const onMutate = defaults.onMutate as unknown as (v: { share_health: boolean }) => Promise<void>;
     await onMutate({ share_health: true });
     expect(queryClient.getQueryData<Coach>(key)?.share_health).toBe(true);
+    expect(queryClient.getQueryData(COACH_SETTINGS_KEY)).toEqual({ share_health: true });
     queryClient.clear();
   });
 });

@@ -18,7 +18,7 @@ Gotowe, gdy podsumowanie mówi coś, czego sam byś nie zauważył. Progi w `cor
 3. „Dzień”: wczorajsze kcal i białko zgadzają się z Dietą. Strzałki zmieniają dzień, a w prawo nie da się wyjść poza dziś.
 4. „Skomentuj (AI)”: po kilku sekundach pojawia się komentarz. Liczby w nim występują też w faktach powyżej.
 5. Wpisz zaległy posiłek z tego okresu i wróć do Coacha: „Dane zmieniły się od tego komentarza”.
-6. „Masa ciała w komentarzu” → „Wysyłaj”: nowy komentarz może mówić o wadze. Przy „Nie wysyłaj” nie mówi.
+6. Profil → „Coach: co dostaje model” → „Masa ciała w komentarzu” → „Wysyłaj”: nowy komentarz może mówić o wadze. Przy „Nie wysyłaj” nie mówi.
 7. **Bez zasięgu:** obejrzany wcześniej tydzień otwiera się z pamięci. „Skomentuj” mówi, że nie ma połączenia. Zmień zgodę, zamknij aplikację, otwórz ją nadal bez sieci: na górze „niewysłane”, a po włączeniu sieci zmiana się wysyła.
 
 ### Waga na start (zakładka „Zdrowie”)

@@ -706,6 +706,9 @@ queryClient.setMutationDefaults(mutationKeys.meetWeekCheck, {
 
 export const coachQueryKey = (scope: CoachScope, date: string) => ["coach", scope, date] as const;
 
+// Początek „coach": zmiana zgody od razu zmienia i ustawienie, i otwarte widoki Coacha.
+export const COACH_SETTINGS_KEY = ["coach", "settings"] as const;
+
 export interface CoachSettingsInput {
   share_health: boolean;
 }

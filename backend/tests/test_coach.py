@@ -367,3 +367,15 @@ def test_second_gemini_model_is_the_fallback(ready, label_ai):
     label_ai.outcomes = [ProviderUnavailable("ReadTimeout"), GOOD]
     assert ready.post(WEEK).status_code == 200
     assert label_ai.calls[-1]["tier"] == Tier.MID
+
+
+def test_settings_for_the_profile_screen(logged_in):
+    url = "/api/coach/settings"
+    assert logged_in.get(url).json() == {"share_health": False}
+    for value in (True, True, False):
+        assert logged_in.put(url, json={"share_health": value}).status_code == 204
+        assert logged_in.get(url).json() == {"share_health": value}
+
+
+def test_settings_require_login(client):
+    assert client.get("/api/coach/settings").status_code == 401
