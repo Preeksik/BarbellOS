@@ -31,6 +31,7 @@ import {
   fmt,
   kgPlaceholder,
   longDay,
+  plateClass,
   platesText,
   prescription,
   repsPlaceholder,
@@ -244,7 +245,7 @@ function SeasonAxis({
           type="button"
           className={[
             "plate",
-            `p${String(w.plate ?? 10).replace(".", "")}`,
+            plateClass(w.plate ?? 10),
             w.index === selected ? "sel" : "",
             w.index === season.current_week ? "now" : "",
             w.done === w.total ? "full" : "",
@@ -586,7 +587,7 @@ function Plates({ plates }: { plates: number[] | null }) {
   return (
     <div className="barplates" role="img" aria-label={`Na stronę: ${text}`}>
       {plates.map((p, i) => (
-        <span key={i} className={`pl p${String(p).replace(".", "")}`} />
+        <span key={i} className={`pl ${plateClass(p)}`} />
       ))}
       <span className="pltxt">{text}</span>
     </div>

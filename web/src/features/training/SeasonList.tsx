@@ -1,5 +1,5 @@
 import type { TrainingSeason, TrainingWeekSummary } from "../../lib/api";
-import { dayMonth } from "../../lib/training";
+import { dayMonth, plateClass } from "../../lib/training";
 
 /** Zakładka „Sezon": wszystkie tygodnie w częściach z pliku planu; stuknięcie otwiera tydzień. */
 export function SeasonList({ season, onOpen }: { season: TrainingSeason; onOpen: (week: number) => void }) {
@@ -54,7 +54,7 @@ function WeekRow({
       }, zrobione ${week.done} z ${week.total}`}
       onClick={() => onOpen(week.index)}
     >
-      <span className={`swatch p${String(week.plate ?? 10).replace(".", "")}`} aria-hidden="true" />
+      <span className={`swatch ${plateClass(week.plate ?? 10)}`} aria-hidden="true" />
       <span className="wn">Tydz. {week.n}</span>
       <span className="wdates">
         {dayMonth(week.start)}–{dayMonth(week.end)}

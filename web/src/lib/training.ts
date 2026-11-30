@@ -130,6 +130,14 @@ export function platesText(plates: number[] | null): string | null {
   return `${plates.map(fmt).join("+")} /str.`;
 }
 
+/**
+ * Klasa stylu talerza (styles.css: kolor i wielkość jak talerz zawodniczy). Przecinek zostaje
+ * w nazwie jako „_": bez niego 2,5 kg dostawało styl 25 kg (poprawka z 30.11.2026).
+ */
+export function plateClass(kg: number): string {
+  return `p${String(kg).replace(".", "_")}`;
+}
+
 /** „dzień" / „dni" */
 export function daysWord(n: number): string {
   return n === 1 ? "dzień" : "dni";

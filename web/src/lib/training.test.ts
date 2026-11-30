@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { TrainingEntry, TrainingExercise } from "./api";
+import css from "../styles.css?raw";
 import {
   dayCodeLabel,
   entryFromTexts,
@@ -10,6 +11,7 @@ import {
   rangeText,
   thirdHintText,
   longDay,
+  plateClass,
   platesText,
   prescription,
   repsPlaceholder,
@@ -80,6 +82,17 @@ describe("tekst zaleceń", () => {
     expect(platesText([25, 25, 2.5])).toBe("25+25+2,5 /str.");
     expect(platesText([])).toBe("pusta sztanga");
     expect(platesText(null)).toBeNull();
+  });
+
+  it("każdy talerz ma własny styl z wielkością, mały mniejszy od dużego", () => {
+    const heights = [25, 15, 10, 5, 2.5, 1.25].map((kg) => {
+      const rule = new RegExp(`\\.${plateClass(kg)} \\{[^}]*--h: ([\\d.]+)`).exec(css);
+      expect(rule, `brak stylu talerza ${kg} kg`).not.toBeNull();
+      return Number(rule![1]);
+    });
+    expect(heights).toEqual([...heights].sort((a, b) => b - a));
+    expect(new Set(heights).size).toBe(heights.length);
+    expect(plateClass(20)).toBe("p20");
   });
 });
 
