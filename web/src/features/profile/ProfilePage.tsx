@@ -6,6 +6,7 @@ import {
   type Lifestyle,
   type Plan,
   type Profile,
+  type ProfileMeasured,
   type ProfileResponse,
   type Sex,
   type Targets,
@@ -26,6 +27,7 @@ import {
 } from "../../lib/offline";
 import { GOAL_ROWS, KIND_HINT } from "../../lib/targets";
 import { THEME_CHOICES, setTheme, useTheme } from "../../lib/theme";
+import { usedValues } from "../../lib/steps";
 import { formatKcal } from "../diet/macros";
 import { HomePage } from "../home/HomePage";
 import { PlanImport } from "../training/PlanImport";
@@ -105,7 +107,11 @@ export function ProfilePage() {
         />
       ) : (
         <>
-          <ProfileSummary profile={profile.data.profile} onEdit={() => setEditing(true)} />
+          <ProfileSummary
+            profile={profile.data.profile}
+            measured={profile.data.measured}
+            onEdit={() => setEditing(true)}
+          />
           {pending ? (
             <section className="card">
               <p className="status todo">
@@ -271,7 +277,16 @@ function ThemeCard() {
   );
 }
 
-function ProfileSummary({ profile, onEdit }: { profile: Profile; onEdit: () => void }) {
+function ProfileSummary({
+  profile,
+  measured,
+  onEdit,
+}: {
+  profile: Profile;
+  measured?: ProfileMeasured | null;
+  onEdit: () => void;
+}) {
+  const used = usedValues(profile, measured);
   const goal = GOALS.find((g) => g.id === profile.goal)?.label;
   const pace = profile.goal === "maintain" ? "" : ` · ${formatDecimal(profile.pace_kg_week)} kg/tydz.`;
   return (
@@ -279,11 +294,11 @@ function ProfileSummary({ profile, onEdit }: { profile: Profile; onEdit: () => v
       <h2>Profil</h2>
       <p>
         {profile.sex === "male" ? "Mężczyzna" : "Kobieta"} · {formatDecimal(profile.height_cm)} cm ·{" "}
-        {formatDecimal(profile.weight_kg)} kg
+        {used.weight}
       </p>
       <p className="muted">
         Tryb życia: {LIFESTYLES.find((l) => l.id === profile.lifestyle)?.label.toLowerCase()} ·{" "}
-        {profile.steps_per_day.toLocaleString("pl-PL")} kroków ·{" "}
+        {used.steps} ·{" "}
         {profile.strength_sessions_week > 0
           ? `siłownia ${profile.strength_sessions_week} × ${profile.strength_minutes} min`
           : "bez siłowni"}
@@ -429,6 +444,7 @@ function ProfileForm({
   const [lifestyle, setLifestyle] = useState<Lifestyle>(current?.lifestyle ?? "sitting");
   const [goal, setGoal] = useState<Goal>(current?.goal ?? "maintain");
   const [pace, setPace] = useState<number>(current?.pace_kg_week ?? 0);
+  const [measured, setMeasured] = useState(current?.use_measurements ?? true);
   const [texts, setTexts] = useState<Texts>({
     height: formatDecimal(current?.height_cm),
     weight: formatDecimal(current?.weight_kg),
@@ -486,6 +502,7 @@ function ProfileForm({
           goal,
           pace_kg_week: pace,
           protein_g_per_kg: protein,
+          use_measurements: measured,
         },
       },
       { onSuccess: onSaved },
@@ -566,10 +583,18 @@ function ProfileForm({
           onChange={(e) => setTexts({ ...texts, steps: e.target.value })}
         />
         <span className="muted">
-          Z aplikacji Zdrowie: Przeglądaj → Aktywność → Kroki → R (rok). Potem przyjdzie stamtąd
-          samo.
+          Z aplikacji Zdrowie: Przeglądaj → Aktywność → Kroki → R (rok).
         </span>
       </label>
+
+      <label className="dish-check">
+        <input type="checkbox" checked={measured} onChange={(e) => setMeasured(e.target.checked)} />
+        Masa ciała i kroki z pomiarów
+      </label>
+      <p className="muted">
+        Plan bierze trend wagi (Twoje wpisy i Apple Zdrowie) i średnią kroków z Apple Zdrowie, gdy
+        jest ich dość. Wpisane wyżej wartości są wtedy zapasem.
+      </p>
 
       <div className="row">
         <label>

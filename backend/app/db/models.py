@@ -215,6 +215,9 @@ class UserProfile(Base):
     goal: Mapped[str] = mapped_column(String(8))  # lose | maintain | gain
     pace_kg_week: Mapped[float]
     protein_g_per_kg: Mapped[float | None]  # None = domyślne dla celu
+    # Masa ciała z trendu pomiarów i kroki z Apple Zdrowie zamiast wpisanych (02.12.2026).
+    # Wpisane wartości zostają zapasem, gdy pomiarów jest za mało.
+    use_measurements: Mapped[bool] = mapped_column(default=True, server_default=true())
     updated_at: Mapped[datetime] = mapped_column(TZDateTime, default=utcnow, onupdate=utcnow)
 
 

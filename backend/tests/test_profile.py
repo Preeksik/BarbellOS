@@ -196,7 +196,7 @@ def test_profile_requires_login(client):
 
 
 def test_empty_profile(logged_in):
-    assert logged_in.get("/api/profile").json() == {"profile": None, "plan": None}
+    assert logged_in.get("/api/profile").json() == {"profile": None, "plan": None, "measured": None}
 
 
 def test_save_profile_returns_plan_and_is_idempotent(logged_in):

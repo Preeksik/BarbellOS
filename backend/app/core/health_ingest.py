@@ -51,10 +51,15 @@ def _parse_datetime(text: str, default_tz: ZoneInfo) -> datetime:
     return dt if dt.tzinfo else dt.replace(tzinfo=default_tz)
 
 
+# Odstęp tysięcy, który dokłada polskie iOS („7 512", też twarda spacja): bez niego „7".
+_THOUSANDS = re.compile(r"(?<=\d)[ \u00a0\u202f](?=\d{3}(?!\d))")
+
+
 def _parse_value(text: str) -> tuple[float | None, str | None]:
     """Zwraca (liczba, None) albo (None, etykieta), np. dla faz snu."""
-    match = _NUMBER.search(text.replace(" ", " "))
-    if match and (match.start() == 0 or not text[: match.start()].strip()):
+    plain = _THOUSANDS.sub("", text)
+    match = _NUMBER.search(plain)
+    if match and (match.start() == 0 or not plain[: match.start()].strip()):
         return float(match.group().replace(",", ".")), None
     return None, text or None
 

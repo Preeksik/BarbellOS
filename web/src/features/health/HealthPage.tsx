@@ -1,5 +1,6 @@
 import { useQuery } from "@tanstack/react-query";
 import { type HealthTypeSummary, api } from "../../lib/api";
+import { StepsCard } from "./StepsCard";
 import { WeightView } from "./WeightView";
 
 // Nazwa musi być identyczna z nazwą skrótu w aplikacji Skróty (shortcuts/README.md).
@@ -22,6 +23,7 @@ export function HealthPage() {
   return (
     <>
       <WeightView />
+      <StepsCard />
       <AppleHealth />
     </>
   );

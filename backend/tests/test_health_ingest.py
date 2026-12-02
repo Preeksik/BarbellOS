@@ -107,3 +107,19 @@ def test_summary_needs_login_and_shows_latest_sample(client):
 
 def test_healthz_is_public_and_light(client):
     assert client.get("/api/healthz").json()["status"] == "ok"
+
+
+def test_thousands_separator_from_polish_ios():
+    """Błąd z 02.12.2026: „7 512" kroków było czytane jako 7."""
+    starts = [f"2026-12-0{d}T00:00:00+01:00" for d in (1, 2, 3)]
+    # Zwykła spacja, twarda spacja i wąska twarda spacja: każdą może wstawić iOS.
+    values = ["7 512", "10 004,5", "12 345"]
+    samples = parse_ingest(
+        type="steps", starts="\n".join(starts), values="\n".join(values), unit="count"
+    )
+    assert [s.value for s in samples] == [7512, 10004.5, 12345]
+    # Masa ciała z jednostką dalej działa, a dwie osobne liczby się nie sklejają.
+    weight = parse_ingest(type="weight", starts="2026-12-01T07:00:00", values="74,3 kg")
+    assert weight[0].value == 74.3
+    two = parse_ingest(type="steps", starts="2026-12-01T07:00:00", values="12 3456")
+    assert two[0].value == 12

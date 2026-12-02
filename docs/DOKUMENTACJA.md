@@ -1,6 +1,8 @@
-# BarbellOS — dokumentacja techniczna v0.31
+# BarbellOS — dokumentacja techniczna v0.32
 
 Stan: 26.11.2026.
+
+Zmiany w v0.32 (etap 3, część 1): kroki z Apple Zdrowie w podziale na dni, bez podwójnego liczenia urządzeń (6.2); profil liczy plan z trendu wagi i średniej kroków (4.10); nowa instrukcja skrótu (`shortcuts/README.md`); odbiornik czyta liczby ze spacją tysięcy.
 
 Zmiany w v0.31: suplementy z porcją z etykiety, składnikami spoza słownika, jednorazowe i ze zdjęcia etykiety (4.12); odhaczenie nie kasuje historii suplementów usuniętych z listy.
 
@@ -457,7 +459,8 @@ Plan ma przy każdej liczbie opis, skąd się wzięła („Skąd te liczby"). **
 
 - `GET /api/profile` zwraca profil i plan (`null`, gdy profilu nie wypełniono). `PUT /api/profile` zapisuje cały profil (idempotentne) i zwraca nowy plan. Wiek liczony jest od dzisiejszej daty w strefie `DEFAULT_TIMEZONE`.
 - Zapis profilu działa bez sieci (kolejka offline). Plan liczy serwer, więc do czasu wysłania ekran pokazuje informację, że plan przeliczy się po powrocie sieci.
-- Masę ciała wpisuje się ręcznie. W etapie 3 będzie brana z trendu wagi z Apple Health, a zapotrzebowanie korygowane adaptacyjnie (6.4). Wtedy też AI skomentuje plan na podstawie gotowych liczb; liczby nadal liczy kod (zasada 2).
+- **Z pomiarów** (od 02.12.2026, przełącznik w profilu, domyślnie włączony): plan bierze masę ciała z trendu 7 dni (wpisy ręczne, Apple Zdrowie, waga z treningu; 7.4), gdy ostatni pomiar ma najwyżej 7 dni, i kroki ze średniej z Apple Zdrowie z 28 pełnych dni, gdy dni z krokami jest co najmniej 7. Bez tego liczą się wartości wpisane, które zostają zapasem. Plan zaczyna się od zdania, skąd wziął wagę i kroki. Cele dzienne zmieniają się dopiero po „Ustaw cele z planu”, jak dotąd.
+- Masę ciała wpisuje się ręcznie albo bierze z pomiarów (wyżej). W etapie 3 będzie brana z trendu wagi z Apple Health, a zapotrzebowanie korygowane adaptacyjnie (6.4). Wtedy też AI skomentuje plan na podstawie gotowych liczb; liczby nadal liczy kod (zasada 2).
 
 ## 5. Moduł 2 — Trening
 
@@ -596,6 +599,8 @@ Authorization: Bearer <token tylko do zapisu>
   "starts": ["2026-12-28T03:10:00+01:00", ...],
   "values": [58, ...] }
 ```
+
+**Kroki na dzień** (od 02.12.2026, `core/health_daily.py`): kroki zapisuje kilka urządzeń naraz, więc suma wszystkich próbek liczyłaby je podwójnie. Dzień ma wartość z jednego źródła, tego z największą sumą, a gotowa suma dnia ze Zdrowia (skrót z „Grupuj według: dzień”, `source = health_day`) ma pierwszeństwo, bo Zdrowie samo usuwa powtórzenia. Ekran Zdrowie pokazuje ostatnie 7 dni (`GET /api/health/steps`). Liczba ze spacją tysięcy („7 512”, także twardą) jest czytana w całości. Instrukcja budowy skrótu i automatyzacji po zamknięciu aplikacji wagi: `shortcuts/README.md`.
 
 Format jest celowo płaski (równoległe listy), bo tak Skróty zwracają dane; budowanie zagnieżdżonego JSON-a w Skrótach jest żmudne. Zapis jest idempotentny: ta sama próbka (typ, czas, źródło) wysłana dwa razy nie tworzy duplikatu, więc skrót zawsze wysyła ostatnie 7 dni i nieudana wysyłka (np. na uśpiony serwer, patrz 3.4) niczego nie gubi. Dokładny kształt ustali próba z etapu 0.
 
@@ -828,7 +833,7 @@ CLAUDE.md         import @AGENTS.md + rzeczy specyficzne dla Claude Code
 | **0. Próby ryzyka** | Repo, „hello world" wdrożony pod HTTPS, PWA na ekranie głównym. Próba A: skan kodu kreskowego na Twoim iPhonie. Próba B: skrót czyta masę ciała i kroki z Apple Health i wysyła na backend — raz na rozbudzony serwer i raz celowo na uśpiony, z pomiarem, po ilu sekundach skrót się poddaje. Próba C: 30 produktów z Twojej kuchni — ile jest w OFF. Próba D: zapis zrobiony w trybie samolotowym przetrwa zamknięcie aplikacji. Instrukcje: `docs/etap-0.md`. | Wszystkie cztery próby mają wynik. Jeśli A, B lub D zawiedzie, wracamy do decyzji o stacku, zanim powstanie reszta. |
 | **1. Dieta** | Skan → OFF → baza, zdjęcie etykiety (jedyna funkcja AI w tym etapie, przeniesiona z etapu 2 po próbie C), wyszukiwarka, własne produkty, posiłki, cele, widok dnia. Kroki: `docs/etap-1.md` | Przez tydzień logujesz tu zamiast w Fitatu |
 | **2. AI w diecie** | Zdjęcie posiłku, opis tekstowy, licznik kosztów (dostawca Claude, gdy pojawi się klucz). Kroki: `docs/etap-2.md` | Posiłek na mieście w mniej niż 30 sekund |
-| **3. Regeneracja** | Pełny skrót, import, trend wagi, wskaźnik regeneracji, adaptacyjne TDEE. **Przeniesiony na koniec** (decyzja z 18.11.2026: opaska będzie później); adaptacyjne zapotrzebowanie z trendu wagi może wejść wcześniej, z ręcznym wpisem wagi | Rano widzisz stan regeneracji (start, gdy opaska dotrze) |
+| **3. Regeneracja** | Pełny skrót, import, trend wagi, wskaźnik regeneracji, adaptacyjne TDEE. Kroki: `docs/etap-3.md`. **Przeniesiony na koniec** (decyzja z 18.11.2026: opaska będzie później); adaptacyjne zapotrzebowanie z trendu wagi może wejść wcześniej, z ręcznym wpisem wagi | Rano widzisz stan regeneracji (start, gdy opaska dotrze) |
 | **4. Trening** | Przeniesienie planu i dziennika, migracja wpisów. Kroki: `docs/etap-4.md` | Trenujesz z nowej aplikacji, stary plik idzie do archiwum |
 | **5. Coach** | Podsumowanie dnia i tygodnia. Kroki: `docs/etap-5.md` | Podsumowanie mówi coś, czego sam byś nie zauważył |
 | **6. Mikroskładniki** | Dopasowanie do tabel USDA, dziedziczenie, szacunek AI jako zapas, widok tygodnia (zrobione przed etapem 3). Kroki: `docs/etap-6.md` | Pokrycie witamin i minerałów z oznaczeniem pewności |

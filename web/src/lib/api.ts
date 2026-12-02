@@ -292,6 +292,22 @@ export interface Profile {
   pace_kg_week: number;
   /** `null` = domyślne dla celu. */
   protein_g_per_kg: number | null;
+  /** Masa ciała z trendu i kroki z Apple Zdrowie zamiast wpisanych (02.12.2026). */
+  use_measurements?: boolean;
+}
+
+/** Wartości z pomiarów, których użył plan; `null` = za mało pomiarów, liczy się wpisana. */
+export interface ProfileMeasured {
+  weight_kg: number | null;
+  steps_per_day: number | null;
+  steps_days: number;
+}
+
+export interface HealthSteps {
+  days: { date: string; steps: number | null }[];
+  average: number | null;
+  average_days: number;
+  min_days: number;
 }
 
 /** Propozycja policzona na serwerze (`backend/app/core/profile.py`). */
@@ -313,6 +329,7 @@ export interface Plan {
 export interface ProfileResponse {
   profile: Profile | null;
   plan: Plan | null;
+  measured?: ProfileMeasured | null;
 }
 
 // ---------- AI w diecie (etap 2) ----------

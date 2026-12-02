@@ -599,6 +599,7 @@ queryClient.setMutationDefaults(mutationKeys.profilePut, {
     queryClient.setQueryData<ProfileResponse>(PROFILE_QUERY_KEY, (old) => ({
       profile,
       plan: old?.plan ?? null,
+      measured: profile.use_measurements === false ? null : old?.measured,
     })),
   onSuccess: (response: ProfileResponse) => queryClient.setQueryData(PROFILE_QUERY_KEY, response),
   onError: () => queryClient.invalidateQueries({ queryKey: PROFILE_QUERY_KEY }),
