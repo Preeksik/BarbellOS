@@ -104,7 +104,7 @@ class EnergyPart:
 class Plan:
     age: int
     bmr: float  # przemiana materii w spoczynku
-    tdee: float  # całkowite zapotrzebowanie: suma składników
+    tdee: float  # całkowite zapotrzebowanie, którego używa plan
     parts: list[EnergyPart]  # z czego składa się zapotrzebowanie
     kcal: float  # cel kaloryczny dnia
     adjustment: float  # różnica względem TDEE: ujemna = deficyt, dodatnia = nadwyżka
@@ -113,6 +113,7 @@ class Plan:
     goals: dict[str, float | None]  # cele dzienne w kluczach `daily_target`
     notes: list[str] = field(default_factory=list)  # skąd się wzięła każda liczba
     warnings: list[str] = field(default_factory=list)
+    formula_tdee: float = 0.0  # suma składników ze wzoru (bez danych z wagi i dziennika)
 
 
 def age_on(birth_date: date, day: date) -> int:
@@ -225,13 +226,17 @@ def energy_parts(profile: Profile, bmr: float) -> list[EnergyPart]:
     ]
 
 
-def plan_for(profile: Profile, today: date) -> Plan:
-    """Cel kaloryczny i cele dzienne z profilu. Każda liczba ma opis w `notes`."""
+def plan_for(profile: Profile, today: date, tdee_kcal: float | None = None) -> Plan:
+    """Cel kaloryczny i cele dzienne z profilu. Każda liczba ma opis w `notes`.
+
+    `tdee_kcal` zastępuje zapotrzebowanie ze wzoru (z wagi i dziennika, `energy.blend_tdee`).
+    """
     age = age_on(profile.birth_date, today)
     w = profile.weight_kg
     bmr = bmr_mifflin(profile.sex, w, profile.height_cm, age)
     parts = energy_parts(profile, bmr)
-    tdee = sum(part.kcal for part in parts)
+    formula = sum(part.kcal for part in parts)
+    tdee = formula if tdee_kcal is None else tdee_kcal
     walk = next(part for part in parts if part.key == "steps")
     notes = [
         f"Przemiana materii w spoczynku: {bmr:.0f} kcal (wzór Mifflin-St Jeor: płeć, wiek {age}, "
@@ -240,8 +245,8 @@ def plan_for(profile: Profile, today: date) -> Plan:
         f"na kg na km ponad spoczynek (równanie ACSM) = {walk.kcal:.0f} kcal.",
         f"Trening siłowy liczony jako {_pl(STRENGTH_MET)} MET, cardio jako {_pl(CARDIO_MET)} MET "
         "(Compendium of Physical Activities 2024), tylko ponad spoczynek.",
-        f"Zapotrzebowanie: suma składników = {tdee:.0f} kcal "
-        f"(to {_pl(round(tdee / bmr, 2))} × przemiana spoczynkowa).",
+        f"Zapotrzebowanie ze wzoru: suma składników = {formula:.0f} kcal "
+        f"(to {_pl(round(formula / bmr, 2))} × przemiana spoczynkowa).",
     ]
     warnings: list[str] = []
 
@@ -325,4 +330,5 @@ def plan_for(profile: Profile, today: date) -> Plan:
         goals=goals,
         notes=notes,
         warnings=warnings,
+        formula_tdee=round(formula),
     )

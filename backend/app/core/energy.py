@@ -3,8 +3,14 @@
 from collections.abc import Mapping
 from dataclasses import dataclass
 from datetime import date, timedelta
+from statistics import median
+
+from app.core.text_pl import num
 
 KCAL_PER_KG = 7700.0
+# Dzień z jedzeniem poniżej połowy typowego to zwykle dzień zapisany do połowy (np. dziś
+# po śniadaniu albo zapomniana kolacja), a nie prawdziwy post: zaniżałby zapotrzebowanie.
+INCOMPLETE_SHARE = 0.5
 
 
 def weight_trend(weights: Mapping[date, float], window: int = 7) -> dict[date, float]:
@@ -66,8 +72,9 @@ def adaptive_tdee(
 ) -> TdeeEstimate | None:
     """Zapotrzebowanie = średnie spożycie − (zmiana trendu wagi × 7700 kcal/kg ÷ liczba dni).
 
-    Zwraca None, gdy okno jest krótsze niż `min_days` albo zalogowano mniej niż
-    `min_logged_share` dni: z dziurawego dziennika wychodzi zaniżone zapotrzebowanie.
+    Zwraca None, gdy okno jest krótsze niż `min_days` albo pełnych dni w dzienniku jest
+    mniej niż `min_logged_share`: z dziurawego dziennika wychodzi zaniżone zapotrzebowanie.
+    Dni zapisane do połowy (`INCOMPLETE_SHARE` mediany) nie liczą się jako pełne.
     """
     if len(trend) < 2:
         return None
@@ -77,6 +84,9 @@ def adaptive_tdee(
     if days < min_days:
         return None
     logged = [kcal for d, kcal in intake_kcal.items() if start < d <= end and kcal > 0]
+    if logged:
+        typical = median(logged)
+        logged = [kcal for kcal in logged if kcal >= INCOMPLETE_SHARE * typical]
     if len(logged) < min_logged_share * days:
         return None
     mean_intake = sum(logged) / len(logged)
@@ -88,3 +98,59 @@ def adaptive_tdee(
         days=days,
         logged_days=len(logged),
     )
+
+
+# ---------- zapotrzebowanie w planie (02.12.2026) ----------
+
+BLEND_FULL_DAYS = 28  # od tylu dni danych plan bierze samo zapotrzebowanie z danych
+MAX_GAP_SHARE = 0.3  # większa różnica od wzoru to zwykle niepełny dziennik
+
+
+@dataclass(frozen=True)
+class TdeeBlend:
+    tdee_kcal: float  # to, czego używa plan
+    formula_kcal: float
+    estimate: TdeeEstimate | None
+    data_share: float  # część z danych: 0 = sam wzór, 1 = same dane
+    note: str | None  # zdanie do planu: skąd zapotrzebowanie
+    warning: str | None = None
+
+
+def blend_tdee(formula: float, estimate: TdeeEstimate | None) -> TdeeBlend:
+    """Zapotrzebowanie do planu: wzór łączony z danymi, im więcej dni, tym więcej danych.
+
+    Po 14 dniach pół na pół, po 28 dniach same dane. Szum dziennej wagi (woda, jelita)
+    potrafi przesunąć wynik z dwóch tygodni o kilkaset kcal, dlatego dane wchodzą stopniowo.
+    """
+    if estimate is None:
+        return TdeeBlend(formula, formula, None, 0.0, None)
+    adaptive = estimate.tdee_kcal
+    if abs(adaptive - formula) > MAX_GAP_SHARE * formula:
+        return TdeeBlend(
+            formula,
+            formula,
+            estimate,
+            0.0,
+            None,
+            f"Zapotrzebowanie z wagi i dziennika ({num(round(adaptive, -1))} kcal) różni się od "
+            f"wzoru ({num(round(formula, -1))} kcal) o ponad {num(MAX_GAP_SHARE * 100)}%. "
+            "Zwykle to niepełny dziennik albo zmiana wody w ciele, więc plan zostaje przy wzorze.",
+        )
+    share = min(1.0, estimate.days / BLEND_FULL_DAYS)
+    tdee = formula + (adaptive - formula) * share
+    return TdeeBlend(
+        tdee,
+        formula,
+        estimate,
+        share,
+        f"Zapotrzebowanie z Twojej wagi i dziennika z {estimate.days} dni: "
+        f"{num(round(adaptive, -1))} kcal "
+        f"(średnio jesz {num(round(estimate.mean_intake_kcal, -1))} kcal, "
+        f"trend wagi {_signed(estimate.trend_change_kg)} kg). Plan łączy je ze wzorem: "
+        f"{num(share * 100)}% danych, {num(100 - share * 100)}% wzoru = {num(round(tdee))} kcal.",
+    )
+
+
+def _signed(value: float) -> str:
+    text = num(value, 1)
+    return text if text.startswith("-") or text == "0" else f"+{text}"

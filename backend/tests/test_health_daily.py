@@ -101,7 +101,12 @@ def test_profile_uses_measurements(logged_in, today, db_factory):
         day = (TODAY - dt.timedelta(days=n)).isoformat()
         assert logged_in.put(f"/api/weight/{day}", json={"kg": 76.0}).status_code == 204
     body = logged_in.get("/api/profile").json()
-    assert body["measured"] == {"weight_kg": 76.0, "steps_per_day": 9000, "steps_days": 10}
+    measured = body["measured"]
+    assert (measured["weight_kg"], measured["steps_per_day"], measured["steps_days"]) == (
+        76.0,
+        9000,
+        10,
+    )
     # Notatka planu pokazuje tę samą wagę co profil, także z częścią dziesiętną.
     for n in range(1, 6):
         day = (TODAY - dt.timedelta(days=n)).isoformat()
@@ -126,7 +131,12 @@ def test_profile_uses_measurements(logged_in, today, db_factory):
 
 def test_profile_without_measurements_falls_back(logged_in, today):
     body = logged_in.put("/api/profile", json=PROFILE).json()
-    assert body["measured"] == {"weight_kg": None, "steps_per_day": None, "steps_days": 0}
+    measured = body["measured"]
+    assert (measured["weight_kg"], measured["steps_per_day"], measured["steps_days"]) == (
+        None,
+        None,
+        0,
+    )
     assert body["profile"]["use_measurements"] is True
     assert not any("pomiarów" in note for note in body["plan"]["notes"])
 

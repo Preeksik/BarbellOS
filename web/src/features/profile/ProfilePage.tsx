@@ -27,7 +27,7 @@ import {
 } from "../../lib/offline";
 import { GOAL_ROWS, KIND_HINT } from "../../lib/targets";
 import { THEME_CHOICES, setTheme, useTheme } from "../../lib/theme";
-import { usedValues } from "../../lib/steps";
+import { tdeeSource, usedValues } from "../../lib/steps";
 import { formatKcal } from "../diet/macros";
 import { HomePage } from "../home/HomePage";
 import { PlanImport } from "../training/PlanImport";
@@ -119,7 +119,9 @@ export function ProfilePage() {
               </p>
             </section>
           ) : (
-            profile.data.plan && <PlanCard plan={profile.data.plan} />
+            profile.data.plan && (
+              <PlanCard plan={profile.data.plan} measured={profile.data.measured} />
+            )
           )}
         </>
       )}
@@ -315,7 +317,15 @@ function ProfileSummary({
   );
 }
 
-function PlanCard({ plan }: { plan: Plan }) {
+function PlanCard({
+  plan,
+  measured,
+}: {
+  plan: Plan;
+  measured?: ProfileMeasured | null;
+}) {
+  const source = tdeeSource(plan, measured);
+  const blended = plan.formula_tdee != null && plan.formula_tdee !== plan.tdee;
   const today = toIsoDay(new Date());
   const [applied, setApplied] = useState(false);
   const apply = useMutation<Targets, Error, TargetsPutInput>({ mutationKey: mutationKeys.targetsPut });
@@ -336,6 +346,7 @@ function PlanCard({ plan }: { plan: Plan }) {
         Zapotrzebowanie {formatKcal(plan.tdee)} kcal · {change}
         {plan.pace_kg_week > 0 && ` (≈ ${formatDecimal(plan.pace_kg_week)} kg/tydz.)`}
       </p>
+      {source && <p className="muted">{source}</p>}
       {plan.warnings.map((warning) => (
         <p key={warning} className="notice">
           {warning}
@@ -343,7 +354,7 @@ function PlanCard({ plan }: { plan: Plan }) {
       ))}
 
       <table className="parts">
-        <caption>Na co idą kalorie (dziennie)</caption>
+        <caption>Na co idą kalorie (dziennie{blended ? ", według wzoru" : ""})</caption>
         <tbody>
           {plan.parts.map((part) => (
             <tr key={part.key}>

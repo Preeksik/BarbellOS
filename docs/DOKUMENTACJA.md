@@ -1,6 +1,8 @@
-# BarbellOS — dokumentacja techniczna v0.32
+# BarbellOS — dokumentacja techniczna v0.33
 
 Stan: 26.11.2026.
+
+Zmiany w v0.33 (etap 3, część 2): plan kalorii łączy zapotrzebowanie ze wzoru z zapotrzebowaniem z wagi i dziennika (6.4, 4.10); dni zapisane do połowy nie zaniżają wyniku.
 
 Zmiany w v0.32 (etap 3, część 1): kroki z Apple Zdrowie w podziale na dni, bez podwójnego liczenia urządzeń (6.2); profil liczy plan z trendu wagi i średniej kroków (4.10); nowa instrukcja skrótu (`shortcuts/README.md`); odbiornik czyta liczby ze spacją tysięcy.
 
@@ -613,7 +615,8 @@ Deterministyczny, w `core/readiness.py`: długość snu względem średniej z 14
 ### 6.4 Trend wagi i bilans energii
 
 - Trend: średnia krocząca z 7 dni.
-- Adaptacyjne zapotrzebowanie z okna 14–21 dni: `średnie spożycie − (zmiana trendu wagi × 7700 kcal/kg ÷ liczba dni)`. Spożycie liczone jest z wartości zamrożonych we wpisach (rozdział 8), więc późniejsza edycja produktu nie zmienia wyniku wstecz.
+- Adaptacyjne zapotrzebowanie z okna 14–21 dni (w planie do 28): `średnie spożycie − (zmiana trendu wagi × 7700 kcal/kg ÷ liczba dni)`. Spożycie liczone jest z wartości zamrożonych we wpisach (rozdział 8), więc późniejsza edycja produktu nie zmienia wyniku wstecz. Dzień z jedzeniem poniżej połowy mediany okna nie liczy się jako pełny (zapisany do połowy, np. dziś po śniadaniu albo zapomniana kolacja), a pełnych dni musi być co najmniej 80% okna.
+- **W planie kalorii** (od 02.12.2026, `energy.blend_tdee`, gdy w profilu włączone „z pomiarów”): zapotrzebowanie ze wzoru łączy się z tym z danych stopniowo, `udział danych = dni okna ÷ 28`: po 14 dniach pół na pół, po 28 same dane. Szum dziennej wagi (woda, jelita) potrafi przesunąć wynik z dwóch tygodni o kilkaset kcal, więc dane nie wchodzą od razu w całości. Jedzenie z dzisiejszego dnia nie wchodzi do średniej. Wynik różny od wzoru o ponad 30% plan pomija i mówi dlaczego (zwykle niepełny dziennik). Cel, deficyt, tempo i granica przemiany spoczynkowej liczą się dalej od zapotrzebowania, którego używa plan; tabela „Na co idą kalorie” zostaje wzorem. Profil pokazuje, ile dni z wagą i z dziennikiem już jest.
 - „Spalone kalorie" z opaski przy treningu siłowym są mało dokładne — pokazujemy je informacyjnie, nie korygujemy nimi limitu.
 
 ## 7. Warstwa AI

@@ -301,6 +301,13 @@ export interface ProfileMeasured {
   weight_kg: number | null;
   steps_per_day: number | null;
   steps_days: number;
+  /** Zapotrzebowanie z wagi i dziennika (02.12.2026); `null` = za mało danych. */
+  tdee_kcal?: number | null;
+  /** Ile z danych bierze plan: 0–1. */
+  tdee_share?: number;
+  /** Dni z wagą i pełne dni dziennika w ostatnich 28. */
+  weight_days?: number;
+  food_days?: number;
 }
 
 export interface HealthSteps {
@@ -324,6 +331,8 @@ export interface Plan {
   goals: Per100;
   notes: string[];
   warnings: string[];
+  /** Zapotrzebowanie ze wzoru; `tdee` może je łączyć z danymi z wagi i dziennika. */
+  formula_tdee?: number;
 }
 
 export interface ProfileResponse {

@@ -16,10 +16,18 @@ from app.api.diet import Per100 as Goals
 from app.api.training import load_or_none
 from app.api.weight import weights_for
 from app.config import Settings, get_settings
-from app.core.energy import weight_rate
+from app.core.energy import (
+    BLEND_FULL_DAYS,
+    TdeeEstimate,
+    adaptive_tdee,
+    blend_tdee,
+    weight_rate,
+    weight_trend,
+)
 from app.core.health_daily import STEPS_WINDOW_DAYS, steps_average
 from app.core.profile import Goal, Lifestyle, Profile, Sex, plan_for, profile_errors
 from app.core.text_pl import num as _pl
+from app.db import repo
 from app.db.models import UserProfile, utcnow
 from app.db.session import get_db
 from app.services.health_steps import load_daily_steps
@@ -53,6 +61,11 @@ class MeasuredOut(BaseModel):
     weight_kg: float | None
     steps_per_day: int | None
     steps_days: int  # z ilu dni średnia kroków
+    # Zapotrzebowanie z wagi i dziennika (02.12.2026).
+    tdee_kcal: float | None  # z danych; None: za mało danych
+    tdee_share: float  # ile z danych bierze plan (0–1)
+    weight_days: int  # dni z pomiarem wagi w ostatnich 28
+    food_days: int  # pełne dni dziennika w ostatnich 28 (bez dzisiejszego)
 
 
 class EnergyPartOut(BaseModel):
@@ -74,6 +87,7 @@ class PlanOut(BaseModel):
     goals: Goals
     notes: list[str]
     warnings: list[str]
+    formula_tdee: float  # zapotrzebowanie ze wzoru, do porównania z `tdee`
 
 
 class ProfileOut(BaseModel):
@@ -87,19 +101,33 @@ def _today(settings: Settings) -> dt.date:
     return dt.datetime.now(ZoneInfo(settings.default_timezone)).date()
 
 
-def _measured(db: Session, today: dt.date, zone: ZoneInfo) -> MeasuredOut:
-    """Trend masy ciała (wpisy, Apple Zdrowie, trening) i średnia kroków z Apple Zdrowie."""
+def _measured(
+    db: Session, today: dt.date, zone: ZoneInfo
+) -> tuple[MeasuredOut, TdeeEstimate | None]:
+    """Trend masy ciała, średnia kroków i zapotrzebowanie z wagi i dziennika."""
     data = load_or_none(db)
     weights = weights_for(db, data, today - dt.timedelta(days=WEIGHT_WINDOW_DAYS), today, zone)
-    rate = weight_rate({day: m.kg for day, m in weights.items()}, today)
+    values = {day: m.kg for day, m in weights.items()}
+    rate = weight_rate(values, today)
     steps = steps_average(
         load_daily_steps(db, today - dt.timedelta(days=STEPS_WINDOW_DAYS), today, zone), today
     )
-    return MeasuredOut(
+    start = today - dt.timedelta(days=BLEND_FULL_DAYS)
+    intake: dict[dt.date, float] = {}
+    for entry in repo.meal_entries_between(db, start, today - dt.timedelta(days=1)):
+        intake[entry.date] = intake.get(entry.date, 0.0) + (entry.kcal or 0.0)
+    # Dzisiejszy dzień jeszcze trwa: jego jedzenie nie wchodzi do średniej.
+    estimate = adaptive_tdee(intake, weight_trend(values), max_days=BLEND_FULL_DAYS)
+    measured = MeasuredOut(
         weight_kg=round(rate.trend_kg, 1) if rate else None,
         steps_per_day=steps.average if steps else None,
         steps_days=steps.days if steps else 0,
+        tdee_kcal=round(estimate.tdee_kcal) if estimate else None,
+        tdee_share=0.0,
+        weight_days=sum(1 for day in values if day >= start),
+        food_days=sum(1 for kcal in intake.values() if kcal > 0),
     )
+    return measured, estimate
 
 
 def _out(
@@ -124,9 +152,10 @@ def _out(
     )
     fields = body.model_dump(exclude={"use_measurements"})
     measured = None
+    estimate = None
     sources = []
     if row.use_measurements and db is not None and zone is not None:
-        measured = _measured(db, today, zone)
+        measured, estimate = _measured(db, today, zone)
         if measured.weight_kg is not None:
             fields["weight_kg"] = measured.weight_kg
             sources.append(f"Masa ciała {_pl(measured.weight_kg, 1)} kg: trend z pomiarów (7 dni).")
@@ -136,7 +165,13 @@ def _out(
                 f"Kroki {measured.steps_per_day}: średnia z Apple Zdrowie "
                 f"z {measured.steps_days} dni."
             )
-    plan = plan_for(Profile(**fields), today)
+    profile = Profile(**fields)
+    blend = blend_tdee(plan_for(profile, today).formula_tdee, estimate)
+    plan = plan_for(profile, today, blend.tdee_kcal if blend.data_share > 0 else None)
+    if blend.note:
+        sources.append(blend.note)
+    if measured is not None:
+        measured.tdee_share = round(blend.data_share, 2)
     return ProfileOut(
         profile=body,
         plan=PlanOut(
@@ -145,6 +180,7 @@ def _out(
                 "goals": Goals(**plan.goals),
                 "parts": [EnergyPartOut(**vars(part)) for part in plan.parts],
                 "notes": [*sources, *plan.notes],
+                "warnings": [*([blend.warning] if blend.warning else []), *plan.warnings],
             }
         ),
         measured=measured,
