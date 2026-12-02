@@ -2,7 +2,7 @@
 
 Aplikacja webowa nie ma dostępu do Apple Zdrowie. Dane wynosi skrót w systemowej aplikacji Skróty i wysyła je na serwer (`POST /api/health/ingest`). Od 02.12.2026 wysyła masę ciała (waga OKOK zapisuje ją w Zdrowiu) i kroki dzień po dniu (iPhone, później także opaska).
 
-**Stan:** instrukcja powstała bez dostępu do iPhone'a. Polskie nazwy akcji i opcji mogą się nieco różnić w Twojej wersji iOS; miejsca, których nie dało się sprawdzić, mają dopisek *(sprawdź)*. Po zbudowaniu popraw ten plik tak, żeby zgadzał się z telefonem.
+**Stan:** blok wagi zbudowany i sprawdzony na iPhonie 03.12.2026 (iOS 27): 5 ważeń z OKOK doszło ze źródłem „Apple Zdrowie”. Nazwy akcji poniżej są z telefonu. Blok kroków jeszcze nie był uruchamiany; opcja „Grupuj wg” istnieje.
 
 ## Co przygotować
 
@@ -18,45 +18,50 @@ Skróty → **+** → nazwa dokładnie **BarbellOS Sync** (przycisk w aplikacji 
 
 Darmowy serwer zasypia po 15 minutach i budzi się do minuty, a Skróty potrafią wcześniej przerwać czekanie. Pierwsza akcja tylko go budzi:
 
-1. **Pobierz zawartość URL**: `https://barbellos.onrender.com/api/healthz`, metoda **GET**.
+1. **Pobierz zawartość URL**: `https://barbellos.onrender.com/api/healthz`, metoda **GET**. Uruchomiona sama zwraca `"status": "ok"`.
 
-### Blok 1: masa ciała (5 akcji)
+### Blok 1: masa ciała (3 akcje)
 
-1. **Znajdź próbki zdrowia**
-   - Typ: **Masa ciała**
-   - Dodaj filtr: **Data początkowa** → **jest w ciągu ostatnich** → **7 dni**
-   - Sortuj według: **Data początkowa**, od najstarszych
-2. **Tekst**: stuknij pole, wstaw zmienną **Próbki zdrowia**, stuknij ją i wybierz **Wartość**. Powstaje tekst z jedną liczbą w linii.
-3. **Tekst**: znowu zmienna **Próbki zdrowia**, tym razem **Data początkowa**, a w ustawieniach daty format **ISO 8601** z włączonym czasem.
-4. **Pobierz zawartość URL**
-   - URL: adres z „Co przygotować”
-   - Metoda: **POST**
-   - Nagłówki: `Authorization` = `Bearer ` i token (ze spacją po słowie Bearer)
-   - Treść żądania: **JSON** z polami tekstowymi:
+Akcje dodajesz polem **Szukaj** na dole ekranu edycji skrótu; każda dokleja się pod poprzednią.
+
+1. **Znajdź próbki aplikacji Zdrowie** (szukaj „próbki”; nie „Pobierz szczegóły…” ani „Zarejestruj…”)
+   - **Typ to**: **Weight** (Masa ciała)
+   - **Data początkowa** → **jest w ciągu ost.** → **7 dni**
+   - **Jednostka**: **kg**
+   - **Grupuj wg**: Brak (każde ważenie osobno)
+   - **Sortuj wg**: **Data początkowa**, **Porządek**: **Od najstarszych**
+   - **Ograniczenie**: wyłączone
+2. **Pobierz zawartość URL** (szukaj „zawartość”; nie „Pobierz zawartość strony www”)
+   - adres: `https://barbellos.onrender.com/api/health/ingest`
+   - **Metoda**: **POST**
+   - **Nagłówki** → **Dodaj (nowy nagłówek)**: `Authorization` = `Bearer ` i token (ze spacją po słowie Bearer)
+   - **Treść żądania**: **JSON**, a w nim **Dodaj (nowe pole)** → **Tekst**:
      - `type` = `weight`
      - `unit` = `kg`
      - `source` = `OKOK`
-     - `values` = tekst z akcji 2
-     - `starts` = tekst z akcji 3
-5. Na czas próby: **Pokaż wynik** (zawartość URL). Powinno być `received`, `inserted`, `updated`. Gdy działa, akcję usuń.
+     - `values` = zmienna **Próbki aplikacji Zdrowie** z kafelków nad klawiaturą, stuknięta → **Wartość**
+     - `starts` = ta sama zmienna → **Data początkowa**, **Format daty: ISO 8601**, **Czas ISO 8601** włączony (przykład pod spodem: `2026-09-15T09:41:00+02:00`)
+3. Na czas próby: **Pokaż treść** (w polskim iOS tak nazywa się „Pokaż wynik”) z kafelkiem **Zawartość URL**. Powinno być `received`, `inserted`, `updated`. Gdy działa, akcję usuń.
 
-### Blok 2: kroki (5 akcji)
+Akcje „Tekst” nie są potrzebne: lista próbek wstawiona w pole JSON zamienia się sama w tekst z jedną wartością w linii. Dwie akcje „Tekst” dają też zmienne o tej samej nazwie, których nie da się rozróżnić.
+
+### Blok 2: kroki (3 akcje)
 
 Te same akcje, ze zmianami:
 
-1. **Znajdź próbki zdrowia**
-   - Typ: **Kroki**
-   - Filtr: **Data początkowa** → **jest w ciągu ostatnich** → **8 dni**
-   - **Grupuj według: Dzień** *(sprawdź nazwę opcji)*. Zdrowie zwraca wtedy jedną sumę na dzień i samo usuwa kroki policzone dwa razy przez iPhone'a i opaskę.
-2. **Tekst** z **Wartość** (jedna liczba na dzień).
-3. **Tekst** z **Data początkowa** w formacie ISO 8601.
-4. **Pobierz zawartość URL** jak w bloku 1, ale:
+1. **Znajdź próbki aplikacji Zdrowie**
+   - **Typ to**: **Steps** (Kroki)
+   - **Data początkowa** → **jest w ciągu ost.** → **8 dni**
+   - **Grupuj wg**: **Dzień**. Zdrowie zwraca wtedy jedną sumę na dzień i samo usuwa kroki policzone dwa razy przez iPhone'a i opaskę.
+   - **Sortuj wg**: **Data początkowa**, **Od najstarszych**
+2. **Pobierz zawartość URL** jak w bloku 1, ale:
    - `type` = `steps`
    - `unit` = `count`
    - `source` = `health_day` (dokładnie tak: po tej nazwie serwer wie, że to gotowa suma dnia)
-5. **Pokaż wynik** na czas próby.
+   - `values` i `starts` z **nowej** akcji „Znajdź” (z krokami). Obie akcje „Znajdź” dają zmienną o tej samej nazwie: stuknij kafelek → **Pokaż czynność** i sprawdź, że prowadzi do akcji z krokami. Jeśli do wagi: **Wymaż zmienną** i wstaw ją przez **Wybierz zmienną**, wskazując akcję z krokami.
+3. **Pokaż treść** na czas próby.
 
-Gdy nie ma opcji „Grupuj według”: pomiń ją i wpisz `source` = `iPhone`. Serwer zsumuje próbki sam, a przy kilku urządzeniach weźmie to, które naliczyło najwięcej. Wtedy ogranicz filtr do 2 dni, bo pojedynczych próbek kroków jest bardzo dużo.
+Gdyby „Grupuj wg: Dzień” nie zadziałało: ustaw Brak i wpisz `source` = `iPhone`. Serwer zsumuje próbki sam, a przy kilku urządzeniach weźmie to, które naliczyło najwięcej. Wtedy ogranicz filtr do 2 dni, bo pojedynczych próbek kroków jest bardzo dużo.
 
 ### Sprawdzenie
 
@@ -82,8 +87,9 @@ Zapasowo skrót uruchamia przycisk „Uruchom skrót” na ekranie Zdrowie w Bar
 |---|---|
 | Błąd przy pierwszej akcji albo „przekroczono limit czasu” | Serwer się budził. Uruchom skrót jeszcze raz za chwilę. Jeśli to codzienność, ustaw podtrzymanie (`docs/wdrozenie.md`, cron-job.org co 14 minut). |
 | `401` | Zły token albo brak spacji po `Bearer`. |
-| `422` z „Liczba dat różni się od liczby wartości” | W akcjach 2 i 3 są różne zmienne albo filtr. Obie mają brać te same **Próbki zdrowia**. |
-| `422` z „Nieprawidłowa data” | Akcja 3 nie ma formatu ISO 8601 albo brakuje czasu. |
+| `404` | Zły adres: ma być `/api/health/ingest` (bez „z”, to nie adres budzący `/api/healthz`). |
+| `422` z „Liczba dat różni się od liczby wartości” | `values` i `starts` biorą różne akcje „Znajdź”. Obie mają wskazywać tę samą (sprawdź przez **Pokaż czynność**). |
+| `422` z „Nieprawidłowa data” | Przy `starts` brakuje formatu ISO 8601 albo czasu. |
 | Kroki dużo większe niż w Zdrowiu | Brak „Grupuj według: Dzień” przy `source` = `health_day`. Zmień `source` na `iPhone` albo włącz grupowanie. |
 
 ## Format danych (dla ciekawych)
