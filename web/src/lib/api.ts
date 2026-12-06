@@ -317,6 +317,25 @@ export interface HealthSteps {
   min_days: number;
 }
 
+/** Wskaźnik regeneracji na dziś rano (06.12.2026, `backend/app/core/recovery.py`). */
+export type RecoveryState = "collecting" | "no_data" | "green" | "yellow" | "red";
+
+export interface HealthRecovery {
+  state: RecoveryState;
+  headline: string;
+  signals: {
+    key: "sleep" | "hrv" | "resting_hr";
+    name: string;
+    today: string | null;
+    usual: string | null;
+    flagged: boolean;
+  }[];
+  collected: number;
+  needed: number;
+  /** Ostatnie 7 nocy, od najstarszej; data to poranek po nocy. */
+  nights: { date: string; sleep_min: number | null; hrv_ms: number | null; resting_hr: number | null }[];
+}
+
 /** Propozycja policzona na serwerze (`backend/app/core/profile.py`). */
 export interface Plan {
   age: number;

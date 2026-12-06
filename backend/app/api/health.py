@@ -13,8 +13,10 @@ from app.api.deps import require_ingest_token, require_user
 from app.config import Settings, get_settings
 from app.core.health_daily import MIN_STEP_DAYS, steps_average
 from app.core.health_ingest import IngestError, parse_ingest
+from app.core.recovery import HRV_BASELINE_DAYS, recovery
 from app.db import repo
 from app.db.session import get_db
+from app.services.health_recovery import load_nights
 from app.services.health_steps import load_daily_steps
 
 router = APIRouter(prefix="/api", tags=["health"])
@@ -116,4 +118,57 @@ def steps(
         # Ile pełnych dni z krokami jest w oknie, także gdy to jeszcze za mało na średnią.
         min_days=MIN_STEP_DAYS,
         average_days=sum(1 for day, n in daily.items() if day < today and n > 0),
+    )
+
+
+class RecoverySignal(BaseModel):
+    key: str  # sleep | hrv | resting_hr
+    name: str
+    today: str | None  # None: brak pomiaru z tej nocy
+    usual: str | None  # None: za mało nocy na średnią
+    flagged: bool
+
+
+class RecoveryNight(BaseModel):
+    date: dt.date  # poranek po nocy
+    sleep_min: int | None
+    hrv_ms: float | None
+    resting_hr: float | None
+
+
+class RecoveryOut(BaseModel):
+    state: str  # collecting | no_data | green | yellow | red
+    headline: str
+    signals: list[RecoverySignal]
+    collected: int  # noce z pomiarem w oknie średniej
+    needed: int  # od ilu nocy działa wskaźnik
+    nights: list[RecoveryNight]  # ostatnie 7, od najstarszej, z dzisiejszą
+
+
+@router.get("/health/recovery", response_model=RecoveryOut, dependencies=[Depends(require_user)])
+def recovery_today(
+    today: dt.date = Query(),
+    db: Session = Depends(get_db),
+    settings: Settings = Depends(get_settings),
+) -> RecoveryOut:
+    """Wskaźnik regeneracji na dziś rano (dokumentacja 6.3) i ostatni tydzień nocy."""
+    zone = ZoneInfo(settings.default_timezone)
+    sleep, hrv, resting = load_nights(db, today - dt.timedelta(days=HRV_BASELINE_DAYS), today, zone)
+    result = recovery(sleep, hrv, resting, today)
+    week = [today - dt.timedelta(days=n) for n in range(6, -1, -1)]
+    return RecoveryOut(
+        state=result.state,
+        headline=result.headline,
+        signals=[RecoverySignal(**vars(s)) for s in result.signals],
+        collected=result.collected,
+        needed=result.needed,
+        nights=[
+            RecoveryNight(
+                date=day,
+                sleep_min=sleep.get(day),
+                hrv_ms=round(hrv[day], 1) if day in hrv else None,
+                resting_hr=round(resting[day], 1) if day in resting else None,
+            )
+            for day in week
+        ],
     )

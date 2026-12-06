@@ -8,7 +8,8 @@ Specyfikacja: `docs/DOKUMENTACJA.md`, rozdziały 6 i 4.10.
 | Profil: masa ciała z trendu i średnia kroków z pomiarów | kod gotowy 02.12.2026 |
 | Skrót „BarbellOS Sync” (waga, kroki) i automatyzacja po zamknięciu OKOK | waga działa na iPhonie (03.12.2026, 5 ważeń z OKOK); kroki i automatyzacja do dokończenia |
 | Zapotrzebowanie z trendu wagi i dziennika w planie | kod gotowy 02.12.2026; działa po 14 dniach ważenia i zapisywania jedzenia |
-| Sen, HRV, tętno spoczynkowe, wskaźnik regeneracji | czeka na opaskę |
+| Sen, HRV, tętno spoczynkowe na noc i wskaźnik regeneracji (karta „Regeneracja” w Zdrowiu) | kod gotowy 06.12.2026, sprawdzony na zmyślonych danych; prawdziwe dane po dotarciu opaski |
+| Bloki skrótu dla snu, HRV i tętna spoczynkowego | instrukcja gotowa, do zbudowania z opaską |
 
 ## Co sprawdzić na iPhonie
 
@@ -20,4 +21,7 @@ Specyfikacja: `docs/DOKUMENTACJA.md`, rozdziały 6 i 4.10.
 6. Po 7 dniach z krokami: Profil pokazuje kroki z dopiskiem „(Apple Zdrowie)”, a plan zaczyna się od zdania, skąd je wziął. Przełącznik „Masa ciała i kroki z pomiarów” w „Zmień profil” wraca do wpisanych.
 7. Serwer uśpiony (rano, przed otwarciem aplikacji): skrót i tak dochodzi do końca dzięki akcji budzącej. Jeśli kończy się błędem limitu czasu, zapisz po ilu sekundach (próba B z `docs/etap-0.md`).
 8. Profil → „Twój plan”: przed 14. dniem zdanie „Na razie ze wzoru…” z liczbą dni z wagą i z dziennikiem. Po 14 dniach: zapotrzebowanie z Twoich danych, ile procent bierze plan, a w notatkach planu skąd liczba. Cele dzienne zmieniają się dopiero po „Ustaw cele z planu”.
-
+9. Do czasu opaski: Zdrowie zaczyna się krótką kartą „Regeneracja” z jedną linijką o opasce. Nie spycha wagi i kroków.
+10. Po dotarciu opaski: Zepp → Profil → Apple Zdrowie, włącz zapis snu, HRV i tętna. Dobuduj bloki z `shortcuts/README.md` („Opaska”). Po pierwszym uruchomieniu karta „Dane z Apple Health” pokazuje typy Sen, HRV i Tętno spoczynkowe, a przy Śnie nazwę fazy (np. „Sen podstawowy”). Zrób jej zrzut: nazwy faz po polsku nie są jeszcze sprawdzone.
+11. Rano po synchronizacji opaski: „Regeneracja” → „Zbieram dane … (jest N)”, a w tabeli „Ostatnie noce” sen zgadza się z aplikacją Zdrowie (Sen → wczoraj) z dokładnością do kilku minut. Gdyby był dużo krótszy albo zerowy, faza snu ma nazwę, której serwer nie zna (zrzut z punktu 10).
+12. Po 14 nocach: stan zielony, żółty albo czerwony; przy żółtym i czerwonym wiersz pomiaru ma „odbiega od normy”.

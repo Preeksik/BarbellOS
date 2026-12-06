@@ -1,6 +1,8 @@
-# BarbellOS — dokumentacja techniczna v0.33
+# BarbellOS — dokumentacja techniczna v0.34
 
 Stan: 26.11.2026.
+
+Zmiany w v0.34 (etap 3, część 3): wskaźnik regeneracji na ekranie Zdrowie: sen, HRV i tętno spoczynkowe na noc z próbek Apple Zdrowie, stan na rano i ostatni tydzień nocy (6.3); instrukcja skrótu dla danych z opaski.
 
 Zmiany w v0.33 (etap 3, część 2): plan kalorii łączy zapotrzebowanie ze wzoru z zapotrzebowaniem z wagi i dziennika (6.4, 4.10); dni zapisane do połowy nie zaniżają wyniku.
 
@@ -611,6 +613,14 @@ Format jest celowo płaski (równoległe listy), bo tak Skróty zwracają dane; 
 ### 6.3 Wskaźnik regeneracji
 
 Deterministyczny, w `core/readiness.py`: długość snu względem średniej z 14 dni; HRV z nocy względem średniej z 28 dni (w odchyleniach standardowych); tętno spoczynkowe względem średniej z 28 dni. Wynik: trzy stany i lista czynników. Przez pierwsze 2–4 tygodnie: „zbieram dane".
+
+**Z próbek na noce** (od 06.12.2026, `core/recovery.py`, `GET /api/health/recovery?today=`):
+
+- Noc to doba od 18:00 dnia poprzedniego do 18:00, przypisana do poranka. Noc z 1 na 2 grudnia i drzemka 2 grudnia po południu należą do 2 grudnia.
+- Sen to suma odcinków snu (fazy „podstawowy”, „głęboki”, REM, „sen”, po polsku albo po angielsku, albo kody 1 i 3–5 z HealthKit). „W łóżku” i przebudzenia się nie liczą. Nakładające się odcinki liczą się raz. Przy kilku urządzeniach noc bierze to, które zapisało najdłuższy sen. Sam iPhone zapisuje tylko „w łóżku”, więc bez opaski snu nie ma.
+- HRV (średnia z nocy) i tętno spoczynkowe (średnia z dnia kalendarzowego) biorą jedno źródło, to z największą liczbą próbek, bo urządzenia mierzą HRV różnie i mieszanie psułoby średnią.
+- Stany: `collecting` (mniej niż 14 nocy z pomiarem), `no_data` (średnie są, brak pomiaru z ostatniej nocy), `green`, `yellow` (jeden sygnał), `red` (dwa i więcej). Zdanie przy stanie i wartości „ta noc / zwykle” składa serwer.
+- Ekran Zdrowie zaczyna się kartą „Regeneracja”: stan, sygnały z oznaczeniem „odbiega od normy” i tabela 7 ostatnich nocy. Przed pierwszymi danymi z opaski karta ma jedną linijkę.
 
 ### 6.4 Trend wagi i bilans energii
 

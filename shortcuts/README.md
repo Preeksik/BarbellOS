@@ -114,12 +114,33 @@ Invoke-RestMethod -Method Post -Uri "https://barbellos.onrender.com/api/health/i
 
 Oczekiwane: `received 1`. Drugi raz to samo daje `inserted 0`.
 
-## Kolejne typy (gdy dotrze opaska)
+## Opaska: sen, HRV, tętno spoczynkowe (gdy dotrze)
+
+Z tych danych liczy się karta „Regeneracja” na ekranie Zdrowie. Najpierw w Zepp: **Profil** → **Apple Zdrowie** → włącz zapis snu, tętna i HRV. Potem dobuduj w tym samym skrócie trzy bloki, każdy jak blok kroków (Znajdź próbki → Pobierz zawartość URL), pod blokiem kroków. Najszybciej przez **Duplikuj** na bloku kroków i zmianę pól.
+
+| | Sen | HRV | Tętno spoczynkowe |
+|---|---|---|---|
+| **Typ to** | Analiza snu | Zmienność rytmu serca | Tętno spoczynkowe |
+| **Data początkowa** | ost. **3 dni** | ost. **7 dni** | ost. **7 dni** |
+| **Grupuj wg** | Brak (każda faza osobno) | Brak | Brak |
+| **Wypełnij brakujące** | wyłączone | wyłączone | wyłączone |
+| **Sortuj wg** | Data początkowa, od najstarszych | jak obok | jak obok |
+| `type` | `sleep` | `hrv` | `resting_hr` |
+| `unit` | (usuń pole) | `ms` | `count/min` |
+| `source` | `Zepp` | `Zepp` | `Zepp` |
+| `values` | zmienna → **Wartość** | zmienna → **Wartość** | zmienna → **Wartość** |
+| `starts` | **Data początkowa**, ISO 8601 z czasem | jak obok | jak obok |
+| `ends` | **Data końcowa**, ISO 8601 z czasem (nowe pole) | – | – |
+
+Przy każdym bloku sprawdź przez **Pokaż czynność**, że `values`, `starts` (i przy śnie `ends`) wskazują jego własną akcję „Znajdź”. Zła akcja daje `422` z „Liczba dat różni się od liczby wartości”.
+
+Sen przychodzi jako fazy (np. „Sen podstawowy”, „Głęboki”, „REM”, „Przebudzenie”, „W łóżku”). Serwer liczy tylko fazy snu, bez „W łóżku” i przebudzeń. **[DO WERYFIKACJI]** dokładne polskie nazwy faz w Skrótach: po pierwszym uruchomieniu karta „Dane z Apple Health” pokazuje ostatnią fazę w kolumnie „Ostatnia”. Jeśli sen w „Regeneracji” wychodzi zerowy albo dużo krótszy niż w Zdrowiu, wyślij zrzut tej karty.
+
+Automatyzację z OKOK powiel dla aplikacji **Zepp** (Jest zamknięta → Uruchom natychmiast → BarbellOS Sync): rano otwierasz Zepp, opaska synchronizuje noc, zamykasz, dane idą na serwer.
+
+## Inne typy
 
 | Dane | Typ w Zdrowiu | `type` | Uwagi |
 |---|---|---|---|
-| HRV | Zmienność rytmu serca | `hrv` | Zepp zapisuje średnią z nocy |
-| Tętno spoczynkowe | Tętno spoczynkowe | `resting_hr` | |
-| Sen | Analiza snu | `sleep` | `values` to nazwa fazy, potrzebne też `ends` (Data końcowa) |
 | Energia aktywna | Energia aktywna | `active_energy` | tylko informacyjnie |
 | Tkanka tłuszczowa | Tkanka tłuszczowa | `body_fat` | o ile waga ją zapisuje |

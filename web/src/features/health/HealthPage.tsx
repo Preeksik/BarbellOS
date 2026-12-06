@@ -1,5 +1,6 @@
 import { useQuery } from "@tanstack/react-query";
 import { type HealthTypeSummary, api } from "../../lib/api";
+import { RecoveryCard } from "./RecoveryCard";
 import { StepsCard } from "./StepsCard";
 import { WeightView } from "./WeightView";
 
@@ -22,6 +23,7 @@ const TYPE_LABELS: Record<string, string> = {
 export function HealthPage() {
   return (
     <>
+      <RecoveryCard />
       <WeightView />
       <StepsCard />
       <AppleHealth />
