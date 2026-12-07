@@ -456,7 +456,7 @@ export interface MeetWeek {
 }
 
 export type CoachScope = "day" | "week";
-export type CoachArea = "diet" | "training" | "weight" | "link";
+export type CoachArea = "diet" | "training" | "weight" | "health" | "link";
 export type CoachKind = "info" | "good" | "warn";
 
 export interface CoachFact {

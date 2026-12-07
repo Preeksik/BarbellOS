@@ -16,12 +16,14 @@ from statistics import mean
 from typing import Literal
 
 from app.core.energy import TdeeEstimate, weight_rate
+from app.core.health_daily import MIN_STEP_DAYS, STEPS_WINDOW_DAYS
 from app.core.meet_weight import DEFAULT_THRESHOLD, start_status
+from app.core.recovery import duration_text, recovery
 from app.core.season import LiftPoint
 from app.core.text_pl import num, signed
 from app.core.training import round_to_step
 
-Area = Literal["diet", "training", "weight", "link"]
+Area = Literal["diet", "training", "weight", "health", "link"]
 Kind = Literal["info", "good", "warn"]
 LIFT_NAMES = {"S": "Przysiad", "B": "Ława", "D": "Martwy ciąg"}
 
@@ -41,6 +43,9 @@ MICRO_MAX_MISSING = 0.3  # przy większych brakach danych niskie pokrycie to bra
 MICRO_LIMIT = 3
 MICRO_SKIP = {"sodium"}  # niski sód w dzienniku to zwykle niewpisana sól
 PACE_TOLERANCE = 0.2  # kg na tydzień
+MIN_STEP_WEEK_DAYS = 4  # mniej dni z krokami w tygodniu: średnia niewiele mówi
+STEPS_CHANGE_SHARE = 0.2  # zmiana średniej kroków tydzień do tygodnia, o której warto powiedzieć
+MIN_RECOVERY_MORNINGS = 3  # tyle poranków z oceną regeneracji w tygodniu, żeby je podsumować
 
 
 @dataclass(frozen=True)
@@ -107,6 +112,12 @@ class CoachInput:
     meet: Meet | None = None
     # Poranna waga i plan z szablonu tygodnia startowego na dzień `end`.
     meet_day: tuple[float, float] | None = None
+    # Z Apple Zdrowie: kroki pełnych dni (bez dzisiejszego) oraz sen (minuty), HRV i tętno
+    # spoczynkowe na noc (`core/recovery.py`), z zapasem 28 dni przed tygodniem na średnie.
+    steps: Mapping[dt.date, int] = field(default_factory=dict)
+    sleep: Mapping[dt.date, float] = field(default_factory=dict)
+    hrv: Mapping[dt.date, float] = field(default_factory=dict)
+    resting_hr: Mapping[dt.date, float] = field(default_factory=dict)
 
 
 # ---------------------------------------------------------------- pomocnicze
@@ -413,6 +424,101 @@ def _meet_day(data: CoachInput) -> list[Fact]:
     return [Fact("weight.meet_day", "weight", kind, text, health=True)]
 
 
+# ---------------------------------------------------------------- zdrowie: kroki i regeneracja
+
+
+def _steps_between(data: CoachInput, start: dt.date, end: dt.date) -> list[int]:
+    return [n for day, n in data.steps.items() if start <= day <= end and n > 0]
+
+
+def _steps_week(data: CoachInput, start: dt.date) -> list[Fact]:
+    week = _steps_between(data, start, data.end)
+    if len(week) < MIN_STEP_WEEK_DAYS:
+        return []
+    avg = round(mean(week))
+    text = f"Kroki: średnio {num(avg)} dziennie z {len(week)} dni"
+    kind: Kind = "info"
+    before = _steps_between(
+        data, start - dt.timedelta(days=WEEK_DAYS), start - dt.timedelta(days=1)
+    )
+    if len(before) >= MIN_STEP_WEEK_DAYS:
+        prev = round(mean(before))
+        change = (avg - prev) / prev
+        if abs(change) >= STEPS_CHANGE_SHARE:
+            side = "więcej" if change > 0 else "mniej"
+            text += f", o {num(abs(avg - prev))} {side} niż tydzień wcześniej ({num(prev)})"
+            kind = "good" if change > 0 else "warn"
+        else:
+            text += f", podobnie jak tydzień wcześniej ({num(prev)})"
+    return [Fact("health.steps", "health", kind, text + ".", health=True)]
+
+
+def _steps_day(data: CoachInput) -> list[Fact]:
+    steps = data.steps.get(data.end)
+    if not steps:
+        return []
+    text = f"Kroki: {num(steps)}"
+    history = _steps_between(
+        data, data.end - dt.timedelta(days=STEPS_WINDOW_DAYS), data.end - dt.timedelta(days=1)
+    )
+    if len(history) >= MIN_STEP_DAYS:
+        text += f", przy średniej {num(round(mean(history)))} z {len(history)} dni przed nim"
+    return [Fact("health.steps", "health", "info", text + ".", health=True)]
+
+
+RECOVERY_TEXT = {
+    "green": "pomiary z nocy w normie",
+    "yellow": "jeden pomiar z nocy odbiega od normy",
+    "red": "kilka pomiarów z nocy odbiega od normy",
+}
+
+
+def _recovery_on(data: CoachInput, day: dt.date):
+    return recovery(data.sleep, data.hrv, data.resting_hr, day)
+
+
+def _recovery_day(data: CoachInput) -> list[Fact]:
+    result = _recovery_on(data, data.end)
+    if result.state not in RECOVERY_TEXT:
+        return []
+    details = [
+        f"{s.name if s.key == 'hrv' else s.name.lower()} {s.today} (zwykle {s.usual}"
+        + (", odbiega)" if s.flagged else ")")
+        for s in result.signals
+        if s.today and s.usual
+    ]
+    text = f"Regeneracja rano: {RECOVERY_TEXT[result.state]}: " + ", ".join(details) + "."
+    kind: Kind = "good" if result.state == "green" else "warn"
+    return [Fact("health.recovery", "health", kind, text, health=True)]
+
+
+def _mornings(n: int) -> str:
+    """„3 poranki”, „5 poranków” (po „wszystkie”)."""
+    word = "poranki" if 2 <= n % 10 <= 4 and not 12 <= n % 100 <= 14 else "poranków"
+    return f"{n} {word}"
+
+
+def _recovery_week(data: CoachInput, start: dt.date) -> list[Fact]:
+    facts = []
+    nights = [v for day, v in data.sleep.items() if start <= day <= data.end]
+    if len(nights) >= MIN_RECOVERY_MORNINGS:
+        text = f"Sen: średnio {duration_text(mean(nights))} z {len(nights)} nocy."
+        facts.append(Fact("health.sleep", "health", "info", text, health=True))
+    days = [start + dt.timedelta(days=i) for i in range((data.end - start).days + 1)]
+    states = [_recovery_on(data, day).state for day in days]
+    rated = [s for s in states if s in RECOVERY_TEXT]
+    if len(rated) >= MIN_RECOVERY_MORNINGS:
+        off = sum(1 for s in rated if s != "green")
+        text = (
+            f"Regeneracja: {off} z {len(rated)} poranków z pomiarem odbiegającym od normy."
+            if off
+            else f"Regeneracja: wszystkie {_mornings(len(rated))} z pomiarami w normie."
+        )
+        kind: Kind = "good" if off == 0 else "warn" if off * 2 >= len(rated) else "info"
+        facts.append(Fact("health.recovery", "health", kind, text, health=True))
+    return facts
+
+
 # ---------------------------------------------------------------- zestawienia
 
 
@@ -426,6 +532,8 @@ def week_facts(data: CoachInput) -> list[Fact]:
         *_training_vs_rest(data, week),
         *_rpe_after_low_food(data),
         *_weight(data),
+        *_steps_week(data, start),
+        *_recovery_week(data, start),
     ]
 
 
@@ -488,7 +596,7 @@ def day_facts(data: CoachInput) -> list[Fact]:
             facts.append(
                 Fact("training.session", "training", "info", f"Sesja „{s.title}” bez wpisów.")
             )
-    return facts + _meet_day(data) + _weight(data)
+    return facts + _meet_day(data) + _weight(data) + _recovery_day(data) + _steps_day(data)
 
 
 def facts_for_model(facts: Iterable[Fact], share_health: bool) -> list[Fact]:

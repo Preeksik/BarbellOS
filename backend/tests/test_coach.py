@@ -379,3 +379,109 @@ def test_settings_for_the_profile_screen(logged_in):
 
 def test_settings_require_login(client):
     assert client.get("/api/coach/settings").status_code == 401
+
+
+# ---------------------------------------------------------------- zdrowie: kroki i regeneracja
+
+
+def steps_days(first: int, last: int, value: int) -> dict[dt.date, int]:
+    """Kroki z dni `ago(first)` … `ago(last)` (first >= last)."""
+    return {ago(n): value for n in range(last, first + 1)}
+
+
+def test_steps_week_compared_with_the_week_before():
+    facts = by_key(week_facts(build(steps={**steps_days(6, 0, 5600), **steps_days(13, 7, 7100)})))
+    fact = facts["health.steps"]
+    assert fact.area == "health" and fact.health and fact.kind == "warn"
+    assert fact.text == (
+        "Kroki: średnio 5600 dziennie z 7 dni, o 1500 mniej niż tydzień wcześniej (7100)."
+    )
+    similar = week_facts(build(steps={**steps_days(6, 0, 7000), **steps_days(13, 7, 7100)}))
+    assert by_key(similar)["health.steps"].kind == "info"
+    assert "podobnie jak tydzień wcześniej" in by_key(similar)["health.steps"].text
+    more = week_facts(build(steps={**steps_days(6, 0, 9000), **steps_days(13, 7, 7000)}))
+    assert by_key(more)["health.steps"].kind == "good"
+
+
+def test_few_step_days_are_silent():
+    assert "health.steps" not in by_key(week_facts(build(steps=steps_days(2, 0, 9000))))
+    only_this_week = by_key(week_facts(build(steps=steps_days(4, 0, 9000))))["health.steps"]
+    assert only_this_week.text == "Kroki: średnio 9000 dziennie z 5 dni."
+
+
+def test_steps_of_one_day_against_the_average():
+    facts = by_key(day_facts(build(steps={**steps_days(10, 1, 6000), END: 11588})))
+    assert facts["health.steps"].text == "Kroki: 11588, przy średniej 6000 z 10 dni przed nim."
+    assert "health.steps" not in by_key(day_facts(build(steps=steps_days(10, 1, 6000))))
+
+
+def nights(first: int, last: int, value: float) -> dict[dt.date, float]:
+    return {ago(n): value for n in range(last, first + 1)}
+
+
+def test_recovery_of_one_morning():
+    sleep = {**nights(28, 1, 450), END: 300}
+    hrv = {ago(n): 60.0 + 2 * (n % 2) for n in range(1, 29)} | {END: 61}
+    fact = by_key(day_facts(build(sleep=sleep, hrv=hrv)))["health.recovery"]
+    assert fact.kind == "warn" and fact.health
+    assert fact.text == (
+        "Regeneracja rano: jeden pomiar z nocy odbiega od normy: "
+        "sen 5 h 00 min (zwykle 7 h 30 min, odbiega), HRV 61 ms (zwykle 61 ms)."
+    )
+    assert "health.recovery" not in by_key(day_facts(build(sleep=nights(5, 0, 450))))
+
+
+def test_recovery_of_the_week():
+    sleep = {**nights(40, 7, 450), **nights(6, 2, 455), **nights(1, 0, 300)}
+    facts = by_key(week_facts(build(sleep=sleep)))
+    assert facts["health.sleep"].text == "Sen: średnio 6 h 51 min z 7 nocy."
+    assert facts["health.recovery"].text == (
+        "Regeneracja: 2 z 7 poranków z pomiarem odbiegającym od normy."
+    )
+    assert facts["health.recovery"].kind == "info"
+    calm = by_key(week_facts(build(sleep={**nights(40, 7, 450), **nights(6, 0, 455)})))
+    assert calm["health.recovery"].text == "Regeneracja: wszystkie 7 poranków z pomiarami w normie."
+    assert calm["health.recovery"].kind == "good"
+    # Trzy poranki z oceną: HRV ma średnią z 28 dni, więc przerwa 4 nocy jej nie psuje.
+    hrv = {ago(n): 60.0 + 2 * (n % 2) for n in range(7, 41)} | nights(2, 0, 61)
+    three = by_key(week_facts(build(hrv=hrv)))
+    assert three["health.recovery"].text == "Regeneracja: wszystkie 3 poranki z pomiarami w normie."
+
+
+HEALTH_WEEK = "/api/coach/week/2026-12-06"
+
+
+def test_coach_sees_steps_from_apple_health(logged_in, label_ai, db_factory, monkeypatch):
+    monkeypatch.setattr("app.api.coach._today", lambda zone: dt.date(2026, 12, 6))
+    with db_factory() as db:
+        for n in range(14):
+            db.add(
+                HealthSample(
+                    type="steps",
+                    starts_at=dt.datetime(2026, 11, 23, tzinfo=dt.UTC) + dt.timedelta(days=n),
+                    source="health_day",
+                    value=7000 if n < 7 else 5000,
+                    unit="count",
+                )
+            )
+        db.add(  # dzisiaj: dzień trwa i się nie liczy
+            HealthSample(
+                type="steps",
+                starts_at=dt.datetime(2026, 12, 6, 9, tzinfo=dt.UTC),
+                source="health_day",
+                value=300,
+            )
+        )
+        db.commit()
+    facts = {f["key"]: f for f in logged_in.get(HEALTH_WEEK).json()["facts"]}
+    assert facts["health.steps"]["text"] == (
+        "Kroki: średnio 5000 dziennie z 6 dni, o 2000 mniej niż tydzień wcześniej (7000)."
+    )
+    assert facts["health.steps"]["health"] is True
+    # Bez zgody kroki nie idą do modelu, a sam fakt kroków nie wystarcza do komentarza.
+    assert logged_in.post(HEALTH_WEEK).status_code == 422
+    logged_in.put("/api/coach/settings", json={"share_health": True})
+    label_ai.outcomes = [{**GOOD, "observations": [{"area": "health", "text": "Mniej ruchu."}]}]
+    note = logged_in.post(HEALTH_WEEK).json()["note"]
+    assert note["observations"][0]["area"] == "health"
+    assert "[kroki i regeneracja] Kroki: średnio 5000" in label_ai.calls[-1]["prompt"]

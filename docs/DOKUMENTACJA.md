@@ -1,6 +1,8 @@
-# BarbellOS — dokumentacja techniczna v0.34
+# BarbellOS — dokumentacja techniczna v0.35
 
 Stan: 26.11.2026.
+
+Zmiany w v0.35: Coach widzi kroki z Apple Zdrowie oraz sen i regenerację z opaski, w nowym obszarze „Zdrowie” (7.3); zgoda w Profilu obejmuje masę ciała, kroki i sen.
 
 Zmiany w v0.34 (etap 3, część 3): wskaźnik regeneracji na ekranie Zdrowie: sen, HRV i tętno spoczynkowe na noc z próbek Apple Zdrowie, stan na rano i ostatni tydzień nocy (6.3); instrukcja skrótu dla danych z opaski.
 
@@ -706,6 +708,7 @@ Zakładka „Coach” ma dwa zakresy: dzień i tydzień (7 dni do wybranej daty 
 - **Trening:** sesje z planu, RPE bojów względem zakresu z planu, najlepszy e1RM tygodnia względem 28 dni przed nim (zaokrąglony do 2,5 kg). Dniem treningu jest data zapisu sesji, jeśli jest w ciągu 6 dni od planu; późniejsza poprawka go nie przesuwa.
 - **Zależności:** kcal w dni treningowe i wolne; kcal dnia poprzedzającego sesje z RPE ponad plan i pozostałe (28 dni, co najmniej 3 sesje w grupie). Opisujemy zbieżność, nie przyczynę.
 - **Masa ciała:** pomiary z 7.4, tempo względem celu z profilu, zapotrzebowanie z 6.4, od 8 tygodni przed startem stan wagi na start (7.4), a w tygodniu startowym poranna waga wobec planu na dany dzień. Te fakty są oznaczone jako zdrowotne. Treści szablonu tygodnia startowego model nie dostaje.
+- **Zdrowie** (od 07.12.2026, obszar `health`): kroki z Apple Zdrowie (6.2) bez dzisiejszego dnia, który jeszcze trwa. Tydzień: średnia z dni z krokami (co najmniej 4) i porównanie z tygodniem wcześniej; zmiana o 20% i więcej jest oceniona (spadek do sprawdzenia, wzrost dobrze). Dzień: kroki wobec średniej z 28 dni przed nim. Regeneracja z 6.3: w dniu stan poranka z wartościami „ta noc (zwykle …)”, w tygodniu średni sen i ile poranków odbiegało od normy (od 3 ocenionych poranków). Wszystkie te fakty są zdrowotne: do modelu idą tylko za zgodą.
 - **Komentarz modelu** powstaje po stuknięciu (`POST` na ten sam adres). Jest jeden na datę i zakres, a nowy zastępuje poprzedni. Notatka pamięta fakty, z których powstała, więc ekran mówi, gdy dane się zmieniły. Wymaga sieci i nie trafia do kolejki offline; zgoda (`PUT /api/coach/settings`) trafia.
 - **Kontrola w kodzie** (`text_problems`): liczba zapisana cyframi, której nie ma w faktach, albo temat spoza zakresu (odwadnianie, sauna, środki moczopędne i przeczyszczające, diagnozy) odrzuca odpowiedź. Jest jedno ponowienie z podanym powodem, potem błąd. Kontrola nie rozumie liczb zapisanych słownie ani błędnie użytej liczby z faktów, dlatego fakty zawsze stoją obok komentarza.
 - **Do modelu nie idą** nazwy produktów, siłownie, notatki ani surowe próbki. Idą nazwy sesji z planu (w widoku dnia).

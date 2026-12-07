@@ -175,6 +175,7 @@ class CoachArea(StrEnum):
     DIET = "diet"
     TRAINING = "training"
     WEIGHT = "weight"
+    HEALTH = "health"
     LINK = "link"
 
 

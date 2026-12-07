@@ -6,6 +6,7 @@ export const AREA_LABELS: Record<CoachArea, string> = {
   diet: "Dieta",
   training: "Trening",
   weight: "Masa ciała",
+  health: "Zdrowie",
   link: "Razem",
 };
 

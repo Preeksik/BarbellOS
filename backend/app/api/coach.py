@@ -35,6 +35,8 @@ from app.core.week import day_totals, micro_week
 from app.db import repo
 from app.db.models import CoachNote, CoachSettings, UserProfile, utcnow
 from app.db.session import get_db
+from app.services.health_recovery import load_nights
+from app.services.health_steps import load_daily_steps
 
 router = APIRouter(prefix="/api/coach", tags=["coach"], dependencies=[Depends(require_user)])
 log = logging.getLogger(__name__)
@@ -63,14 +65,14 @@ AI_FAILURES: dict[FailureKind, tuple[int, str]] = {
 
 class FactOut(BaseModel):
     key: str
-    area: Literal["diet", "training", "weight", "link"]
+    area: Literal["diet", "training", "weight", "health", "link"]
     kind: Literal["info", "good", "warn"]
     text: str
     health: bool
 
 
 class ObservationOut(BaseModel):
-    area: Literal["diet", "training", "weight", "link"]
+    area: Literal["diet", "training", "weight", "health", "link"]
     text: str
 
 
@@ -173,8 +175,19 @@ def _pace(db: Session, end: dt.date) -> float | None:
     return {"lose": -pace, "gain": pace}.get(row.goal, 0.0)
 
 
+def _today(zone: ZoneInfo) -> dt.date:
+    return dt.datetime.now(zone).date()
+
+
 def _facts(db: Session, scope: Scope, end: dt.date, zone: ZoneInfo) -> list[core.Fact]:
     start = end - dt.timedelta(days=core.HISTORY_DAYS - 1)
+    # Średnie kroków i regeneracji patrzą 28 dni przed tygodniem.
+    health_start = end - dt.timedelta(days=core.WEEK_DAYS + core.HISTORY_DAYS)
+    today = _today(zone)
+    steps = {  # dzisiejszy dzień jeszcze trwa: jego kroki zaniżyłyby wynik
+        day: n for day, n in load_daily_steps(db, health_start, end, zone).items() if day < today
+    }
+    sleep, hrv, resting = load_nights(db, health_start, end, zone)
     data = load_or_none(db)
     entries = repo.meal_entries_between(db, start, end)
     totals = day_totals(
@@ -207,6 +220,10 @@ def _facts(db: Session, scope: Scope, end: dt.date, zone: ZoneInfo) -> list[core
         pace_kg_week=_pace(db, end),
         meet=_meet(db, data),
         meet_day=_meet_day(db, data, end, measured),
+        steps=steps,
+        sleep=sleep,
+        hrv=hrv,
+        resting_hr=resting,
     )
     return core.day_facts(built) if scope == "day" else core.week_facts(built)
 

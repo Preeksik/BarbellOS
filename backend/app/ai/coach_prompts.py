@@ -8,6 +8,7 @@ AREA_LABELS = {
     "diet": "dieta",
     "training": "trening",
     "weight": "masa ciała",
+    "health": "kroki i regeneracja",
     "link": "zależność",
 }
 

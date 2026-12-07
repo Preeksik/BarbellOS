@@ -235,7 +235,7 @@ function CoachPrivacyCard() {
         kluczu Google może używać wysłanych treści do ulepszania swoich usług.
       </p>
       <fieldset className="segmented">
-        <legend>Masa ciała w komentarzu</legend>
+        <legend>Dane zdrowotne w komentarzu: masa ciała, kroki, sen</legend>
         {[
           { value: false, label: "Nie wysyłaj" },
           { value: true, label: "Wysyłaj" },
