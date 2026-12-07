@@ -2,7 +2,7 @@
 
 Aplikacja webowa nie ma dostępu do Apple Zdrowie. Dane wynosi skrót w systemowej aplikacji Skróty i wysyła je na serwer (`POST /api/health/ingest`). Od 02.12.2026 wysyła masę ciała (waga OKOK zapisuje ją w Zdrowiu) i kroki dzień po dniu (iPhone, później także opaska).
 
-**Stan:** blok wagi zbudowany i sprawdzony na iPhonie 03.12.2026 (iOS 27): 5 ważeń z OKOK doszło ze źródłem „Apple Zdrowie”. Nazwy akcji poniżej są z telefonu. Blok kroków jeszcze nie był uruchamiany; opcja „Grupuj wg” istnieje.
+**Stan:** oba bloki zbudowane i sprawdzone na iPhonie (iOS 27): waga 03.12.2026 (5 ważeń z OKOK ze źródłem „Apple Zdrowie”), kroki 07.12.2026 (8 dni z „Grupuj wg: Dzień”, średnia trafiła do planu kalorii). Nazwy akcji poniżej są z telefonu. Automatyzacja po zamknięciu OKOK jeszcze do ustawienia.
 
 ## Co przygotować
 
@@ -53,8 +53,9 @@ Te same akcje, ze zmianami:
    - **Typ to**: **Steps** (Kroki)
    - **Data początkowa** → **jest w ciągu ost.** → **8 dni**
    - **Grupuj wg**: **Dzień**. Zdrowie zwraca wtedy jedną sumę na dzień i samo usuwa kroki policzone dwa razy przez iPhone'a i opaskę.
+   - **Wypełnij brakujące** (pojawia się po wybraniu dnia): **wyłączone**. Włączone wstawia 0 kroków w dni bez danych, a zero zaniżałoby średnią.
    - **Sortuj wg**: **Data początkowa**, **Od najstarszych**
-2. **Pobierz zawartość URL** jak w bloku 1, ale:
+2. **Pobierz zawartość URL** jak w bloku 1 (metoda **POST**: nowa akcja ma domyślnie GET i wtedy nie ma „Treści żądania”), ale:
    - `type` = `steps`
    - `unit` = `count`
    - `source` = `health_day` (dokładnie tak: po tej nazwie serwer wie, że to gotowa suma dnia)

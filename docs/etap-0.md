@@ -74,7 +74,7 @@ Zaliczone, gdy: żadna próbka nie ginie w żadnym wariancie.
 | Próba | Data | Wynik | Uwagi |
 |---|---|---|---|
 | A: skan | 15.11.2026 | zaliczona | iPhone 16, Safari i aplikacja z ikony. Odczyt szybki (Fitatu nieco szybsze). Brak ponownego pytania o kamerę przy zmianie zakładki; pytanie wraca po ponownym otwarciu karty Safari. |
-| B: Skróty | | czeka | Stały adres jest (Render). Instrukcja odświeżona 02.12.2026 (`shortcuts/README.md`); wynik po zbudowaniu skrótu, `docs/etap-3.md`. |
+| B: Skróty | 07.12.2026 | częściowo | Skrót wysyła masę ciała (03.12) i kroki z „Grupuj wg: Dzień” (07.12) na rozbudzony serwer. Do sprawdzenia: uśpiony serwer, automatyzacja po zamknięciu OKOK, 3 dni z rzędu bez ręcznego uruchamiania. |
 | C: OFF | 15.11.2026 | częściowo | Kilkanaście zeskanowanych produktów znalezionych, ale wartości często nieaktualne lub niepełne. Decyzja: baza jest szkicem, etykieta prawdą (dokumentacja 4.4); edycja produktu i zdjęcie etykiety weszły do etapu 1. Próba na 30 kodach nie była robiona. |
 | D: offline | 15.11.2026 | zaliczona | Próbka zapisana w trybie samolotowym dotarła po zamknięciu i ponownym otwarciu aplikacji. |
 

@@ -6,7 +6,7 @@ Specyfikacja: `docs/DOKUMENTACJA.md`, rozdziały 6 i 4.10.
 |---|---|
 | Kroki z Apple Zdrowie na dzień, bez podwójnego liczenia urządzeń | kod gotowy 02.12.2026 |
 | Profil: masa ciała z trendu i średnia kroków z pomiarów | kod gotowy 02.12.2026 |
-| Skrót „BarbellOS Sync” (waga, kroki) i automatyzacja po zamknięciu OKOK | waga działa na iPhonie (03.12.2026, 5 ważeń z OKOK); kroki i automatyzacja do dokończenia |
+| Skrót „BarbellOS Sync” (waga, kroki) i automatyzacja po zamknięciu OKOK | waga działa na iPhonie (03.12.2026, 5 ważeń z OKOK), kroki też (07.12.2026, 8 dni, średnia w planie); automatyzacja do ustawienia |
 | Zapotrzebowanie z trendu wagi i dziennika w planie | kod gotowy 02.12.2026; działa po 14 dniach ważenia i zapisywania jedzenia |
 | Sen, HRV, tętno spoczynkowe na noc i wskaźnik regeneracji (karta „Regeneracja” w Zdrowiu) | kod gotowy 06.12.2026, sprawdzony na zmyślonych danych; prawdziwe dane po dotarciu opaski |
 | Bloki skrótu dla snu, HRV i tętna spoczynkowego | instrukcja gotowa, do zbudowania z opaską |
