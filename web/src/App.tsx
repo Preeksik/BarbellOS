@@ -16,15 +16,15 @@ import { toIsoDay } from "./lib/diary";
 // po zmianie adresu wewnątrz zainstalowanej aplikacji (dokumentacja 3.3).
 // Dodawanie jedzenia nie jest osobną zakładką: otwiera się z posiłku w Diecie (19.11.2026).
 // „Dziś” (07.12.2026) jest pierwsza i otwiera się na starcie: waga, regeneracja, trening, jedzenie.
+// Profil (07.12.2026) jest przyciskiem w górnym pasku, na dole zostaje pięć zakładek.
 const TABS = [
   { id: "today", label: "Dziś" },
   { id: "diet", label: "Dieta" },
   { id: "training", label: "Trening" },
   { id: "coach", label: "Coach" },
   { id: "health", label: "Zdrowie" },
-  { id: "profile", label: "Profil" },
 ] as const;
-type TabId = (typeof TABS)[number]["id"];
+type TabId = (typeof TABS)[number]["id"] | "profile";
 
 // Ikony obrysowe 24×24; kolor bierze z tekstu przycisku.
 const TAB_ICONS: Record<TabId, ReactNode> = {
@@ -90,7 +90,22 @@ export function App() {
     <div className="app">
       <header className="topbar">
         <h1>BarbellOS</h1>
-        {unsent > 0 && <span className="badge">niewysłane: {unsent}</span>}
+        <div className="topbar-end">
+          {unsent > 0 && <span className="badge">niewysłane: {unsent}</span>}
+          {!needsLogin && (
+            <button
+              type="button"
+              className={tab === "profile" ? "profilebtn active" : "profilebtn"}
+              aria-label="Profil"
+              aria-current={tab === "profile" ? "page" : undefined}
+              onClick={() => openTab("profile")}
+            >
+              <span>
+                <Icon tab="profile" />
+              </span>
+            </button>
+          )}
+        </div>
       </header>
       {updateReady && (
         <button type="button" className="update" onClick={applyUpdate}>
@@ -142,21 +157,28 @@ export function App() {
             aria-current={t.id === tab ? "page" : undefined}
             onClick={() => openTab(t.id)}
           >
-            <svg
-              aria-hidden="true"
-              viewBox="0 0 24 24"
-              fill="none"
-              stroke="currentColor"
-              strokeWidth={2}
-              strokeLinecap="round"
-              strokeLinejoin="round"
-            >
-              {TAB_ICONS[t.id]}
-            </svg>
+            <Icon tab={t.id} />
             {t.label}
           </button>
         ))}
       </nav>
     </div>
+  );
+}
+
+/** Ikona obrysowa 24×24; kolor bierze z tekstu przycisku. */
+function Icon({ tab }: { tab: TabId }) {
+  return (
+    <svg
+      aria-hidden="true"
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth={2}
+      strokeLinecap="round"
+      strokeLinejoin="round"
+    >
+      {TAB_ICONS[tab]}
+    </svg>
   );
 }

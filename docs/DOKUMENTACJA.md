@@ -1,6 +1,8 @@
-# BarbellOS — dokumentacja techniczna v0.37
+# BarbellOS — dokumentacja techniczna v0.38
 
 Stan: 26.11.2026.
+
+Zmiany w v0.38: nowy wygląd „OLED” (2.1): czysta czerń, karty z zaokrągleniem 20 px, cienkie świecące paski, przyciski bez obrysów, linki bez podkreśleń, przełącznik jak w iOS; Profil w górnym pasku, na dole pięć zakładek.
 
 Zmiany w v0.37: próba oceny techniki z wideo w Trening → Wideo: pauza na ławie i głębokość przysiadu z nagrania ze statywu (5.7).
 
@@ -116,17 +118,20 @@ Poza zakresem v1: wielu użytkowników, Android, App Store, monetyzacja.
 5. **Dostawcy i modele w konfiguracji**, nie w kodzie.
 6. **Logika w Pythonie, nie w przeglądarce.** Wszystko, co da się policzyć na serwerze, liczy serwer — bo ten kod umiesz przeczytać i sprawdzić. Frontend wyświetla i zbiera dane.
 
-### 2.1 Wygląd: kierunek „Kreda” (decyzja z 19.11.2026)
+### 2.1 Wygląd: kierunek „OLED” (decyzja z 07.12.2026)
 
-Wybrany z trzech makiet (Kreda, Atrament, Rozmowa). Źródłem prawdy są tokeny na początku `web/src/styles.css`; nowe ekrany, w tym trening, używają tych samych tokenów zamiast własnych kolorów.
+Wybrany z trzech makiet (Kreda 2.0, OLED Pitch Black, Warm Matte) jako następca kierunku „Kreda” z 19.11.2026 (wybranego wtedy z makiet Kreda, Atrament, Rozmowa). Powód zmiany: stary wygląd był zbyt kanciasty (zaokrąglenie 6 px), płaski, przeładowany (sześć zakładek) i przypominał formularz WWW (podkreślone linki). Układ funkcji się nie zmienił. Źródłem prawdy są tokeny na początku `web/src/styles.css`; nowe ekrany, w tym trening, używają tych samych tokenów zamiast własnych kolorów.
 
-- **Kolory.** Ciemny: tło `#16181a`, karty `#202326`, tekst `#f0efe9` (magnezja), opisy `#a4aab0`. Główny przycisk jest kredowobiały z grafitowym tekstem. Jasny motyw odwraca to samo (tło `#f1f1ec`, przycisk grafitowy). Ciemniejsze tło od 19.11.2026, bo przy szarym kolory nie były widoczne („szaro-buro”).
-- **Kolor ma znaczenie.** Zielony (talerz 10 kg, `--green`) to akcja: przyciski „+ Dodaj”, aktywna zakładka, powrót, „Dodaj własny”. Fiolet (`--ai`) to wszystko z AI: kafelki zdjęcia i opisu, znaczek „szacunek AI”, „Oszacuj (AI)”. Niebieski przy skanie kodu. Nowy kolor dochodzi tylko z nowym znaczeniem.
+- **Kolory.** Ciemny: czysta czerń `#000` pod ekran OLED (piksele wyłączone), karty `#141619`, przyciski i pola `#202328` / `#1c1f23`, tekst `#f5f5f2` (magnezja), opisy `#8e949a`. Główny przycisk jest kredowobiały z czarnym tekstem. Jasny motyw zostaje (tło `#f1f1ec`, białe karty, przycisk grafitowy), z nowymi kształtami, ale bez świecenia.
+- **Kształty.** Karty z zaokrągleniem 20 px, bez obrysu; przyciski i pola 12 px. Zwykły przycisk jest tonalny (wypełniony, bez ramki), pola tekstowe bez ramki w ciemnym motywie. Drugorzędne akcje („Zmień cele”, „Zapisz jako danie”) są jaśniejszym tekstem bez podkreślenia. Przełącznik widoków (np. Dzień / Tydzień / Suplementy) wygląda jak w iOS: wybrana część jaśniejsza w ciemnej rynience.
+- **Paski postępu.** Cienkie (4 px), wypełnienie świeci w swoim kolorze (`--glow`; w jasnym motywie 0). Stan regeneracji ma kolor tylko w słowie stanu, też ze świeceniem.
+- **Nawigacja.** Na dole pięć zakładek (Dziś, Dieta, Trening, Coach, Zdrowie): aktywna ma białą ikonę i zieloną kropkę pod nazwą. Profil jest okrągłym przyciskiem w prawym rogu górnego paska (cel dotyku 44 px), obok znacznika „niewysłane”.
+- **Kolor ma znaczenie.** Zielony (talerz 10 kg, `--green`) to akcja: przyciski „+ Dodaj”, kropka pod aktywną zakładką, powrót, „Dodaj własny”. Fiolet (`--ai`) to wszystko z AI: kafelki zdjęcia i opisu, znaczek „szacunek AI”, „Oszacuj (AI)”. Niebieski przy skanie kodu. Nowy kolor dochodzi tylko z nowym znaczeniem.
 - **Talerze.** Kolory makroskładników pochodzą z talerzy trójbojowych: białko czerwony (25 kg), węglowodany niebieski (20 kg), tłuszcz żółty (15 kg). Kolor nigdy nie jest jedyną informacją: obok paska zawsze stoi liczba.
 - **Typografia.** Barlow Condensed do liczb i nagłówków, Barlow do tekstu. Fonty są w paczce aplikacji (`@fontsource`), więc działają bez sieci i nie odpytują Google.
-- **Dieta.** Na górze wielka liczba zjedzonych kcal z celem obok drobniej („337 / 2230”) i podpisem „Zostało …” (do 19.11.2026 duża była liczba „do celu”, co na pierwszy rzut oka myliło), pod nią grube paski B/W/T (tło paska zabarwione kolorem talerza, więc widać go także przy zerze), niżej drobne cele w dwóch kolumnach. Pod spodem wszystkie posiłki dnia, każdy z sumą, literami B/W/T w kolorach talerzy i przyciskiem „+ Dodaj”.
+- **Dieta.** Na górze wielka liczba zjedzonych kcal z celem obok drobniej („337 / 2230”) i podpisem „Zostało …” (do 19.11.2026 duża była liczba „do celu”, co na pierwszy rzut oka myliło), pod nią cienkie świecące paski B/W/T (od 07.12.2026; tło paska zabarwione kolorem talerza, więc widać go także przy zerze), niżej drobne cele w dwóch kolumnach. Pod spodem wszystkie posiłki dnia, każdy z sumą, literami B/W/T w kolorach talerzy i przyciskiem „+ Dodaj”.
 - **Pasek stanu iOS.** Szkielet aplikacji jest przypięty do ekranu (`position: fixed`) z wysokością z jednostek ekranu (`100vh`, `100lvh`), a strona pod nim się nie przewija; przewija się tylko treść między paskami. W zainstalowanej aplikacji z paskiem stanu „black-translucent” 100% jest liczone bez paska stanu (dolny pasek wisiał wyżej), a wysokość z jednostek ekranu nadana całej stronie pozwalała przewinąć ją poza aplikację. Nazwa „BarbellOS” stoi 22 px pod paskiem stanu, bo iOS rozmywa treść tuż pod nim.
-- **Motyw.** Ciemny, jasny albo automatyczny (jak w telefonie), do wyboru w Profilu. Wybór żyje w pamięci telefonu (`localStorage`), nie na serwerze. Górny i dolny pasek są grafitowe w obu motywach, bo na iOS tekst paska stanu nad zainstalowaną aplikacją jest biały.
+- **Motyw.** Ciemny, jasny albo automatyczny (jak w telefonie), do wyboru w Profilu. Wybór żyje w pamięci telefonu (`localStorage`), nie na serwerze. Górny i dolny pasek są czarne w obu motywach (do 07.12.2026 grafitowe), bo na iOS tekst paska stanu nad zainstalowaną aplikacją jest biały. `theme-color` i kolory w manifeście też są czarne.
 - **Dostępność.** Kontrast tekstu co najmniej 4,5:1 w obu motywach (sprawdzony przy wyborze kolorów), cele dotyku co najmniej 44 px.
 
 ## 3. Architektura
