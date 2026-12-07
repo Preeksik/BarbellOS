@@ -513,11 +513,14 @@ td:last-child {
   line-height: 1.1;
 }
 
+/* Suma kcal posiłku: tak samo duża jak nazwa (do 08.12.2026 drobna i szara, ginęła). */
 .slot > .slothead > span {
-  color: var(--muted);
-  font-family: var(--font-body);
-  font-size: 0.9rem;
-  font-weight: 500;
+  color: var(--text);
+  font-family: var(--font-display);
+  font-size: 1.3rem;
+  font-weight: 600;
+  line-height: 1.1;
+  font-variant-numeric: tabular-nums;
 }
 
 .slot > .macroline {
@@ -642,6 +645,144 @@ button.addbtn > span[aria-hidden] {
 
 .macroline .fat_g {
   color: var(--plate-yellow-text);
+}
+
+/* B, W, T pod wpisem i daniem (08.12.2026): litera w kolorze talerza, gramy drobno. */
+.entrymacros {
+  display: inline-flex;
+  gap: 10px;
+  font-variant-numeric: tabular-nums;
+}
+
+.entrymacros > span > span[aria-hidden] {
+  font-weight: 600;
+}
+
+.entrymacros .protein_g > span[aria-hidden] {
+  color: var(--plate-red-text);
+}
+
+.entrymacros .carbs_g > span[aria-hidden] {
+  color: var(--plate-blue-text);
+}
+
+.entrymacros .fat_g > span[aria-hidden] {
+  color: var(--plate-yellow-text);
+}
+
+/* ---------- Płyny: kafelek na dole Diety (08.12.2026) ----------
+ * Suma wypitych płynów dużą liczbą (bez nowego koloru: niebieski to węglowodany i skan),
+ * napoje dnia jak wpisy posiłku, na dole napój, ilość i „Dodaj”. */
+
+.card.fluids {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.fluidhead {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.fluidhead h2 {
+  margin: 0;
+  font-family: var(--font-display);
+  font-size: 1.3rem;
+  font-weight: 600;
+}
+
+.card .fluidtotal {
+  margin: 0;
+  font-family: var(--font-display);
+  font-size: 2.2rem;
+  font-weight: 600;
+  line-height: 1;
+  font-variant-numeric: tabular-nums;
+}
+
+.card .fluidnote {
+  margin: -6px 0 0;
+  color: var(--muted);
+  font-size: 0.85rem;
+}
+
+.fluidlist {
+  border-top: 1px solid var(--line);
+}
+
+.fluidlist > li,
+.fluidparts > li {
+  border-bottom: 1px solid var(--line);
+}
+
+/* Podział tylko pod wierszem (ogólne `.entries li + li` dodałoby drugą linię nad nim). */
+.entries.fluidlist > li + li,
+.entries.fluidparts > li + li {
+  border-top: 0;
+}
+
+.entries.fluidparts {
+  margin-left: 16px;
+  border-top: 1px solid var(--line);
+}
+
+.fluidparts > li:last-child {
+  border-bottom: 0;
+}
+
+.fluidparts .entry .name {
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.fluidadd {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.fluidrow {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.fluidrow .fluiddrink {
+  flex: 1;
+  min-width: 0;
+}
+
+.fluidrow .fluiddrink select {
+  width: 100%;
+}
+
+.fluidrow .fluidamount {
+  flex-direction: row;
+  align-items: center;
+  gap: 6px;
+  color: var(--muted);
+}
+
+.fluidrow .fluidamount input {
+  width: 4.6em;
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+
+.fluidrow > button {
+  flex: 0 0 auto;
+}
+
+.fluidadd .chips button {
+  flex: 1;
+  padding: 6px 8px;
+}
+
+.fluidadd .row.added > button {
+  flex: 0 0 auto;
 }
 
 /* ---------- dodawanie do posiłku ---------- */
@@ -1062,6 +1203,10 @@ button.entry {
 }
 
 .entry .amount {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 2px 12px;
   grid-column: 1;
   color: var(--muted);
   font-size: 0.85rem;

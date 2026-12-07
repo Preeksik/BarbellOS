@@ -12,6 +12,7 @@ import {
   api,
 } from "../../lib/api";
 import {
+  DRINKS,
   MACRO_KEYS,
   MEAL_SLOTS,
   dayLabel,
@@ -43,6 +44,8 @@ import { formatGrams, formatKcal } from "../diet/macros";
 import { SaveMealForm } from "../diet/SaveMealForm";
 import { DishRow } from "./DishRow";
 import { EntryEditor } from "./EntryEditor";
+import { EntryMacros } from "./EntryMacros";
+import { FluidsCard } from "./FluidsCard";
 import { SupplementsView } from "./SupplementsView";
 import { WeekView } from "./WeekView";
 
@@ -255,7 +258,10 @@ export function DiaryPage({
                             {waiting.has(entry.id) && <em> · czeka na wysłanie</em>}
                           </span>
                           <span className="amount">
-                            {formatDecimal(entry.amount)} {entry.unit}
+                            <span>
+                              {formatDecimal(entry.amount)} {entry.unit}
+                            </span>
+                            <EntryMacros values={entry.values} />
                           </span>
                           <span className="kcal">
                             {entry.values.kcal == null ? "–" : formatKcal(entry.values.kcal)}{" "}
@@ -295,6 +301,14 @@ export function DiaryPage({
             </section>
             );
           })}
+          <FluidsCard
+            day={day}
+            data={diary.data}
+            waiting={waiting}
+            editingId={editingId}
+            onEdit={setEditingId}
+            onOther={() => onAdd(DRINKS)}
+          />
         </>
       ) : (
         <section className="card">

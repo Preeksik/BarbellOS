@@ -3,7 +3,9 @@ import type { DiaryEntry, Per100 } from "./api";
 import {
   dayLabel,
   defaultSlot,
+  drinkGroups,
   emptyDay,
+  formatFluids,
   missingCounts,
   portionOf,
   slotBlocks,
@@ -159,5 +161,62 @@ describe("posiłki w blokach (Dieta, wygląd OLED)", () => {
     expect(slotBlocks([])).toEqual([
       { empty: true, slots: ["breakfast", "second_breakfast", "lunch", "snack", "dinner"] },
     ]);
+  });
+
+  it("napoje nie są posiłkiem: mają własny kafelek", () => {
+    expect(slotBlocks([entry("drinks"), entry("dinner")])).toEqual([
+      { empty: true, slots: ["breakfast", "second_breakfast", "lunch", "snack"] },
+      { empty: false, slots: ["dinner"] },
+    ]);
+  });
+});
+
+describe("płyny (kafelek w Diecie, 08.12.2026)", () => {
+  const water = (id: string, amount: number, time: string) =>
+    entry({
+      id,
+      meal_slot: "drinks",
+      food_id: 9,
+      food_name: "Woda",
+      amount,
+      unit: "ml",
+      values: { ...portionOf(PER_100, 0), kcal: 0 },
+      created_at: `2026-11-16T${time}:00Z`,
+    });
+
+  it("podgląd sumuje tylko napoje, a ich kalorie wchodzą do dnia", () => {
+    let day = withEntry(emptyDay("2026-11-16"), water("w1", 250, "08"));
+    day = withEntry(day, water("w2", 500, "10"));
+    day = withEntry(day, entry({ id: "m", meal_slot: "drinks", amount: 200 })); // 194 kcal
+    day = withEntry(
+      day,
+      entry({ id: "k", meal_slot: "breakfast", amount: 100, values: portionOf(PER_100, 100) }),
+    );
+    expect(day.fluids_ml).toBe(950);
+    expect(day.by_slot.drinks?.kcal).toBeCloseTo(194);
+    expect(day.totals.kcal).toBeCloseTo(291);
+    expect(day.entries.at(-1)?.meal_slot).toBe("drinks"); // na końcu dnia
+    expect(withoutEntry(day, "w2").fluids_ml).toBe(450);
+    expect(emptyDay("2026-11-16").fluids_ml).toBe(0);
+  });
+
+  it("zbiera ten sam napój w jeden wiersz, w kolejności pierwszego wypicia", () => {
+    const groups = drinkGroups([
+      water("w1", 250, "08"),
+      entry({ id: "m", meal_slot: "drinks", food_id: 3, food_name: "Monster", amount: 500 }),
+      entry({ id: "x", meal_slot: "lunch" }),
+      water("w2", 330, "12"),
+    ]);
+    expect(groups.map((g) => [g.name, g.amount, g.unit, g.entries.length])).toEqual([
+      ["Woda", 580, "ml", 2],
+      ["Monster", 500, "g", 1],
+    ]);
+  });
+
+  it("pokazuje płyny w ml do litra, potem w litrach", () => {
+    expect(formatFluids(0)).toBe("0 ml");
+    expect(formatFluids(750)).toBe("750 ml");
+    expect(formatFluids(1000)).toBe("1 l");
+    expect(formatFluids(1750)).toBe("1,75 l");
   });
 });

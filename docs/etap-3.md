@@ -43,3 +43,15 @@ Opis w dokumentacji 2.1 i 6.5.
 7. Profil → motyw „Jasny”: jasne tło, białe karty, paski bez świecenia, górny i dolny pasek czarne. Wróć do ciemnego.
 8. Przejrzyj Trening, Coach i Zdrowie: nic nie wychodzi poza ekran, przyciski mają co najmniej palec szerokości.
 
+
+## Dieta: B/W/T przy wpisach i kafelek Płyny (08.12.2026): co sprawdzić na iPhonie
+
+Opis w dokumentacji 4.5 i 4.13.
+
+1. „Nowa wersja aplikacji” → stuknij. W Diecie pod każdym produktem i daniem jest ilość i B/W/T (litery w kolorach talerzy), a suma kcal posiłku jest duża, obok nazwy posiłku.
+2. Na samym dole Diety kafelek „Płyny”: wybrana „Woda”, ilość 250 ml. Stuknij „+ Dodaj”: suma u góry rośnie od razu, pojawia się „Dodano: Woda, 250 ml.” i „Cofnij” (cofa ten wpis).
+3. Przyciski 200 / 250 / 330 / 500 ml zmieniają ilość; wpisz też ilość ręcznie (np. 400).
+4. Dodaj wodę jeszcze raz: zostaje jeden wiersz „Woda” z „2 × · …”. Stuknij go: rozwijają się wpisy z godziną; stuknięcie wpisu pozwala zmienić ilość albo usunąć.
+5. Z listy napojów wybierz „Inny napój…”: otwiera się „Dodaj do: Napoje”. Zeskanuj puszkę napoju (np. energetyka z cukrem) i dodaj 500 ml. Po powrocie napój jest w kafelku z kcal i B/W/T, a „w tym … kcal z napojów” i suma kcal dnia na górze Diety oraz na „Dziś” zawierają jego kalorie. Przy następnym otwarciu ten napój jest na liście wyboru z ilością 500.
+6. Tryb samolotowy: dodaj wodę. Suma rośnie od razu, wiersz ma „czeka na wysłanie”. Wyłącz tryb samolotowy: znacznik znika, suma zostaje.
+7. Jasny motyw: kafelek czytelny, pola widoczne.

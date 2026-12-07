@@ -422,6 +422,16 @@ def test_micro_gaps_rank_products_without_vitamins():
     assert micro_gaps([]) == ([], 0)
 
 
+def test_micro_gaps_skip_drinks_without_calories():
+    # Woda i czarna kawa nie mają wagi w pokryciu norm: automat ich nie szuka (08.12.2026).
+    entries = [
+        {"food_id": 7, "kcal": 0.0, "micros": None},
+        {"food_id": 8, "kcal": None, "micros": None},  # kalorie nieznane: nadal brak danych
+    ]
+    gaps, _ = micro_gaps(entries)
+    assert [g.food_id for g in gaps] == [8]
+
+
 def test_week_gaps_endpoint_lists_products_and_clears_after_match(logged_in, fake_fdc):
     oats = _own(logged_in)
     serek = logged_in.get(f"/api/foods/barcode/{EAN}").json()

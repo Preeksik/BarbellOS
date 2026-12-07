@@ -20,6 +20,7 @@ import {
 } from "../../lib/offline";
 import { formatKcal } from "../diet/macros";
 import { EntryEditor } from "./EntryEditor";
+import { EntryMacros } from "./EntryMacros";
 
 const PORTIONS = [
   { ratio: 0.5, label: "½" },
@@ -63,8 +64,11 @@ export function DishRow({
         {waiting && <em> · czeka na wysłanie</em>}
       </span>
       <span className="amount">
-        {formatDecimal(dishAmount(dish.entries))} {dishUnit(dish.entries)},{" "}
-        {products(dish.entries.length)}
+        <span>
+          {formatDecimal(dishAmount(dish.entries))} {dishUnit(dish.entries)},{" "}
+          {products(dish.entries.length)}
+        </span>
+        <EntryMacros values={totals} />
       </span>
       <span className="kcal">
         {formatKcal(totals.kcal)} <small>kcal</small>
@@ -169,7 +173,10 @@ function DishEditor({ dish, onDone }: { dish: Dish; onDone: () => void }) {
               <button type="button" className="entry" onClick={() => setEditing(entry.id)}>
                 <span className="name">{entry.food_name}</span>
                 <span className="amount">
-                  {formatDecimal(shown.amount)} {entry.unit}
+                  <span>
+                    {formatDecimal(shown.amount)} {entry.unit}
+                  </span>
+                  <EntryMacros values={shown.values} />
                 </span>
                 <span className="kcal">
                   {shown.values.kcal == null ? "–" : formatKcal(shown.values.kcal)}{" "}

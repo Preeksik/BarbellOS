@@ -5,9 +5,11 @@ from collections.abc import Iterable
 from datetime import UTC, date, datetime
 
 from sqlalchemy import delete, func, insert, select
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from app.core.ai_cost import call_cost
+from app.core.fluids import DRINKS_SLOT, WATER_CLIENT_ID, WATER_NAME, WATER_PER_100
 from app.core.health_ingest import Sample
 from app.core.nutrients import MACRO_KEYS, fill_implied_zeros
 from app.core.search import Candidate, words
@@ -344,6 +346,50 @@ def favorite_foods(db: Session) -> list[Food]:
     return list(
         db.scalars(
             select(Food).where(Food.favorite_at.is_not(None)).order_by(Food.favorite_at.desc())
+        )
+    )
+
+
+def water_food(db: Session) -> Food:
+    """Produkt „Woda” dla kafelka Płyny (08.12.2026), zakładany przy pierwszej potrzebie.
+
+    Stały `client_id` chroni przed drugą wodą także przy dwóch równoczesnych żądaniach.
+    Wartości są z tabel (`reference`), a `fdc_checked_at` mówi automatowi witamin, żeby
+    nie szukał wody w USDA przy każdym wpisie.
+    """
+    food = find_food_by_client_id(db, WATER_CLIENT_ID)
+    if food is not None:
+        return food
+    now = datetime.now(UTC)
+    food = Food(
+        kind="generic",
+        name=WATER_NAME,
+        unit="ml",
+        origin="user",
+        macro_source="reference",
+        verified_at=now,
+        fdc_checked_at=now,
+        client_id=WATER_CLIENT_ID,
+        **WATER_PER_100,
+    )
+    db.add(food)
+    try:
+        db.commit()
+    except IntegrityError:
+        db.rollback()  # równoległe żądanie założyło wodę pierwsze
+        food = find_food_by_client_id(db, WATER_CLIENT_ID)
+        assert food is not None
+    return food
+
+
+def drink_entries(db: Session, limit: int = 200) -> list[MealEntry]:
+    """Ostatnie wpisy z „Napojów”, od najnowszego: źródło listy napojów w kafelku."""
+    return list(
+        db.scalars(
+            select(MealEntry)
+            .where(MealEntry.meal_slot == DRINKS_SLOT)
+            .order_by(MealEntry.created_at.desc())
+            .limit(limit)
         )
     )
 

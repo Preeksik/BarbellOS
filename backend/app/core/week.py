@@ -126,6 +126,9 @@ def micro_gaps(entries: Iterable[Mapping], limit: int = 8) -> tuple[list[Gap], f
     for e in entries:
         if len(e.get("micros") or {}) >= MIN_MICROS:
             continue
+        if e.get("kcal") == 0:
+            # Woda, czarna kawa: bez kalorii nie mają wagi w pokryciu norm (08.12.2026).
+            continue
         if e.get("food_id") is None:
             orphan += e.get("kcal") or 0.0
         else:

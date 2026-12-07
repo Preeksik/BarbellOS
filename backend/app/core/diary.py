@@ -8,10 +8,12 @@ import calendar
 from collections.abc import Iterable, Mapping
 from datetime import date
 
+from app.core.fluids import DRINKS_SLOT
 from app.core.nutrients import MACRO_KEYS, portion_values, sum_values
 
 # Kolejność wyświetlania. Identyfikatory trafiają do bazy, więc ich nie zmieniamy.
-MEAL_SLOTS = ("breakfast", "second_breakfast", "lunch", "snack", "dinner")
+# Ostatni to „Napoje” (08.12.2026): w Diecie kafelek „Płyny”, nie zwykły posiłek.
+MEAL_SLOTS = ("breakfast", "second_breakfast", "lunch", "snack", "dinner", DRINKS_SLOT)
 
 Micros = dict[str, dict]  # {"magnesium": {"amount": 48.0, "source": "label"}}
 

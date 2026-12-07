@@ -9,6 +9,8 @@ import { formatGrams, formatKcal } from "./macros";
 
 const MAX_AMOUNT = 5000; // ta sama granica co na serwerze
 const QUICK_AMOUNTS = [50, 100, 150, 200];
+// Napoje (produkt w ml albo dodawany do Napojów): typowe szklanki i puszki.
+const QUICK_DRINKS = [200, 250, 330, 500];
 
 export interface Added {
   amount: number;
@@ -53,7 +55,10 @@ export function AddToDay({
   const amount =
     typeof parsed === "number" && parsed > 0 && parsed <= MAX_AMOUNT ? parsed : null;
   const preview = amount == null ? null : portionOf(food.per_100, amount);
-  const quick = [...new Set([initialAmount, food.serving_g, ...QUICK_AMOUNTS])].filter(
+  const drink = food.unit === "ml" || slot === "drinks";
+  const quick = [
+    ...new Set([initialAmount, food.serving_g, ...(drink ? QUICK_DRINKS : QUICK_AMOUNTS)]),
+  ].filter(
     (value): value is number => value != null && value > 0,
   );
 

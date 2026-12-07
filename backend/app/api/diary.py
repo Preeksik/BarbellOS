@@ -22,6 +22,7 @@ from app.core.diary import (
     recent_meals,
     scale_portion,
 )
+from app.core.fluids import fluids_ml
 from app.core.micros import clean_micros
 from app.core.nutrients import MACRO_KEYS, macro_errors
 from app.core.supplements import supplement_daily
@@ -36,7 +37,7 @@ from app.services import micros_fill
 router = APIRouter(prefix="/api/diary", tags=["diary"], dependencies=[Depends(require_user)])
 log = logging.getLogger(__name__)
 
-MealSlot = Literal["breakfast", "second_breakfast", "lunch", "snack", "dinner"]
+MealSlot = Literal["breakfast", "second_breakfast", "lunch", "snack", "dinner", "drinks"]
 assert MealSlot.__args__ == MEAL_SLOTS  # jedna lista posiłków w core/diary.py
 
 
@@ -87,8 +88,9 @@ class EntryOut(BaseModel):
 class DayOut(BaseModel):
     date: dt.date
     entries: list[EntryOut]
-    totals: dict[str, float]
+    totals: dict[str, float]  # z napojami: kalorie napoju liczą się do dnia
     by_slot: dict[str, dict[str, float]]
+    fluids_ml: float  # wypite płyny: suma „Napojów” (08.12.2026)
 
 
 def _values(entry: MealEntry) -> dict[str, float | None]:
@@ -471,4 +473,9 @@ def get_day(day: dt.date, db: Session = Depends(get_db)) -> DayOut:
     sums = day_totals({"meal_slot": e.meal_slot, **_values(e)} for e in entries)
     order = {slot: i for i, slot in enumerate(MEAL_SLOTS)}
     entries.sort(key=lambda e: order.get(e.meal_slot, len(order)))  # stabilne: w posiłku wg czasu
-    return DayOut(date=day, entries=[_entry_out(e) for e in entries], **sums)
+    return DayOut(
+        date=day,
+        entries=[_entry_out(e) for e in entries],
+        fluids_ml=fluids_ml({"meal_slot": e.meal_slot, "amount": e.amount} for e in entries),
+        **sums,
+    )

@@ -19,23 +19,29 @@ export const MACRO_KEYS: MacroKey[] = [
   "salt_g",
 ];
 
-/** Kolejność jak na serwerze (`MEAL_SLOTS`). */
+/** Napoje (08.12.2026): wpisy liczą się do dnia, a w Diecie są w kafelku „Płyny”. */
+export const DRINKS: MealSlot = "drinks";
+
+/** Kolejność jak na serwerze (`MEAL_SLOTS`). Ostatnie są Napoje, do wyboru przy przenoszeniu. */
 export const MEAL_SLOTS: { id: MealSlot; label: string }[] = [
   { id: "breakfast", label: "Śniadanie" },
   { id: "second_breakfast", label: "II śniadanie" },
   { id: "lunch", label: "Obiad" },
   { id: "snack", label: "Podwieczorek" },
   { id: "dinner", label: "Kolacja" },
+  { id: DRINKS, label: "Napoje" },
 ];
 
 /**
  * Posiłki dnia w blokach do wyświetlenia (wygląd OLED, 07.12.2026): każdy posiłek z wpisami
  * osobno, a sąsiednie puste razem, w jednej grupie wierszy. Kolejność posiłków zostaje.
+ * Napojów tu nie ma: mają własny kafelek pod posiłkami.
  */
 export function slotBlocks(entries: DiaryEntry[]): { empty: boolean; slots: MealSlot[] }[] {
   const used = new Set(entries.map((e) => e.meal_slot));
   const blocks: { empty: boolean; slots: MealSlot[] }[] = [];
   for (const { id } of MEAL_SLOTS) {
+    if (id === DRINKS) continue;
     const empty = !used.has(id);
     const last = blocks.at(-1);
     if (empty && last?.empty) last.slots.push(id);
@@ -127,7 +133,37 @@ function buildDay(date: string, entries: DiaryEntry[]): DiaryDay {
     const inSlot = sorted.filter((entry) => entry.meal_slot === id);
     if (inSlot.length > 0) by_slot[id] = sumValues(inSlot);
   }
-  return { date, entries: sorted, totals: sumValues(sorted), by_slot };
+  const fluids_ml = sorted
+    .filter((entry) => entry.meal_slot === DRINKS)
+    .reduce((sum, entry) => sum + entry.amount, 0);
+  return { date, entries: sorted, totals: sumValues(sorted), by_slot, fluids_ml };
+}
+
+/**
+ * Napoje dnia zebrane po nazwie, w kolejności pierwszego wypicia (kafelek Płyny): woda
+ * wypita osiem razy to jeden wiersz, a pojedyncze wpisy widać po rozwinięciu.
+ */
+export function drinkGroups(
+  entries: DiaryEntry[],
+): { name: string; amount: number; unit: "g" | "ml"; entries: DiaryEntry[] }[] {
+  const groups = new Map<string, DiaryEntry[]>();
+  for (const entry of entries) {
+    if (entry.meal_slot !== DRINKS) continue;
+    const key = entry.food_id != null ? `food-${entry.food_id}` : `name-${entry.food_name}`;
+    groups.set(key, [...(groups.get(key) ?? []), entry]);
+  }
+  return [...groups.values()].map((group) => ({
+    name: group[0].food_name,
+    amount: group.reduce((sum, entry) => sum + entry.amount, 0),
+    unit: group.every((entry) => entry.unit === "ml") ? "ml" : "g",
+    entries: group,
+  }));
+}
+
+/** Płyny czytelnie: do litra w ml („750 ml”), od litra w litrach („1,75 l”). */
+export function formatFluids(ml: number): string {
+  if (ml < 1000) return `${Math.round(ml).toLocaleString("pl-PL")} ml`;
+  return `${(ml / 1000).toLocaleString("pl-PL", { maximumFractionDigits: 2 })} l`;
 }
 
 export function emptyDay(date: string): DiaryDay {

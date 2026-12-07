@@ -24,6 +24,7 @@ from app.api.deps import (
     require_user,
 )
 from app.core.barcode import is_valid_ean
+from app.core.fluids import recent_drinks
 from app.core.label import image_mime, label_draft
 from app.core.micros import (
     rank_fdc,
@@ -440,6 +441,29 @@ def recent(db: Session = Depends(get_db)) -> list[RecentOut]:
             last_slot=entry.meal_slot,
         )
         for food, entry in repo.recent_foods(db)
+    ]
+
+
+class DrinkOut(BaseModel):
+    food: FoodOut
+    last_amount: float | None  # ilość z ostatniego razu; woda bez historii: brak
+
+
+@router.get("/drinks", response_model=list[DrinkOut])
+def drinks(db: Session = Depends(get_db)) -> list[DrinkOut]:
+    """Napoje do kafelka Płyny (08.12.2026): woda zawsze pierwsza, potem ostatnio pite.
+
+    Przy pierwszym wywołaniu serwer zakłada produkt „Woda” (`repo.water_food`).
+    """
+    water = repo.water_food(db)
+    picks = recent_drinks(
+        ({"food_id": e.food_id, "amount": e.amount} for e in repo.drink_entries(db)), water.id
+    )
+    foods = {food.id: food for food in repo.foods_by_ids(db, [food_id for food_id, _ in picks])}
+    return [
+        DrinkOut(food=_food_out(db, foods[food_id], cached=True), last_amount=amount)
+        for food_id, amount in picks
+        if food_id in foods
     ]
 
 

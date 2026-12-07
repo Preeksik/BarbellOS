@@ -1,6 +1,8 @@
-# BarbellOS — dokumentacja techniczna v0.38
+# BarbellOS — dokumentacja techniczna v0.39
 
 Stan: 26.11.2026.
+
+Zmiany w v0.39: w Diecie pod każdym produktem i daniem B/W/T obok ilości, suma kcal posiłku duża jak jego nazwa (4.5); kafelek „Płyny” na dole Diety z szybkim dodawaniem napoju, a kalorie napojów liczą się do dnia (4.13).
 
 Zmiany w v0.38: nowy wygląd „OLED” (2.1): czysta czerń, karty z zaokrągleniem 20 px, cienkie świecące paski, przyciski bez obrysów, linki bez podkreśleń, przełącznik jak w iOS; Profil w górnym pasku, na dole pięć zakładek. „Dziś” z kartami stukalnymi w całości i mini-wskaźnikami (6.5), w Diecie posiłki jako grupy wierszy jak w iOS.
 
@@ -129,7 +131,7 @@ Wybrany z trzech makiet (Kreda 2.0, OLED Pitch Black, Warm Matte) jako następca
 - **Kolor ma znaczenie.** Zielony (talerz 10 kg, `--green`) to akcja: przyciski „+ Dodaj”, kropka pod aktywną zakładką, powrót, „Dodaj własny”. Fiolet (`--ai`) to wszystko z AI: kafelki zdjęcia i opisu, znaczek „szacunek AI”, „Oszacuj (AI)”. Niebieski przy skanie kodu. Nowy kolor dochodzi tylko z nowym znaczeniem.
 - **Talerze.** Kolory makroskładników pochodzą z talerzy trójbojowych: białko czerwony (25 kg), węglowodany niebieski (20 kg), tłuszcz żółty (15 kg). Kolor nigdy nie jest jedyną informacją: obok paska zawsze stoi liczba.
 - **Typografia.** Barlow Condensed do liczb i nagłówków, Barlow do tekstu. Fonty są w paczce aplikacji (`@fontsource`), więc działają bez sieci i nie odpytują Google.
-- **Dieta.** Na górze wielka liczba zjedzonych kcal z celem obok drobniej („337 / 2230”) i podpisem „Zostało …” (do 19.11.2026 duża była liczba „do celu”, co na pierwszy rzut oka myliło), pod nią cienkie świecące paski B/W/T (od 07.12.2026; tło paska zabarwione kolorem talerza, więc widać go także przy zerze), niżej drobne cele w dwóch kolumnach. Pod spodem wszystkie posiłki dnia (od 07.12.2026 jak grupowana lista w iOS): nad grupą nazwa posiłku z sumą i literami B/W/T w kolorach talerzy, w grupie wpisy (nazwa, ilość, kcal) z podziałem wciętym od lewej, na końcu wiersz z zielonym „+ Dodaj” i „Zapisz jako danie”. Sąsiednie puste posiłki dzielą jedną grupę: wiersz z nazwą i samym kółkiem „+” (kolejność posiłków się nie zmienia). Strzałki dnia bez tła, przy B/W/T świecąca kropka w kolorze talerza.
+- **Dieta.** Na górze wielka liczba zjedzonych kcal z celem obok drobniej („337 / 2230”) i podpisem „Zostało …” (do 19.11.2026 duża była liczba „do celu”, co na pierwszy rzut oka myliło), pod nią cienkie świecące paski B/W/T (od 07.12.2026; tło paska zabarwione kolorem talerza, więc widać go także przy zerze), niżej drobne cele w dwóch kolumnach. Pod spodem wszystkie posiłki dnia (od 07.12.2026 jak grupowana lista w iOS): nad grupą nazwa posiłku z sumą kcal tej samej wielkości (od 08.12.2026; wcześniej drobna i szara) i literami B/W/T w kolorach talerzy, w grupie wpisy (nazwa, pod nią ilość i B/W/T z kolorowymi literami, kcal po prawej) z podziałem wciętym od lewej, na końcu wiersz z zielonym „+ Dodaj” i „Zapisz jako danie”. Na samym dole kafelek „Płyny” (4.13). Sąsiednie puste posiłki dzielą jedną grupę: wiersz z nazwą i samym kółkiem „+” (kolejność posiłków się nie zmienia). Strzałki dnia bez tła, przy B/W/T świecąca kropka w kolorze talerza.
 - **Pasek stanu iOS.** Szkielet aplikacji jest przypięty do ekranu (`position: fixed`) z wysokością z jednostek ekranu (`100vh`, `100lvh`), a strona pod nim się nie przewija; przewija się tylko treść między paskami. W zainstalowanej aplikacji z paskiem stanu „black-translucent” 100% jest liczone bez paska stanu (dolny pasek wisiał wyżej), a wysokość z jednostek ekranu nadana całej stronie pozwalała przewinąć ją poza aplikację. Nazwa „BarbellOS” stoi 22 px pod paskiem stanu, bo iOS rozmywa treść tuż pod nim.
 - **Motyw.** Ciemny, jasny albo automatyczny (jak w telefonie), do wyboru w Profilu. Wybór żyje w pamięci telefonu (`localStorage`), nie na serwerze. Górny i dolny pasek są czarne w obu motywach (do 07.12.2026 grafitowe), bo na iOS tekst paska stanu nad zainstalowaną aplikacją jest biały. `theme-color` i kolory w manifeście też są czarne.
 - **Dostępność.** Kontrast tekstu co najmniej 4,5:1 w obu motywach (sprawdzony przy wyborze kolorów), cele dotyku co najmniej 44 px.
@@ -313,6 +315,17 @@ Trzecia opcja przełącznika w Diecie: „Dzień / Tydzień / Suplementy”. Sup
 - **Zdjęcie etykiety** (`POST /api/ai/supplement/label`): model przepisuje tabelę, a kod dopasowuje nazwy do słownika (`match_nutrient`, tylko cała nazwa: „cytrynian magnezu” to masa związku, nie magnezu). Wynik wypełnia formularz i niczego nie zapisuje.
 - **W tygodniu** (4.11) każde odhaczenie z 7 dni dodaje dawkę; suma dzielona przez 7, a nie przez dni z zapisanym jedzeniem (`supplement_daily`), bo suplement brany codziennie daje pełną dawkę także w dniach bez wpisów. Średnia z suplementów dodaje się do średniej z jedzenia, nie zmienia udziałów kalorii; pole `supplement_amount` daje dopisek „w tym z suplementów … dziennie”. Składnik pokryty w całości przez suplementy nie dostaje oznaczenia „za mało danych”. Liczą się też suplementy usunięte z listy (historia odhaczeń).
 
+### 4.13 Płyny (od 08.12.2026)
+
+Kafelek na samym dole Diety (widok „Dzień”): u góry suma wypitych płynów dużą liczbą (do litra w ml, potem w litrach), pod nią napoje dnia, a na dole szybkie dodawanie: napój (domyślnie woda), ilość i „+ Dodaj”, z przyciskami 200, 250, 330 i 500 ml.
+
+- **Napój to zwykły wpis dziennika** w posiłku `drinks` („Napoje”), więc ma zamrożone wartości, działa bez sieci (ta sama kolejka co wpisy), a jego kalorie i makro liczą się do sumy dnia, tygodnia i Coacha. Kafelek pokazuje „w tym X kcal z napojów”. Wybrano to zamiast osobnej tabeli płynów, bo napój z kaloriami i tak musi być w dzienniku.
+- **Suma płynów** (`fluids_ml` w `GET /api/diary/{dzień}`) to suma ilości z „Napojów” (`core/fluids.py`). Napój zapisany w gramach liczy się jak mililitry. Napoje dopisane do posiłku (np. kawa przy śniadaniu) się nie liczą; można je przenieść do „Napojów” w edycji wpisu.
+- **Woda** to produkt zakładany przez serwer przy pierwszym otwarciu listy (`repo.water_food`, stały `client_id`, więc nigdy dwa razy): 0 kcal i 0 makro, sól 0,01 g na 100 ml jak woda z kranu w tabelach USDA (`reference`). Ma ustawione `fdc_checked_at`, więc automat witamin jej nie szuka; wpisy bez kalorii nie trafiają też na listę braków witamin w tygodniu (`micro_gaps`).
+- **Lista napojów** (`GET /api/foods/drinks`): woda zawsze pierwsza, potem do 7 ostatnio pitych napojów, każdy raz, z ilością z ostatniego razu, która staje się podpowiedzią. „Inny napój…” otwiera zwykłe dodawanie (wyszukiwarka, skan kodu, opis AI) do „Napojów”; taki napój jest potem na liście. Przy produktach w ml przyciski szybkiej ilości to 200, 250, 330 i 500.
+- **Wiersze:** ten sam napój wypity kilka razy to jeden wiersz („4 × · 1,33 l”); stuknięcie rozwija pojedyncze wpisy z godziną, a stuknięcie wpisu otwiera zmianę ilości, przeniesienie albo usunięcie. Po dodaniu jest „Cofnij”.
+- Celu płynów na razie nie ma.
+
 ### 4.11 Widok tygodnia
 
 Dziennik ma przełącznik „Dzień / Tydzień (7 dni)". `GET /api/diary/week/{dzień}` zwraca 7 dni do wskazanego włącznie (`backend/app/core/week.py`):
@@ -355,7 +368,7 @@ Wynik etapu 0: zeskanowane produkty są w Open Food Facts, ale wartości bywają
 
 **Kopiuj posiłek z innego dnia** (od 22.11.2026): przycisk na ekranie dodawania otwiera mini-kalendarz miesiąca (tydzień od poniedziałku, `web/src/lib/calendar.ts`). Dni z wpisami podaje `GET /api/diary/month/{RRRR-MM}` (dzień, liczba wpisów, kcal) i tylko one są do wyboru, z kropką. Po wyborze dnia widać jego posiłki z kcal i produktami; stuknięcie kopiuje posiłek tak samo jak „Poprzednie posiłki” (`copy_of`), z „Cofnij”. Kalendarz i lista posiłków dnia wymagają sieci, chyba że dzień jest w pamięci telefonu; sama kopia idzie przez kolejkę offline.
 
-Dzień składa się z pięciu posiłków: śniadanie, II śniadanie, obiad, podwieczorek, kolacja. Wpis to produkt, ilość (g albo ml) i posiłek. Od 19.11.2026 wszystkie posiłki są zawsze widoczne (pusty jako jedna linijka) i każdy ma przycisk „+ Dodaj”, który otwiera dodawanie od razu do tego posiłku. Osobnej zakładki „Dodaj” nie ma; dodawanie jest stanem zakładki „Dieta”, nie adresem (AGENTS.md, zasada 11).
+Dzień składa się z pięciu posiłków: śniadanie, II śniadanie, obiad, podwieczorek, kolacja, a od 08.12.2026 także z „Napojów” (`drinks`, w Diecie kafelek „Płyny”, 4.13). Wpis to produkt, ilość (g albo ml) i posiłek. Pod nazwą wpisu i dania jest ilość oraz białko, węglowodany i tłuszcz w gramach (od 08.12.2026, litery w kolorach talerzy; brak danych to kreska). Od 19.11.2026 wszystkie posiłki są zawsze widoczne (pusty jako jedna linijka) i każdy ma przycisk „+ Dodaj”, który otwiera dodawanie od razu do tego posiłku. Osobnej zakładki „Dodaj” nie ma; dodawanie jest stanem zakładki „Dieta”, nie adresem (AGENTS.md, zasada 11).
 
 - `PUT /api/diary/entries/{id}` dodaje wpis albo go zmienia. Identyfikator UUID nadaje telefon, więc powtórzona wysyłka nie tworzy duplikatu.
 - **Liczba porcji** (od 24.11.2026): gdy produkt ma porcję (`serving_g`), pod polem ilości jest licznik „Porcje po 23 g” z − i + oraz polem do wpisania, np. 6 kromek zamiast 138 g. Licznik i gramy są połączone w obie strony, przyciski przechodzą do całych porcji i nie schodzą poniżej jednej, a wpisać można też pół porcji. Do dziennika trafia ilość w gramach, więc serwer i wpis się nie zmieniają (`web/src/lib/portions.ts`).
@@ -797,6 +810,7 @@ food_nutrient(food_id, nutrient_id, amount_per_100g,   -- mikroskładniki
 
 meal_entry(id UUID PK,            -- nadawany na telefonie (idempotentny zapis offline)
            date, meal_slot,       -- 'breakfast' | 'second_breakfast' | 'lunch' | 'snack' | 'dinner'
+                                  -- | 'drinks' (napoje, kafelek Płyny, 4.13)
            food_id NULL, food_name,
            amount, unit,          -- ilość w gramach albo mililitrach, jak w produkcie
            -- wartości dla tej porcji, zamrożone w chwili zapisu

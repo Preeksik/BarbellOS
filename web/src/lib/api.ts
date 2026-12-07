@@ -114,7 +114,14 @@ export interface LabelDraft {
   warnings: string[];
 }
 
-export type MealSlot ="breakfast" | "second_breakfast" | "lunch" | "snack" | "dinner";
+/** `drinks` to „Napoje” (08.12.2026): w Diecie kafelek „Płyny”, nie zwykły posiłek. */
+export type MealSlot =
+  | "breakfast"
+  | "second_breakfast"
+  | "lunch"
+  | "snack"
+  | "dinner"
+  | "drinks";
 
 /** Wpis dziennika. `values` to wartości dla tej porcji, zamrożone w chwili dodania. */
 export interface DiaryEntry {
@@ -190,6 +197,8 @@ export interface DiaryDay {
   entries: DiaryEntry[];
   totals: MacroTotals;
   by_slot: Partial<Record<MealSlot, MacroTotals>>;
+  /** Wypite płyny w ml (08.12.2026). Brak w kopii dnia sprzed tej wersji: wtedy bez napojów. */
+  fluids_ml?: number;
 }
 
 // ---------- cele dzienne ----------
@@ -231,6 +240,13 @@ export interface RecentFood {
   food: Food;
   last_amount: number;
   last_slot: MealSlot;
+}
+
+/** Napój do wyboru w kafelku Płyny (`GET /api/foods/drinks`): woda zawsze pierwsza. */
+export interface DrinkOption {
+  food: Food;
+  /** Ilość z ostatniego razu; woda bez historii: brak. */
+  last_amount: number | null;
 }
 
 // ---------- zapisane posiłki ----------

@@ -57,6 +57,8 @@ const IDB_KEY = "barbellos-query-client";
 // 5: wpis dziennika ma źródło wartości i powiązanie z wywołaniem AI (etap 2).
 // 6: produkt ma dopasowanie do tabeli USDA (etap 6).
 const CACHE_VERSION = "7"; // 7: składniki suplementów w tygodniu (24.11.2026)
+// Bez podbicia: `fluids_ml` dnia (08.12.2026) jest opcjonalne, a dzień z pamięci sprzed tej
+// wersji nie ma napojów, więc brak pola znaczy 0 ml.
 const DAY_MS = 1000 * 60 * 60 * 24;
 const THIRTY_DAYS_MS = 30 * DAY_MS;
 // Czas trzymania nieużywanych danych w pamięci. Przeglądarka liczy opóźnienia na 32 bitach:
@@ -166,7 +168,7 @@ export const foodQueryKey = (barcode: string) => ["food", barcode] as const;
 export const foodByIdKey = (id: number) => ["food", "id", id] as const;
 
 /** Listy produktów, które trzeba odświeżyć po zmianie produktu. */
-const FOOD_LISTS = [["search"], ["recent"], ["favorites"], ["meals"]] as const;
+const FOOD_LISTS = [["search"], ["recent"], ["favorites"], ["meals"], ["drinks"]] as const;
 
 function refreshFoodLists(): void {
   for (const queryKey of FOOD_LISTS) void queryClient.invalidateQueries({ queryKey });
@@ -725,6 +727,9 @@ queryClient.setMutationDefaults(mutationKeys.coachSettings, {
 
 export const diaryQueryKey = (date: string) => ["diary", date] as const;
 
+/** Napoje do kafelka Płyny (`GET /api/foods/drinks`, 08.12.2026). */
+export const DRINKS_QUERY_KEY = ["drinks"] as const;
+
 /** Wspólny początek kluczy zapisów dziennika: do liczenia kolejki i zgłaszania błędów. */
 export const DIARY_MUTATIONS = ["diary"] as const;
 
@@ -761,6 +766,7 @@ function refreshDiaryAfterLastWrite(): void {
     // „Ostatnie" bierze się z dziennika: bez tego lista pokazywałaby stan sprzed wpisu.
     void queryClient.invalidateQueries({ queryKey: ["recent"] });
     void queryClient.invalidateQueries({ queryKey: ["recent-meals"] });
+    void queryClient.invalidateQueries({ queryKey: DRINKS_QUERY_KEY });
     void queryClient.invalidateQueries({ queryKey: ["diary-month"] });
     void queryClient.invalidateQueries({ queryKey: ["week"] });
     // Szacunek AI zakłada produkt na serwerze: wyszukiwarka ma go znać od razu.
