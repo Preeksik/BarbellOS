@@ -658,14 +658,16 @@ Deterministyczny, w `core/readiness.py`: długość snu względem średniej z 14
 
 ### 6.5 Zakładka „Dziś” (od 07.12.2026)
 
-Pierwsza z sześciu zakładek i ta, na której aplikacja się otwiera (stan, nie adres, zasada 11). Spełnia kryterium etapu 3: rano widać stan regeneracji, a obok resztę startu dnia.
+Pierwsza z pięciu zakładek i ta, na której aplikacja się otwiera (stan, nie adres, zasada 11). Spełnia kryterium etapu 3: rano widać stan regeneracji, a obok resztę startu dnia. Na górze duży tytuł „Dziś” z datą.
 
-- **Regeneracja:** stan i zdanie z 6.3, pod spodem tylko pomiary, które odbiegają od normy. Przed danymi z opaski jedna linijka.
-- **Trening:** sesja, którą podpowiada serwer (ta sama co po otwarciu Treningu), opisana względem dziś: „Dziś: …” z czasem albo stanem, „Do zrobienia: …” przy zaległej, „Dziś wolne” z najbliższym treningiem. Pod spodem pierwsze odliczanie (test, zawody).
-- **Jedzenie:** zjedzone kcal z celu, ile zostało kalorii i białka.
-- **Masa ciała i kroki:** trend z tempem, ostatnie ważenie, kroki z wczoraj ze średnią, a od 8 tygodni przed startem zdanie o wadze na start (te same stany co w Coachu).
+Od 07.12.2026 (wygląd OLED, 2.1) każda karta jest w całości stukalna: nagłówek z ikoną i „›” jest przyciskiem, którego pole przykrywa kartę. Zamiast przycisków „Otwórz…” karty mają mini-wskaźniki:
 
-Ekran nie ma własnego endpointu: używa tych samych zapytań co pozostałe zakładki (`lib/today.ts` składa z nich zdania). Działa więc z pamięci telefonu bez sieci, a jedzenie dodane offline od razu się w nim liczy. Przyciski otwierają Trening, Dziennik (na dzisiejszym dniu) i Zdrowie.
+- **Regeneracja:** stan (kolor stanu i świecenie tylko w słowie stanu i ikonie) i zdanie z 6.3, pod spodem trzy kolumny: sen, HRV i tętno z tej nocy ze „zwykle …”; pomiar odbiegający od normy na żółto. Przed danymi z opaski jedna linijka.
+- **Trening:** sesja, którą podpowiada serwer (ta sama co po otwarciu Treningu), opisana względem dziś: „Dziś: …” z czasem albo stanem, „Do zrobienia: …” przy zaległej, „Dziś wolne” z najbliższym treningiem. Pod spodem do czterech bojów sesji (kropka w kolorze talerza boju, serie, RPE, ciężar z planu), liczba pozostałych ćwiczeń i wszystkie odliczania (test, zawody) jako chipy.
+- **Jedzenie:** zjedzone kcal z celem, ile zostało kalorii i białka, świecący pasek kalorii i B/W/T z celem w trzech kolumnach z cienkimi paskami w kolorach talerzy.
+- **Masa ciała i kroki:** trend z tempem i małym wykresem trendu z ostatnich 14 dni, obok kroki z wczoraj ze średnią; pod spodem ostatnie ważenie, a od 8 tygodni przed startem zdanie o wadze na start (te same stany co w Coachu).
+
+Ekran nie ma własnego endpointu: używa tych samych zapytań co pozostałe zakładki (`lib/today.ts` składa z nich zdania i liczby do wyświetlenia). Działa więc z pamięci telefonu bez sieci, a jedzenie dodane offline od razu się w nim liczy. Regeneracja oraz masa ciała i kroki otwierają Zdrowie, trening otwiera Trening, jedzenie Dziennik na dzisiejszym dniu.
 
 ## 7. Warstwa AI
 

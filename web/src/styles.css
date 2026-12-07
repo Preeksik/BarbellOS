@@ -2279,37 +2279,386 @@ label.wt-item {
   color: var(--error);
 }
 
-/* Zakładka „Dziś” (07.12.2026). */
-.today-date {
-  margin: 0 0 12px;
+/* Zakładka „Dziś” (07.12.2026), wygląd OLED: całe karty stukalne z „›”, mini-wskaźniki. */
+.today-head {
+  margin: 0 4px 14px;
+}
+
+.today-head h2 {
+  margin: 0;
+  font-family: var(--font-display);
+  font-size: 2.125rem;
+  font-weight: 700;
+  line-height: 1;
+}
+
+.today-head p {
+  margin: 2px 0 0;
   color: var(--muted);
   font-size: 0.95rem;
 }
 
-.today-date::first-letter {
+.today-head p::first-letter {
   text-transform: uppercase;
 }
 
-.today-line {
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-  margin: 0;
+.tone-ok {
+  --tone: var(--ok);
 }
 
-.today-line strong {
+.tone-warn {
+  --tone: var(--warn);
+}
+
+.tone-error {
+  --tone: var(--error);
+}
+
+.card.tapcard {
+  position: relative;
+  gap: 0;
+  padding: 12px 16px 16px;
+}
+
+/* Nagłówek karty jest przyciskiem; jego pole (::after) przykrywa całą kartę. */
+button.tap {
+  display: flex;
+  align-items: center;
+  justify-content: flex-start;
+  gap: 8px;
+  min-height: 32px;
+  margin-bottom: 8px;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--muted);
+  font-size: 0.875rem;
+  font-weight: 500;
+  text-align: left;
+}
+
+button.tap::after {
+  position: absolute;
+  inset: 0;
+  border-radius: var(--radius-card);
+  content: "";
+}
+
+button.tap svg {
+  flex: none;
+  width: 17px;
+  height: 17px;
+  color: var(--tone, var(--muted));
+}
+
+button.tap span:first-of-type {
+  flex: 1;
+}
+
+button.tap .chev {
+  flex: none;
+  color: var(--muted);
+  font-size: 1.6rem;
+  font-weight: 400;
+  line-height: 0.6;
+  opacity: 0.6;
+}
+
+button.tap:focus-visible {
+  outline: none;
+}
+
+.tapcard:has(button.tap:focus-visible) {
+  outline: 2px solid var(--text);
+  outline-offset: 2px;
+}
+
+.tapcard:has(button.tap:active) {
+  background: color-mix(in srgb, var(--surface) 85%, var(--text));
+}
+
+.today-state {
+  color: var(--tone, var(--text));
   font-family: var(--font-display);
-  font-size: 1.5rem;
-  font-weight: 600;
-  line-height: 1.15;
+  font-size: 1.875rem;
+  font-weight: 700;
+  line-height: 1;
+  text-shadow: 0 0 calc(var(--glow) * 1.8) color-mix(in srgb, var(--tone, transparent) 40%, transparent);
 }
 
-.today-list {
+.card .today-note {
+  margin: 6px 0 14px;
+  color: var(--muted);
+  font-size: 0.875rem;
+  line-height: 1.35;
+}
+
+/* Trzy pomiary nocy obok siebie, oddzielone cienkimi kreskami. */
+.today-minis {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  padding-top: 12px;
+  border-top: 1px solid var(--line);
+}
+
+.today-minis > div {
   display: flex;
   flex-direction: column;
-  gap: 4px;
-  margin: 0;
-  padding-left: 18px;
+  min-width: 0;
+}
+
+.today-minis > div + div {
+  padding-left: 12px;
+  border-left: 1px solid var(--line);
+}
+
+.today-minis span,
+.today-minis small {
+  color: var(--muted);
+  font-size: 0.75rem;
+}
+
+.today-minis strong {
+  margin: 2px 0 1px;
+  font-family: var(--font-display);
+  font-size: 1.3rem;
+  font-weight: 600;
+  line-height: 1.1;
+}
+
+.today-minis .flagged strong {
+  color: var(--warn);
+}
+
+.today-big {
+  font-family: var(--font-display);
+  font-size: 1.45rem;
+  font-weight: 600;
+  line-height: 1.12;
+}
+
+.card .today-sub {
+  margin-top: 4px;
+  color: var(--muted);
+  font-size: 0.875rem;
+}
+
+.today-lifts {
+  margin: 12px 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.today-lifts li {
+  display: grid;
+  grid-template-columns: 8px minmax(0, 1fr) auto minmax(58px, auto);
+  align-items: center;
+  gap: 10px;
+  padding: 8px 0;
+  border-top: 1px solid var(--line);
+  font-size: 0.9rem;
+}
+
+.today-lifts li span:nth-of-type(1) {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.today-lifts li .muted {
+  font-size: 0.85rem;
+  white-space: nowrap;
+}
+
+.today-lifts i {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--lift);
+  box-shadow: 0 0 calc(var(--glow) * 0.8) var(--lift);
+}
+
+.today-lifts .lift-S {
+  --lift: var(--plate-red);
+}
+
+.today-lifts .lift-B {
+  --lift: var(--plate-blue);
+}
+
+.today-lifts .lift-D {
+  --lift: var(--plate-yellow);
+}
+
+.today-lifts strong {
+  font-family: var(--font-display);
+  font-size: 1.05rem;
+  font-weight: 600;
+  text-align: right;
+  white-space: nowrap;
+}
+
+.today-lifts li.today-more {
+  display: block;
+  color: var(--muted);
+  font-size: 0.8rem;
+}
+
+.card .today-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 12px;
+}
+
+.today-chips span {
+  padding: 4px 9px;
+  border-radius: 999px;
+  background: var(--surface-2);
+  font-size: 0.75rem;
+  font-weight: 500;
+}
+
+.today-kcal strong {
+  font-family: var(--font-display);
+  font-size: 2.5rem;
+  font-weight: 700;
+  line-height: 1;
+}
+
+.today-kcal span {
+  color: var(--muted);
+  font-family: var(--font-display);
+  font-size: 1.25rem;
+  font-weight: 600;
+}
+
+.bar.today-bar {
+  margin: 12px 0 0;
+}
+
+.bar.today-bar > div {
+  --bar-color: var(--text);
+}
+
+.today-macros {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 14px;
+  margin-top: 14px;
+}
+
+.today-macros span {
+  color: var(--muted);
+  font-size: 0.75rem;
+}
+
+.today-macros strong {
+  display: block;
+  margin-bottom: 6px;
+  font-family: var(--font-display);
+  font-size: 1.2rem;
+  font-weight: 600;
+  line-height: 1.1;
+}
+
+.today-macros small {
+  color: var(--muted);
+  font-size: 0.8rem;
+}
+
+.today-macros .bar {
+  height: 3px;
+}
+
+.today-macros .protein_g .bar {
+  background: color-mix(in srgb, var(--plate-red) 22%, var(--surface-2));
+}
+
+.today-macros .carbs_g .bar {
+  background: color-mix(in srgb, var(--plate-blue) 22%, var(--surface-2));
+}
+
+.today-macros .fat_g .bar {
+  background: color-mix(in srgb, var(--plate-yellow) 22%, var(--surface-2));
+}
+
+.today-macros .protein_g .bar > div {
+  --bar-color: var(--plate-red);
+}
+
+.today-macros .carbs_g .bar > div {
+  --bar-color: var(--plate-blue);
+}
+
+.today-macros .fat_g .bar > div {
+  --bar-color: var(--plate-yellow);
+}
+
+.today-macros .over strong {
+  color: var(--error);
+}
+
+/* Masa ciała i kroki: dwie kolumny (albo jedna, gdy brak kroków lub wagi). */
+.today-body {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(0, 1fr));
+}
+
+.today-body > div {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.today-body > div + div {
+  padding-left: 14px;
+  border-left: 1px solid var(--line);
+}
+
+.today-body > div:first-child {
+  padding-right: 14px;
+}
+
+.today-body span,
+.today-body > div > small {
+  color: var(--muted);
+  font-size: 0.75rem;
+}
+
+.today-body strong {
+  margin: 2px 0;
+  font-family: var(--font-display);
+  font-size: 1.875rem;
+  font-weight: 700;
+  line-height: 1;
+}
+
+.today-body strong small {
+  color: var(--muted);
+  font-size: 1rem;
+}
+
+.today-spark {
+  display: block;
+  width: 100%;
+  height: 30px;
+  margin-top: 8px;
+  overflow: visible;
+}
+
+.today-spark polyline {
+  fill: none;
+  stroke: var(--text);
+  stroke-width: 2;
+  stroke-linejoin: round;
+  stroke-linecap: round;
+}
+
+.today-spark line {
+  stroke: var(--text);
+  stroke-width: 6;
+  stroke-linecap: round;
 }
 
 /* ---------- etap 4: trening ----------

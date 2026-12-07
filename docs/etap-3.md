@@ -26,6 +26,6 @@ Specyfikacja: `docs/DOKUMENTACJA.md`, rozdziały 6 i 4.10.
 10. Po dotarciu opaski: Zepp → Profil → Apple Zdrowie, włącz zapis snu, HRV i tętna. Dobuduj bloki z `shortcuts/README.md` („Opaska”). Po pierwszym uruchomieniu karta „Dane z Apple Health” pokazuje typy Sen, HRV i Tętno spoczynkowe, a przy Śnie nazwę fazy (np. „Sen podstawowy”). Zrób jej zrzut: nazwy faz po polsku nie są jeszcze sprawdzone.
 11. Rano po synchronizacji opaski: „Regeneracja” → „Zbieram dane … (jest N)”, a w tabeli „Ostatnie noce” sen zgadza się z aplikacją Zdrowie (Sen → wczoraj) z dokładnością do kilku minut. Gdyby był dużo krótszy albo zerowy, faza snu ma nazwę, której serwer nie zna (zrzut z punktu 10).
 12. Po 14 nocach: stan zielony, żółty albo czerwony; przy żółtym i czerwonym wiersz pomiaru ma „odbiega od normy”.
-13. Po aktualizacji aplikacja otwiera się na zakładce „Dziś” (pierwsza, ikona słońca). Na dole 6 zakładek mieści się bez ucinania podpisów.
+13. Po aktualizacji aplikacja otwiera się na zakładce „Dziś” (pierwsza, ikona słońca). Na dole 6 zakładek mieści się bez ucinania podpisów (od 07.12.2026 pięć: Profil jest w prawym górnym rogu).
 14. „Dziś”: trening zgadza się z sesją, którą pokazuje zakładka Trening; „Otwórz trening” do niej prowadzi. Jedzenie: liczby jak w Diecie na dziś; „Otwórz dziennik” otwiera dzisiejszy dzień, także gdy w Diecie oglądałeś inny.
 15. Tryb samolotowy: dodaj coś do jedzenia, wróć do „Dziś”: kalorie już uwzględniają nowy wpis. Zamknij i otwórz aplikację bez sieci: „Dziś” pokazuje ostatnio pobrane dane.

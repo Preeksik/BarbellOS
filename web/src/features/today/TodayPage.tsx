@@ -1,8 +1,10 @@
 import { useQuery } from "@tanstack/react-query";
+import type { ReactNode } from "react";
 import {
   type DiaryDay,
   type HealthRecovery,
   type HealthSteps,
+  type RecoveryState,
   type Targets,
   type TrainingSeason,
   type TrainingWeek,
@@ -18,7 +20,14 @@ import {
   trainingWeekKey,
 } from "../../lib/offline";
 import { STATE_LABELS } from "../../lib/recovery";
-import { foodToday, stepsYesterday, trainingToday } from "../../lib/today";
+import {
+  foodBars,
+  foodToday,
+  sessionLifts,
+  stepsNumbers,
+  trainingToday,
+  trendSpark,
+} from "../../lib/today";
 import { kg, lastWeighing, signedKg } from "../../lib/weight";
 
 export type TodayTarget = "diet" | "training" | "health";
@@ -26,10 +35,42 @@ export type TodayTarget = "diet" | "training" | "health";
 // Stany wagi na start, o których warto powiedzieć rano (jak w Coachu, `core/coach.py`).
 const START_STATES = new Set(["diet", "fast", "final", "beyond"]);
 
+// Kolor stanu regeneracji (tylko ikona i słowo stanu, reszta karty zostaje spokojna).
+const TONES: Partial<Record<RecoveryState, string>> = {
+  green: "tone-ok",
+  yellow: "tone-warn",
+  red: "tone-error",
+};
+
+// Krótkie nazwy pomiarów w trzech kolumnach.
+const SIGNAL_SHORT: Record<HealthRecovery["signals"][number]["key"], string> = {
+  sleep: "Sen",
+  hrv: "HRV",
+  resting_hr: "Tętno",
+};
+
+const MAX_LIFT_ROWS = 4;
+
+// Ikony obrysowe 24×24 w nagłówkach kart.
+const ICONS = {
+  moon: <path d="M20 14.5A8 8 0 0 1 9.5 4a8 8 0 1 0 10.5 10.5z" />,
+  barbell: <path d="M6 7v10M3 10v4M18 7v10M21 10v4M6 12h12" />,
+  food: (
+    <>
+      <path d="M7 3v8a2 2 0 0 0 2 2v8" />
+      <path d="M11 3v8a2 2 0 0 1-2 2" />
+      <path d="M17 21V3c-2 1-3 4-3 8h3" />
+    </>
+  ),
+  pulse: <path d="M3 12h4l2-5 4 10 2-5h6" />,
+};
+
 /**
  * Zakładka „Dziś” (07.12.2026): start dnia w jednym widoku. Te same zapytania co inne
  * zakładki, więc dane są z pamięci telefonu także bez sieci, a dodane offline jedzenie
- * od razu się tu liczy. Niczego nie liczy sama: zdania składa `lib/today.ts` z wyników serwera.
+ * od razu się tu liczy. Niczego nie liczy sama: zdania i liczby składa `lib/today.ts`
+ * z wyników serwera. Wygląd OLED (07.12.2026): cała karta jest stukalna, z „›”
+ * i mini-wskaźnikami zamiast przycisków „Otwórz…”.
  */
 export function TodayPage({ onOpen }: { onOpen: (tab: TodayTarget) => void }) {
   const today = toIsoDay(new Date());
@@ -40,12 +81,53 @@ export function TodayPage({ onOpen }: { onOpen: (tab: TodayTarget) => void }) {
   });
   return (
     <>
-      <p className="today-date">{date}</p>
+      <header className="today-head">
+        <h2>Dziś</h2>
+        <p>{date}</p>
+      </header>
       <Recovery today={today} onOpen={() => onOpen("health")} />
       <Training today={today} onOpen={() => onOpen("training")} />
       <Food today={today} onOpen={() => onOpen("diet")} />
       <Body today={today} onOpen={() => onOpen("health")} />
     </>
+  );
+}
+
+/** Karta-przycisk: nagłówek jest przyciskiem, którego pole rozciąga się na całą kartę. */
+function TapCard({
+  title,
+  icon,
+  tone,
+  onOpen,
+  children,
+}: {
+  title: string;
+  icon: keyof typeof ICONS;
+  tone?: string;
+  onOpen: () => void;
+  children: ReactNode;
+}) {
+  return (
+    <section className={tone ? `card tapcard ${tone}` : "card tapcard"}>
+      <button type="button" className="tap" onClick={onOpen}>
+        <svg
+          aria-hidden="true"
+          viewBox="0 0 24 24"
+          fill="none"
+          stroke="currentColor"
+          strokeWidth={2}
+          strokeLinecap="round"
+          strokeLinejoin="round"
+        >
+          {ICONS[icon]}
+        </svg>
+        <span>{title}</span>
+        <span className="chev" aria-hidden="true">
+          ›
+        </span>
+      </button>
+      {children}
+    </section>
   );
 }
 
@@ -58,33 +140,27 @@ function Recovery({ today, onOpen }: { today: string; onOpen: () => void }) {
   if (!data) return null;
   if (data.state === "collecting" && data.collected === 0 && data.signals.length === 0) {
     return (
-      <section className="card recovery">
-        <h2>Regeneracja</h2>
+      <TapCard title="Regeneracja" icon="moon" onOpen={onOpen}>
         <p className="muted">Stan na rano pojawi się, gdy opaska zbierze {data.needed} nocy.</p>
-      </section>
+      </TapCard>
     );
   }
-  const flagged = data.signals.filter((s) => s.flagged);
   return (
-    <section className={`card recovery recovery-${data.state}`}>
-      <h2>Regeneracja</h2>
-      <p className="recovery-state">
-        <strong>{STATE_LABELS[data.state]}</strong>
-        <span>{data.headline}</span>
-      </p>
-      {flagged.length > 0 && (
-        <ul className="today-list">
-          {flagged.map((s) => (
-            <li key={s.key}>
-              {s.name}: {s.today} (zwykle {s.usual})
-            </li>
+    <TapCard title="Regeneracja" icon="moon" tone={TONES[data.state]} onOpen={onOpen}>
+      <p className="today-state">{STATE_LABELS[data.state]}</p>
+      <p className="today-note">{data.headline}</p>
+      {data.signals.length > 0 && (
+        <div className="today-minis">
+          {data.signals.map((s) => (
+            <div key={s.key} className={s.flagged ? "flagged" : undefined}>
+              <span>{SIGNAL_SHORT[s.key]}</span>
+              <strong>{s.today ?? "–"}</strong>
+              {s.usual && <small>zwykle {s.usual}</small>}
+            </div>
           ))}
-        </ul>
+        </div>
       )}
-      <button type="button" className="link" onClick={onOpen}>
-        Noce i pomiary
-      </button>
-    </section>
+    </TapCard>
   );
 }
 
@@ -101,28 +177,42 @@ function Training({ today, onOpen }: { today: string; onOpen: () => void }) {
   });
   if (!season.data?.plan_name || !position) return null;
   const sessions = week.data?.sessions ?? [];
-  const line = trainingToday(sessions[Math.min(position.day, sessions.length - 1)], today);
-  const countdown = season.data.countdowns[0];
+  const session = sessions[Math.min(position.day, sessions.length - 1)];
+  const line = trainingToday(session, today);
+  const { rows, others } = sessionLifts(session);
+  const rest = others + Math.max(0, rows.length - MAX_LIFT_ROWS);
+  const countdowns = season.data.countdowns;
   return (
-    <section className="card">
-      <h2>Trening</h2>
+    <TapCard title="Trening" icon="barbell" onOpen={onOpen}>
       {line ? (
-        <p className="today-line">
-          <strong>{line.title}</strong>
-          {line.detail && <span className="muted">{line.detail}</span>}
-        </p>
+        <>
+          <p className="today-big">{line.title}</p>
+          {line.detail && <p className="today-sub">{line.detail}</p>}
+        </>
       ) : (
         <p className="muted">Wczytuję tydzień…</p>
       )}
-      {countdown && (
-        <p className="muted">
-          {countdown.days === 0 ? `Dziś ${countdown.label}.` : `${countdown.days} ${countdown.label}.`}
+      {rows.length > 0 && (
+        <ul className="today-lifts">
+          {rows.slice(0, MAX_LIFT_ROWS).map((r, i) => (
+            <li key={i} className={`lift-${r.lift}`}>
+              <i aria-hidden="true" />
+              <span>{r.name}</span>
+              <span className="muted">{r.sets}</span>
+              <strong>{r.load ?? ""}</strong>
+            </li>
+          ))}
+          {rest > 0 && <li className="today-more">Pozostałe ćwiczenia: {rest}</li>}
+        </ul>
+      )}
+      {countdowns.length > 0 && (
+        <p className="today-chips">
+          {countdowns.map((c) => (
+            <span key={c.label}>{c.days === 0 ? `Dziś ${c.label}` : `${c.days} ${c.label}`}</span>
+          ))}
         </p>
       )}
-      <button type="button" onClick={onOpen}>
-        Otwórz trening
-      </button>
-    </section>
+    </TapCard>
   );
 }
 
@@ -136,18 +226,37 @@ function Food({ today, onOpen }: { today: string; onOpen: () => void }) {
     queryFn: () => api.get<Targets>(`/api/targets/${today}`),
   });
   const line = foodToday(diary.data, targets.data);
-  if (!line) return null;
+  const bars = foodBars(diary.data, targets.data);
+  if (!line || !bars) return null;
   return (
-    <section className="card">
-      <h2>Jedzenie</h2>
-      <p className="today-line">
-        <strong>{line.title}</strong>
-        {line.detail && <span className="muted">{line.detail}</span>}
+    <TapCard title="Jedzenie" icon="food" onOpen={onOpen}>
+      <p className="today-kcal">
+        <strong>{bars.eaten}</strong>
+        <span>{bars.goal ? ` / ${bars.goal} kcal` : " kcal zjedzone"}</span>
       </p>
-      <button type="button" onClick={onOpen}>
-        Otwórz dziennik
-      </button>
-    </section>
+      {line.detail && <p className="today-sub">{line.detail}</p>}
+      {bars.fill != null && (
+        <div className="bar today-bar" aria-hidden="true">
+          <div style={{ width: `${bars.fill * 100}%` }} />
+        </div>
+      )}
+      {bars.macros.length > 0 && (
+        <div className="today-macros">
+          {bars.macros.map((m) => (
+            <div key={m.key} className={`${m.key} ${m.state}`}>
+              <span>{m.label}</span>
+              <strong>
+                {m.value}
+                <small> / {m.goal} g</small>
+              </strong>
+              <div className="bar" aria-hidden="true">
+                <div style={{ width: `${m.fill * 100}%` }} />
+              </div>
+            </div>
+          ))}
+        </div>
+      )}
+    </TapCard>
   );
 }
 
@@ -162,29 +271,47 @@ function Body({ today, onOpen }: { today: string; onOpen: () => void }) {
   });
   const data = weight.data;
   const last = data ? lastWeighing(data.entries, today) : null;
-  const walked = stepsYesterday(steps.data);
+  const walked = stepsNumbers(steps.data);
+  const spark = data ? trendSpark(data.entries, today) : null;
   const start = data?.start && START_STATES.has(data.start.state) ? data.start.message : null;
   if (data?.trend_kg == null && !last && !walked) return null;
   return (
-    <section className="card">
-      <h2>Masa ciała i kroki</h2>
-      {data?.trend_kg != null && (
-        <p className="today-line">
-          <strong>{kg(data.trend_kg)} kg</strong>
-          <span className="muted">
-            trend z 7 dni
-            {data.rate_week != null && `, ${signedKg(data.rate_week)} kg na tydzień`}
-          </span>
-        </p>
-      )}
-      <ul className="today-list">
-        {last && <li>{last}</li>}
-        {walked && <li>{walked}</li>}
-        {start && <li>{start}</li>}
-      </ul>
-      <button type="button" className="link" onClick={onOpen}>
-        Wykres i pomiary
-      </button>
-    </section>
+    <TapCard title="Masa ciała i kroki" icon="pulse" onOpen={onOpen}>
+      <div className="today-body">
+        {data?.trend_kg != null && (
+          <div>
+            <span>Trend z 7 dni</span>
+            <strong>
+              {kg(data.trend_kg)}
+              <small> kg</small>
+            </strong>
+            {data.rate_week != null && <small>{signedKg(data.rate_week)} kg na tydzień</small>}
+            {spark && <Spark points={spark} />}
+          </div>
+        )}
+        {walked && (
+          <div>
+            <span>Kroki wczoraj</span>
+            <strong>{walked.yesterday}</strong>
+            {walked.average && <small>średnio {walked.average}</small>}
+          </div>
+        )}
+      </div>
+      {last && <p className="today-sub">{last}</p>}
+      {start && <p className="today-sub">{start}</p>}
+    </TapCard>
+  );
+}
+
+/** Mały wykres trendu masy ciała z ostatnich dwóch tygodni (punkty 0–1 z `trendSpark`). */
+function Spark({ points }: { points: [number, number][] }) {
+  const xy = points.map(([x, y]) => [x * 100, 26 - y * 22] as const);
+  const [lx, ly] = xy[xy.length - 1];
+  return (
+    <svg className="today-spark" viewBox="0 0 100 30" preserveAspectRatio="none" aria-hidden="true">
+      <polyline points={xy.map(([x, y]) => `${x},${y}`).join(" ")} vectorEffect="non-scaling-stroke" />
+      {/* Kropka jako odcinek zerowej długości: przy rozciągniętym wykresie zostaje okrągła. */}
+      <line x1={lx} y1={ly} x2={lx} y2={ly} vectorEffect="non-scaling-stroke" />
+    </svg>
   );
 }
