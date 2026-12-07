@@ -2,7 +2,9 @@
 
 Aplikacja webowa nie ma dostępu do Apple Zdrowie. Dane wynosi skrót w systemowej aplikacji Skróty i wysyła je na serwer (`POST /api/health/ingest`). Od 02.12.2026 wysyła masę ciała (waga OKOK zapisuje ją w Zdrowiu) i kroki dzień po dniu (iPhone, później także opaska).
 
-**Stan:** oba bloki zbudowane i sprawdzone na iPhonie (iOS 27): waga 03.12.2026 (5 ważeń z OKOK ze źródłem „Apple Zdrowie”), kroki 07.12.2026 (8 dni z „Grupuj wg: Dzień”, średnia trafiła do planu kalorii). Nazwy akcji poniżej są z telefonu. Automatyzacja po zamknięciu OKOK jeszcze do ustawienia.
+**Stan:** oba bloki zbudowane i sprawdzone na iPhonie (iOS 27): waga 03.12.2026 (5 ważeń z OKOK ze źródłem „Apple Zdrowie”), kroki 07.12.2026 (8 dni z „Grupuj wg: Dzień”, średnia trafiła do planu kalorii, zgodne ze Zdrowiem). Automatyzacja po zamknięciu OKOK działa od 07.12.2026. Nazwy akcji poniżej są z telefonu.
+
+**Wszystkie bloki muszą być w jednym skrócie „BarbellOS Sync”.** Automatyzacja i przycisk w aplikacji uruchamiają tylko ten skrót; blok w osobnym skrócie działa ręcznie, ale sam się nie wyśle.
 
 ## Co przygotować
 
@@ -76,7 +78,15 @@ Wysyłka jest bezpieczna do powtarzania: te same dni wysłane drugi raz niczego 
 
 ## Automatyzacja
 
-Skróty → **Automatyzacja** → **+** → **Aplikacja** → wybierz **OKOK International** → zaznacz **Jest zamknięta**, odznacz „Jest otwarta” → **Uruchom natychmiast** → skrót **BarbellOS Sync**.
+W iOS 27 automatyzacja to osobny skrót, który zaczyna się od zdania „Gdy …” (sprawdzone 07.12.2026):
+
+1. Skróty → **+** → kafelek **Automatyzacja** → **Aplikacja**. Pojawia się zdanie *Gdy Otwarto aplikację Aplikacja*.
+2. Stuknij **Otwarto** → **Zamknięto**. Stuknij **Aplikacja** → **OKOK·Wersja międzynarodowa**.
+3. Pod zdaniem: **Automatyzacja** włączona, **Potwierdzaj przed uruchomieniem** wyłączone. **Powiadamiaj** dowolnie (włączone pokazuje, że skrót ruszył; przydaje się przy szukaniu usterki).
+4. **Szukaj** → **Uruchom skrót** → stuknij **Skrót** → **BarbellOS Sync**. „Wejście” zostaw puste.
+5. Nazwa u góry, np. **Po ważeniu**, i wyjście strzałką ‹.
+
+Sprawdzenie: otwórz OKOK, wyjdź na ekran główny, a w BarbellOS → Zdrowie → Kroki „Dziś” ma się zgadzać ze Zdrowiem.
 
 Czyli: ważysz się rano, zamykasz aplikację wagi, dane same idą na serwer. Stała godzina nie działa, bo przy zablokowanym telefonie dane zdrowotne są zaszyfrowane i skrót kończy się błędem. Gdy dotrze opaska, dodaj tę samą automatyzację dla aplikacji **Zepp**.
 
@@ -87,6 +97,7 @@ Zapasowo skrót uruchamia przycisk „Uruchom skrót” na ekranie Zdrowie w Bar
 | Objaw | Co zrobić |
 |---|---|
 | Błąd przy pierwszej akcji albo „przekroczono limit czasu” | Serwer się budził. Uruchom skrót jeszcze raz za chwilę. Jeśli to codzienność, ustaw podtrzymanie (`docs/wdrozenie.md`, cron-job.org co 14 minut). |
+| Ręcznie działa, po zamknięciu OKOK część danych nie dochodzi | Ten blok jest w osobnym skrócie. Przenieś go do „BarbellOS Sync” (automatyzacja uruchamia tylko ten). |
 | `401` | Zły token albo brak spacji po `Bearer`. |
 | `404` | Zły adres: ma być `/api/health/ingest` (bez „z”, to nie adres budzący `/api/healthz`). |
 | `422` z „Liczba dat różni się od liczby wartości” | `values` i `starts` biorą różne akcje „Znajdź”. Obie mają wskazywać tę samą (sprawdź przez **Pokaż czynność**). |
