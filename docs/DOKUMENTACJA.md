@@ -1,6 +1,8 @@
-# BarbellOS — dokumentacja techniczna v0.36
+# BarbellOS — dokumentacja techniczna v0.37
 
 Stan: 26.11.2026.
+
+Zmiany w v0.37: próba oceny techniki z wideo w Trening → Wideo: pauza na ławie i głębokość przysiadu z nagrania ze statywu (5.7).
 
 Zmiany w v0.36: zakładka „Dziś”, pierwsza i otwierana na starcie: regeneracja, trening, jedzenie, masa ciała i kroki w jednym widoku (6.5).
 
@@ -573,6 +575,21 @@ Przy ćwiczeniu przycisk „Technika” (z ikoną ludzika) otwiera animowanego l
 - **Film ruchu (od 27.11.2026):** z dwóch klatek ćwiczenia model wideo **Wan 2.1 FLF2V 14B** (otwarty, Apache 2.0; pierwsza i ostatnia klatka → ruch pomiędzy) robi 3 s zejścia, a pętlę zamyka odwrócony klip: 6 s, H.264, ok. 300 kB (`web/public/technique/<nazwa>.mp4`). Liczone w Google Colab notatnikiem `scripts/colab/wan_flf2v_proba.ipynb` (L4 ok. 50 min z ładowaniem modelu, A100 szybciej, T4 za słaby). Przebieg steruje aplikacja (`VideoStep` w `illustrations.ts`): prędkość odtwarzania, postój na dole z odliczaniem, więc przysiad, przysiad z pauzą 2 s i tempo 3-1-0 korzystają z jednego filmu. Film nie jest w pamięci podręcznej aplikacji (Safari i service worker słabo obsługują wideo); bez sieci albo przy błędzie odtwarzania zostają klatki. Serwer odpowiada na zapytania `Range` (206), czego wymaga Safari. Gotowe 27.11.2026: przysiad.
 - Ćwiczenie trafia do animacji po nazwie z planu. Stuknięcie w obrazek zatrzymuje pętlę; przy ograniczeniu ruchu w telefonie animacja startuje zatrzymana w dolnej pozycji.
 
+### 5.7 Technika z wideo (próba, od 07.12.2026)
+
+Podzakładka „Wideo” pod osią sezonu. Telefon na statywie nagrywa jedną serię, a aplikacja mierzy to, co sędzia ocenia okiem: **głębokość przysiadu** (biodro poniżej kolana) i **pauzę na ławie** (czas bez ruchu sztangi na klatce). To próba: sprawdzamy, czy pomiar z jednej kamery jest dość dokładny, zanim powstanie z tego stała funkcja.
+
+- **Na telefonie:** nagranie z aparatu albo z galerii (`<input type="file" accept="video/*">`, bez `capture`, więc działa też wybór gotowego filmu). Aplikacja przewija je co 0,05 s (20 klatek na sekundę, niezależnie od klatkażu nagrania), a **MediaPipe Pose Landmarker** (`@mediapipe/tasks-vision`, model „full”, tryb `VIDEO`, jedna osoba) znajduje 12 stawów: barki, łokcie, nadgarstki, biodra, kolana, kostki. Podczas analizy na nagraniu widać wykryty szkielet. Limit: 2 minuty nagrania.
+- **Wideo nie opuszcza telefonu.** Na serwer idą tylko współrzędne stawów (`x`, `y` od 0 do 1 i pewność) z kolejnych klatek oraz proporcje kadru; wynik nie jest zapisywany.
+- **Liczy serwer** (`backend/app/core/technique.py`, `POST /api/technique/analyze`): wybiera stronę ciała lepiej widoczną w kamerze, wygładza przebieg, dzieli go na powtórzenia (zejście poniżej 60% zakresu ruchu, powrót powyżej 30%), a w każdym szuka najniższego punktu.
+  - Przysiad: głębokość = (biodro − kolano) w najniższym punkcie, w ułamku długości uda. Co najmniej 5% długości uda poniżej kolana to „głęboko”, ±5% „na granicy”, wyżej „za płytko”.
+  - Ława: pauza = czas, w którym nadgarstki (sztanga) są w odległości 3% zakresu ruchu od najniższego punktu.
+  - Wynik: podsumowanie, zdanie na powtórzenie, wykres wysokości bioder albo sztangi z zaznaczonymi pauzami, odsetek klatek z widoczną sylwetką. Ostrzeżenie, gdy model gubił sylwetkę na ponad 30% klatek albo nie znalazł powtórzeń.
+- **Wymaga sieci:** biblioteka wczytuje się dopiero przy pierwszej analizie (osobny plik ok. 150 kB), a silnik WebAssembly (jsDelivr, ta sama wersja co w `package.json`, pilnuje test) i model (Hugging Face, ok. 9 MB) są większe niż limit pamięci offline aplikacji. Na karcie graficznej, przy błędzie na procesorze.
+- **Ustawienie kamery:** statyw na wysokości bioder, z boku albo pod kątem 45°, cała sylwetka w kadrze, nikt inny w tle. Przy ławie z boku na wysokości ławki.
+
+Kryteria próby (do sprawdzenia przez właściciela na 2–3 seriach każdego boju): pauza na ławie zgodna z ręcznym liczeniem klatek z dokładnością ±0,2 s; ocena głębokości zgodna z oceną właściciela (albo sędziego) na nagraniu. Jeśli próba wyjdzie, kolejne kroki to zapis wyniku przy serii w dzienniku i ścieżka sztangi; jeśli nie, zostaje ręczne oznaczanie dołu i pauzy na osi czasu filmu.
+
 ## 6. Moduł 3 — Regeneracja
 
 ### 6.1 Skąd dane
@@ -823,10 +840,10 @@ meet_week_check(date, field, PRIMARY KEY(date, field))            -- wiersz = od
 backend/
   app/
     api/          auth.py, health.py, diet.py, diary.py, targets.py, meals.py, supplements.py, training.py,
-                  profile.py, ai.py, coach.py, weight.py, probe.py, deps.py
+                  profile.py, ai.py, coach.py, weight.py, technique.py, probe.py, deps.py
     core/         training.py, season.py, nutrients.py, diary.py, label.py, targets.py, search.py, meals.py, profile.py,
                   meal_draft.py, ai_cost.py, micros.py, week.py, coach.py, meet_weight.py, text_pl.py,
-                  energy.py, readiness.py,
+                  energy.py, readiness.py, recovery.py, technique.py,
                   health_ingest.py, barcode.py                        ← czysta logika z testami
     ai/           provider.py, router.py, schemas.py, json_schema.py, prompts.py, meal_prompts.py,
                   coach_prompts.py,
@@ -926,4 +943,5 @@ Kolejność od 18.11.2026: etapy 1, 2 i 6 (dieta, AI, witaminy) są zrobione; da
 - [Porównanie darmowego hostingu backendów 2026](https://snapdeploy.dev/blog/free-backend-hosting-2026-apis-servers)
 - [Gemini API — limity i poziomy](https://ai.google.dev/gemini-api/docs/rate-limits)
 - [Claude API — cennik](https://platform.claude.com/docs/en/about-claude/pricing)
+- [MediaPipe Pose Landmarker — przewodnik dla sieci](https://ai.google.dev/edge/mediapipe/solutions/vision/pose_landmarker/web_js)
 - [Antigravity — zasady i AGENTS.md](https://antigravity.google/docs/rules?tab=ide)

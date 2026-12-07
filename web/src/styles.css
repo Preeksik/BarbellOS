@@ -3231,3 +3231,107 @@ button.suggest.all {
 .technique.frames .countdown.moving {
   background: #5b93e0;
 }
+
+/* ---------- Trening → Wideo: technika z nagrania (próba, 07.12.2026) ---------- */
+
+.vid-lift {
+  margin: 12px 0;
+}
+
+.vid-pick {
+  margin-bottom: 12px;
+}
+
+.vid-frame {
+  position: relative;
+  margin-bottom: 12px;
+  overflow: hidden;
+  border-radius: var(--radius);
+  background: #000;
+}
+
+.vid-frame[hidden] {
+  display: none;
+}
+
+.vid-frame video {
+  display: block;
+  width: 100%;
+  max-height: 60vh;
+  object-fit: contain;
+}
+
+.vid-frame canvas {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  pointer-events: none;
+}
+
+.vid-progress {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.vid-progress progress {
+  flex: 1 1 100%;
+  height: 8px;
+  accent-color: var(--green);
+}
+
+.vid-summary {
+  font-family: var(--font-display);
+  font-size: 1.3rem;
+  font-weight: 600;
+}
+
+.vid-reps {
+  margin: 0 0 12px;
+  padding: 0;
+  list-style: none;
+}
+
+.vid-reps li {
+  padding: 6px 0 6px 10px;
+  border-left: 3px solid var(--border);
+}
+
+.vid-reps li.vid-good {
+  border-left-color: var(--ok);
+}
+
+.vid-reps li.vid-warn {
+  border-left-color: var(--warn);
+}
+
+.vid-reps li.vid-bad {
+  border-left-color: var(--error);
+}
+
+.vid-chart {
+  display: block;
+  width: 100%;
+  height: auto;
+  margin: 8px 0;
+}
+
+.vid-line {
+  fill: none;
+  stroke: var(--text);
+  stroke-width: 2;
+  stroke-linejoin: round;
+}
+
+.vid-pause {
+  fill: var(--warn);
+  opacity: 0.3;
+}
+
+.vid-note {
+  margin-top: 12px;
+  font-size: 0.85rem;
+}

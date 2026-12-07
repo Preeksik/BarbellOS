@@ -775,3 +775,25 @@ export interface TrainingImportResult {
   imported_sessions: number;
   skipped: string[];
 }
+
+/** Technika z wideo (próba, dokumentacja 5.7). Wynik nie jest zapisywany. */
+export type TechniqueLift = "squat" | "bench";
+export type TechniqueRep = {
+  n: number;
+  bottom_s: number;
+  pause_s: number;
+  depth: number | null;
+  verdict: "deep" | "borderline" | "high" | null;
+  text: string;
+};
+export type TechniqueAnalysis = {
+  lift: TechniqueLift;
+  side: string | null;
+  frames_total: number;
+  frames_used: number;
+  reps: TechniqueRep[];
+  chart: [number, number][]; // (sekunda, wysokość 0 = dół, 1 = góra)
+  pauses: [number, number][];
+  warnings: string[];
+  summary: string;
+};

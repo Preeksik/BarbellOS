@@ -48,6 +48,7 @@ import { PlanImport } from "./PlanImport";
 import { NoteSections } from "./Notes";
 import { SeasonList } from "./SeasonList";
 import { StartView } from "./StartView";
+import { VideoCheck } from "./VideoCheck";
 import { TechniqueFigure } from "./technique/TechniqueFigure";
 import { TechniqueFrames } from "./technique/TechniqueFrames";
 import { TechniqueVideo } from "./technique/TechniqueVideo";
@@ -65,6 +66,7 @@ const VIEWS = [
   { id: "maxes", label: "Maksy" },
   { id: "start", label: "Start" },
   { id: "rules", label: "Zasady" },
+  { id: "video", label: "Wideo" },
 ] as const;
 type View = (typeof VIEWS)[number]["id"];
 
@@ -167,6 +169,7 @@ export function TrainingPage() {
       {view === "maxes" && <MaxesView />}
       {view === "start" && <StartView onOpenWeek={goWeek} />}
       {view === "rules" && <RulesView />}
+      {view === "video" && <VideoCheck />}
       {view !== "plan" ? null : week.data ? (
         <WeekView
           week={week.data}

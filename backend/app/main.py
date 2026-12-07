@@ -20,6 +20,7 @@ from app.api import (
     profile,
     supplements,
     targets,
+    technique,
     training,
     training_plan,
     weight,
@@ -65,6 +66,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         weight,
         ai,
         coach,
+        technique,
         probe,
     ):
         app.include_router(module.router)

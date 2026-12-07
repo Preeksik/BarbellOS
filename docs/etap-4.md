@@ -40,3 +40,17 @@ Plan i dziennik są osobiste, więc nie ma ich w repo. Plik do importu leży lok
 16. Start: tabele podejść i rozgrzewki dla testu i zawodów, „Otwórz arkusz testu” przenosi do tygodnia 10. Zmiana daty zawodów (np. 29.05) dopisuje „Dopasowanie do daty: dodatkowy tydzień …”, a oś sezonu ma więcej krążków. Wróć do 15.05: dopasowanie znika.
 17. Zasady: cały tekst ze starego pliku (skala RPE jako tabela).
 18. Bez sieci: zmiana TM czeka w kolejce i wysyła się po powrocie; zmiana daty zawodów i kalkulator mówią, że potrzebują połączenia.
+
+## Technika z wideo (próba, 07.12.2026): co sprawdzić na iPhonie
+
+Opis w dokumentacji 5.7. Potrzebny statyw i sieć (model pobiera się przy pierwszej analizie).
+
+1. „Nowa wersja aplikacji” → Trening → podzakładka „Wideo” (szósta). Sprawdź, czy sześć podzakładek mieści się w rzędzie albo ładnie łamie na dwa.
+2. Przysiad: statyw na wysokości bioder, z boku, cała sylwetka w kadrze. Nagraj serię 3–5 powtórzeń (jedno celowo wyżej, jeśli się da). „Przysiad: głębokość” → „Wybierz albo nagraj wideo” → wybierz film z galerii.
+3. Pierwszy raz: „Wczytuję model…” trwa kilka sekund. Potem pasek „Klatka X z Y”, a na filmie żółte punkty i białe kości na stawach. Zanotuj, ile trwa analiza 30-sekundowego filmu.
+4. Wynik: „Powtórzeń: N (głęboko a, na granicy b, za płytko c)”, zdanie na każde powtórzenie z kolorową kreską, wykres ruchu. Porównaj z własną oceną z nagrania (zatrzymaj film w najniższym punkcie: czy zgięcie biodra jest poniżej góry kolana?).
+5. Ława z pauzą: statyw z boku na wysokości ławki. „Ława: pauza”, ten sam przebieg. Pauzy na wykresie są żółtym tłem. Sprawdź jedną pauzę ręcznie: w Zdjęciach przewiń film klatka po klatce od zatrzymania sztangi na klatce do ruszenia, policz czas. Różnica do ±0,2 s = próba zaliczona.
+6. „Przerwij” w trakcie analizy wraca do wyboru filmu; zmiana podzakładki w trakcie też przerywa.
+7. Bez sieci (tryb samolotowy, przed pierwszym wczytaniem modelu): czytelny błąd zamiast zawieszenia.
+8. Film dłuższy niż 2 minuty: komunikat o przycięciu nagrania.
+9. Nagranie z aparatu prosto z przycisku (opcja „Nagraj wideo”, jeśli iOS ją pokaże) też działa i nie pyta ponownie o kamerę przy każdym wejściu.
