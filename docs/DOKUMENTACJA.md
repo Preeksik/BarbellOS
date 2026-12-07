@@ -1,6 +1,8 @@
-# BarbellOS — dokumentacja techniczna v0.35
+# BarbellOS — dokumentacja techniczna v0.36
 
 Stan: 26.11.2026.
+
+Zmiany w v0.36: zakładka „Dziś”, pierwsza i otwierana na starcie: regeneracja, trening, jedzenie, masa ciała i kroki w jednym widoku (6.5).
 
 Zmiany w v0.35: Coach widzi kroki z Apple Zdrowie oraz sen i regenerację z opaski, w nowym obszarze „Zdrowie” (7.3); zgoda w Profilu obejmuje masę ciała, kroki i sen.
 
@@ -630,6 +632,17 @@ Deterministyczny, w `core/readiness.py`: długość snu względem średniej z 14
 - Adaptacyjne zapotrzebowanie z okna 14–21 dni (w planie do 28): `średnie spożycie − (zmiana trendu wagi × 7700 kcal/kg ÷ liczba dni)`. Spożycie liczone jest z wartości zamrożonych we wpisach (rozdział 8), więc późniejsza edycja produktu nie zmienia wyniku wstecz. Dzień z jedzeniem poniżej połowy mediany okna nie liczy się jako pełny (zapisany do połowy, np. dziś po śniadaniu albo zapomniana kolacja), a pełnych dni musi być co najmniej 80% okna.
 - **W planie kalorii** (od 02.12.2026, `energy.blend_tdee`, gdy w profilu włączone „z pomiarów”): zapotrzebowanie ze wzoru łączy się z tym z danych stopniowo, `udział danych = dni okna ÷ 28`: po 14 dniach pół na pół, po 28 same dane. Szum dziennej wagi (woda, jelita) potrafi przesunąć wynik z dwóch tygodni o kilkaset kcal, więc dane nie wchodzą od razu w całości. Jedzenie z dzisiejszego dnia nie wchodzi do średniej. Wynik różny od wzoru o ponad 30% plan pomija i mówi dlaczego (zwykle niepełny dziennik). Cel, deficyt, tempo i granica przemiany spoczynkowej liczą się dalej od zapotrzebowania, którego używa plan; tabela „Na co idą kalorie” zostaje wzorem. Profil pokazuje, ile dni z wagą i z dziennikiem już jest.
 - „Spalone kalorie" z opaski przy treningu siłowym są mało dokładne — pokazujemy je informacyjnie, nie korygujemy nimi limitu.
+
+### 6.5 Zakładka „Dziś” (od 07.12.2026)
+
+Pierwsza z sześciu zakładek i ta, na której aplikacja się otwiera (stan, nie adres, zasada 11). Spełnia kryterium etapu 3: rano widać stan regeneracji, a obok resztę startu dnia.
+
+- **Regeneracja:** stan i zdanie z 6.3, pod spodem tylko pomiary, które odbiegają od normy. Przed danymi z opaski jedna linijka.
+- **Trening:** sesja, którą podpowiada serwer (ta sama co po otwarciu Treningu), opisana względem dziś: „Dziś: …” z czasem albo stanem, „Do zrobienia: …” przy zaległej, „Dziś wolne” z najbliższym treningiem. Pod spodem pierwsze odliczanie (test, zawody).
+- **Jedzenie:** zjedzone kcal z celu, ile zostało kalorii i białka.
+- **Masa ciała i kroki:** trend z tempem, ostatnie ważenie, kroki z wczoraj ze średnią, a od 8 tygodni przed startem zdanie o wadze na start (te same stany co w Coachu).
+
+Ekran nie ma własnego endpointu: używa tych samych zapytań co pozostałe zakładki (`lib/today.ts` składa z nich zdania). Działa więc z pamięci telefonu bez sieci, a jedzenie dodane offline od razu się w nim liczy. Przyciski otwierają Trening, Dziennik (na dzisiejszym dniu) i Zdrowie.
 
 ## 7. Warstwa AI
 

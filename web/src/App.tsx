@@ -6,6 +6,7 @@ import { AddPage } from "./features/diet/AddPage";
 import { HealthPage } from "./features/health/HealthPage";
 import { LoginForm } from "./features/home/LoginForm";
 import { ProfilePage } from "./features/profile/ProfilePage";
+import { TodayPage } from "./features/today/TodayPage";
 import { TrainingPage } from "./features/training/TrainingPage";
 import { type MealSlot, type Session, api } from "./lib/api";
 import { applyUpdate, useUpdateReady } from "./lib/appUpdate";
@@ -14,7 +15,9 @@ import { toIsoDay } from "./lib/diary";
 // Zakładki są stanem, a nie adresami URL: iOS potrafi ponownie pytać o zgodę na kamerę
 // po zmianie adresu wewnątrz zainstalowanej aplikacji (dokumentacja 3.3).
 // Dodawanie jedzenia nie jest osobną zakładką: otwiera się z posiłku w Diecie (19.11.2026).
+// „Dziś” (07.12.2026) jest pierwsza i otwiera się na starcie: waga, regeneracja, trening, jedzenie.
 const TABS = [
+  { id: "today", label: "Dziś" },
   { id: "diet", label: "Dieta" },
   { id: "training", label: "Trening" },
   { id: "coach", label: "Coach" },
@@ -25,6 +28,14 @@ type TabId = (typeof TABS)[number]["id"];
 
 // Ikony obrysowe 24×24; kolor bierze z tekstu przycisku.
 const TAB_ICONS: Record<TabId, ReactNode> = {
+  // Wschodzące słońce nad horyzontem.
+  today: (
+    <>
+      <path d="M3 18h18" />
+      <path d="M7 18a5 5 0 0 1 10 0" />
+      <path d="M12 6v3M5.6 10.6l2 2M18.4 10.6l-2 2" />
+    </>
+  ),
   diet: (
     <>
       <path d="M7 3v8a2 2 0 0 0 2 2v8" />
@@ -52,7 +63,7 @@ const TAB_ICONS: Record<TabId, ReactNode> = {
 };
 
 export function App() {
-  const [tab, setTab] = useState<TabId>("diet");
+  const [tab, setTab] = useState<TabId>("today");
   // Dzień oglądany w Diecie. Dodawanie dodaje produkty do tego dnia i wybranego posiłku.
   const [day, setDay] = useState(() => toIsoDay(new Date()));
   const [adding, setAdding] = useState<MealSlot | null>(null);
@@ -105,6 +116,15 @@ export function App() {
                   onOpenProfile={() => openTab("profile")}
                 />
               ))}
+            {tab === "today" && (
+              <TodayPage
+                onOpen={(next) => {
+                  // Z „Dziś” dziennik otwiera się na dzisiejszym dniu.
+                  if (next === "diet") setDay(toIsoDay(new Date()));
+                  openTab(next);
+                }}
+              />
+            )}
             {tab === "training" && <TrainingPage />}
             {tab === "coach" && <CoachPage />}
             {tab === "health" && <HealthPage />}

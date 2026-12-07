@@ -373,7 +373,7 @@ td:last-child {
 
 .tabs {
   display: grid;
-  grid-template-columns: repeat(5, minmax(0, 1fr));
+  grid-template-columns: repeat(6, minmax(0, 1fr));
   align-items: center;
   padding: 6px 8px calc(env(safe-area-inset-bottom) + 6px);
   border-top: 1px solid var(--chrome-border);
@@ -2194,6 +2194,39 @@ label.wt-item {
 
 .recovery-red .recovery-state strong {
   color: var(--error);
+}
+
+/* Zakładka „Dziś” (07.12.2026). */
+.today-date {
+  margin: 0 0 12px;
+  color: var(--muted);
+  font-size: 0.95rem;
+}
+
+.today-date::first-letter {
+  text-transform: uppercase;
+}
+
+.today-line {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  margin: 0;
+}
+
+.today-line strong {
+  font-family: var(--font-display);
+  font-size: 1.5rem;
+  font-weight: 600;
+  line-height: 1.15;
+}
+
+.today-list {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin: 0;
+  padding-left: 18px;
 }
 
 /* ---------- etap 4: trening ----------
