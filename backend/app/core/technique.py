@@ -56,11 +56,12 @@ class Frame:
 @dataclass(frozen=True)
 class Rep:
     n: int
-    bottom_s: float
+    bottom_s: float  # przysiad: klatka pomiaru głębokości; ława: środek najniższego miejsca
     pause_s: float
     depth: float | None = None  # przysiad: (biodro − kolano) / udo; dodatnie = biodro niżej
     verdict: str | None = None  # deep | borderline | high
-    text: str = ""
+    text: str = ""  # całe zdanie: „Powt. 1: głęboko, biodro …, pauza 0,2 s.”
+    detail: str = ""  # bez numeru i oceny, pod światłem na ekranie: „biodro …, pauza 0,2 s”
 
 
 @dataclass(frozen=True)
@@ -194,7 +195,9 @@ def analyze(lift: Lift, frames: Sequence[Frame]) -> Analysis:
         start, end = pause_around(ts, ys_pause, bottom, PAUSE_TOLERANCE * span)
         pauses.append((start, end))
         pause = end - start
-        text = f"Powt. {n}: pauza {_seconds(pause)}"
+        bottom_s = ts[bottom]
+        detail = f"pauza {_seconds(pause)}"
+        text = f"Powt. {n}: {detail}"
         depth = verdict = None
         if lift == "squat":
             # Najniższy surowy punkt: wygładzenie zaniżałoby szybkie odbicie z dołu.
@@ -204,12 +207,14 @@ def analyze(lift: Lift, frames: Sequence[Frame]) -> Analysis:
             if thigh > 0:
                 depth = (raw[lowest] - knees[lowest]) / thigh
                 verdict = _verdict(depth)
+                bottom_s = ts[lowest]
                 side_word = "poniżej" if depth >= 0 else "powyżej"
-                text = (
-                    f"Powt. {n}: {VERDICT_TEXT[verdict]}, biodro {num(abs(depth) * 100)}% "
-                    f"długości uda {side_word} kolana, pauza {_seconds(pause)}"
+                detail = (
+                    f"biodro {num(abs(depth) * 100)}% długości uda {side_word} kolana, "
+                    f"pauza {_seconds(pause)}"
                 )
-        reps.append(Rep(n, ts[bottom], pause, depth, verdict, text + "."))
+                text = f"Powt. {n}: {VERDICT_TEXT[verdict]}, {detail}"
+        reps.append(Rep(n, bottom_s, pause, depth, verdict, text + ".", detail))
 
     if not reps:
         warnings.append(

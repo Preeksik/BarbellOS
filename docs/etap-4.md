@@ -47,10 +47,10 @@ Opis w dokumentacji 5.7. Potrzebny statyw i sieć (model pobiera się przy pierw
 
 1. „Nowa wersja aplikacji” → Trening → podzakładka „Wideo” (szósta). Sprawdź, czy sześć podzakładek mieści się w rzędzie albo ładnie łamie na dwa.
 2. Przysiad: statyw na wysokości bioder, z boku, cała sylwetka w kadrze. Nagraj serię 3–5 powtórzeń (jedno celowo wyżej, jeśli się da). „Przysiad: głębokość” → „Wybierz albo nagraj wideo” → wybierz film z galerii.
-3. Pierwszy raz: „Wczytuję model…” trwa kilka sekund. Potem pasek „Klatka X z Y”, a na filmie żółte punkty i białe kości na stawach. Zanotuj, ile trwa analiza 30-sekundowego filmu.
-4. Wynik: „Powtórzeń: N (głęboko a, na granicy b, za płytko c)”, zdanie na każde powtórzenie z kolorową kreską, wykres ruchu. Porównaj z własną oceną z nagrania (zatrzymaj film w najniższym punkcie: czy zgięcie biodra jest poniżej góry kolana?).
+3. Od razu po wyborze filmu ekran analizy: pierwsza klatka nagrania, pod nią kroki. „Model rozpoznawania sylwetki” za pierwszym razem pobiera się do minuty, potem jest zielony. Następnie na podglądzie leci przyspieszony film z białym szkieletem i żółtymi stawami, duży procent, „klatka X z Y, zostało ok. N s”. Nic nie powinno wyglądać na zawieszone. Zanotuj, ile trwa analiza 30-sekundowego filmu. Ekran nie gaśnie sam w trakcie.
+4. Wynik: rząd świateł (białe, żółte, czerwone), „Powtórzeń: N (…)”, przy każdym powtórzeniu zdjęcie z dołu z przerywaną żółtą linią na wysokości kolana, ocena i opis, wykres ruchu. Na zdjęciu sprawdź, czy linia i punkt biodra leżą tam, gdzie naprawdę są kolano i biodro.
 5. Ława z pauzą: statyw z boku na wysokości ławki. „Ława: pauza”, ten sam przebieg. Pauzy na wykresie są żółtym tłem. Sprawdź jedną pauzę ręcznie: w Zdjęciach przewiń film klatka po klatce od zatrzymania sztangi na klatce do ruszenia, policz czas. Różnica do ±0,2 s = próba zaliczona.
-6. „Przerwij” w trakcie analizy wraca do wyboru filmu; zmiana podzakładki w trakcie też przerywa.
+6. „Przerwij” w trakcie analizy wraca do wyboru filmu; zmiana podzakładki w trakcie też przerywa. Przejście do innej aplikacji w trakcie kończy się komunikatem „Analiza przerwana: aplikacja zeszła do tła…”.
 7. Bez sieci (tryb samolotowy, przed pierwszym wczytaniem modelu): czytelny błąd zamiast zawieszenia.
 8. Film dłuższy niż 2 minuty: komunikat o przycięciu nagrania.
 9. Nagranie z aparatu prosto z przycisku (opcja „Nagraj wideo”, jeśli iOS ją pokaże) też działa i nie pyta ponownie o kamerę przy każdym wejściu.

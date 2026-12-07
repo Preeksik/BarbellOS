@@ -75,7 +75,11 @@ def test_squat_depth_verdicts_and_pause():
     assert result.reps[2].pause_s == pytest.approx(2.0, abs=0.15)
     assert deep.text.startswith("Powt. 1: głęboko, biodro ")
     assert "długości uda poniżej kolana" in deep.text
+    assert deep.detail.startswith("biodro ") and deep.detail.endswith(" s")
     assert "powyżej kolana" in result.reps[2].text
+    # Klatka pomiaru (z niej zdjęcie na ekranie) leży w najniższym miejscu powtórzenia.
+    for rep, (start, end) in zip(result.reps, result.pauses, strict=True):
+        assert start - 0.1 <= rep.bottom_s <= end + 0.1
     assert result.summary == "Powtórzeń: 3 (głęboko 1, na granicy 1, za płytko 1)."
     assert result.warnings == []
 
@@ -85,6 +89,7 @@ def test_bench_pause_lengths():
     assert len(result.reps) == 3
     assert [r.pause_s for r in result.reps] == pytest.approx([0.0, 1.0, 2.0], abs=0.15)
     assert result.reps[1].text == "Powt. 2: pauza 1 s."
+    assert result.reps[1].detail == "pauza 1 s"
     assert result.summary.startswith("Powtórzeń: 3, pauza od ")
     assert len(result.pauses) == 3 and result.chart
 

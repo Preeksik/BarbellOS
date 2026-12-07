@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import pkg from "../../package.json";
-import { JOINT_INDEX, MEDIAPIPE_VERSION, poseRow } from "./pose";
+import { cropBox, JOINT_INDEX, MEDIAPIPE_VERSION, nearestRow, poseRow, timeLeft } from "./pose";
 
 describe("punkty ciała do wysłania", () => {
   it("silnik z sieci ma tę samą wersję co biblioteka", () => {
@@ -19,5 +19,37 @@ describe("punkty ciała do wysłania", () => {
 
   it("klatka bez sylwetki to same braki", () => {
     expect(poseRow(0, undefined).p.every((p) => p === null)).toBe(true);
+  });
+});
+
+describe("pomocnicze do ekranu analizy", () => {
+  it("czas do końca z tempa, dopiero po kilku klatkach", () => {
+    expect(timeLeft(5, 100, 1000)).toBeNull();
+    expect(timeLeft(50, 100, 10_000)).toBe("zostało ok. 10 s");
+    expect(timeLeft(100, 1200, 10_000)).toBe("zostało ok. 2 min");
+    expect(timeLeft(100, 100, 10_000)).toBeNull();
+  });
+
+  it("najbliższa klatka", () => {
+    const rows = [0, 0.05, 0.1, 0.15].map((t) => poseRow(t, undefined));
+    expect(nearestRow(rows, 0.11)?.t).toBe(0.1);
+    expect(nearestRow([], 1)).toBeUndefined();
+  });
+
+  it("wycinek wokół stawów mieści się w kadrze", () => {
+    const box = cropBox(
+      [
+        [500, 900],
+        [600, 1100],
+      ],
+      1080,
+      1920,
+    );
+    expect(box.size).toBeCloseTo(378); // 35% szerokości, bo stawy są blisko siebie
+    expect(box.x + box.size / 2).toBeCloseTo(550);
+    const edge = cropBox([[1070, 1900]], 1080, 1920);
+    expect(edge.x + edge.size).toBeLessThanOrEqual(1080);
+    expect(edge.y + edge.size).toBeLessThanOrEqual(1920);
+    expect(cropBox([], 1920, 1080)).toEqual({ x: 420, y: 0, size: 1080 });
   });
 });

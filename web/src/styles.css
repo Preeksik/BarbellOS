@@ -3233,90 +3233,290 @@ button.suggest.all {
 }
 
 /* ---------- Trening → Wideo: technika z nagrania (próba, 07.12.2026) ---------- */
+/* Światła sędziowskie jako ocena głębokości: białe = głęboko, żółte = na granicy, czerwone = za płytko. */
 
 .vid-lift {
-  margin: 12px 0;
+  margin: 4px 0 14px;
+}
+
+.vid-tiplist {
+  margin: 0 0 16px;
+  padding: 0 0 0 18px;
+  color: var(--muted);
+  line-height: 1.45;
+}
+
+.vid-tiplist li + li {
+  margin-top: 4px;
+}
+
+.vid-tips {
+  margin: 16px 0 12px;
+}
+
+.vid-tips .vid-tiplist {
+  margin-bottom: 4px;
 }
 
 .vid-pick {
-  margin-bottom: 12px;
+  position: relative;
+  width: 100%;
+  min-height: 52px;
+  font-size: 1.05rem;
 }
 
-.vid-frame {
+.vid-note {
+  margin: 12px 0 0;
+  font-size: 0.85rem;
+}
+
+/* Podgląd analizy: canvas przykrywa wideo, które musi zostać w układzie. */
+.vid-stage {
   position: relative;
-  margin-bottom: 12px;
+  display: grid;
+  place-items: center;
+  margin: 4px 0 14px;
   overflow: hidden;
   border-radius: var(--radius);
   background: #000;
+  max-height: 52vh;
 }
 
-.vid-frame[hidden] {
+.vid-stage[hidden] {
   display: none;
 }
 
-.vid-frame video {
-  display: block;
-  width: 100%;
-  max-height: 60vh;
-  object-fit: contain;
-}
-
-.vid-frame canvas {
+/* Niewidoczne, ale wyświetlane: z ukrytego (display: none) iOS potrafi nie oddać klatki. */
+.vid-stage video {
   position: absolute;
   inset: 0;
   width: 100%;
   height: 100%;
-  object-fit: contain;
+  opacity: 0;
   pointer-events: none;
 }
 
-.vid-progress {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 8px;
+.vid-stage canvas {
+  position: relative;
+  display: block;
+  max-width: 100%;
+  max-height: 52vh;
 }
 
-.vid-progress progress {
-  flex: 1 1 100%;
-  height: 8px;
-  accent-color: var(--green);
-}
-
-.vid-summary {
+.vid-badge {
+  position: absolute;
+  left: 12px;
+  bottom: 8px;
+  margin: 0;
   font-family: var(--font-display);
-  font-size: 1.3rem;
-  font-weight: 600;
+  font-size: 3rem;
+  font-weight: 700;
+  line-height: 1;
+  color: #f0efe9;
+  text-shadow: 0 2px 12px rgb(0 0 0 / 0.7);
+  font-variant-numeric: tabular-nums;
 }
 
-.vid-reps {
-  margin: 0 0 12px;
+.vid-bar {
+  height: 6px;
+  overflow: hidden;
+  border-radius: 3px;
+  background: var(--surface-2);
+}
+
+.vid-bar span {
+  display: block;
+  height: 100%;
+  background: var(--text);
+  transition: width 0.2s linear;
+}
+
+.vid-steps {
+  margin: 16px 0 12px;
   padding: 0;
   list-style: none;
 }
 
-.vid-reps li {
-  padding: 6px 0 6px 10px;
-  border-left: 3px solid var(--border);
+.vid-steps li {
+  display: flex;
+  gap: 12px;
+  align-items: flex-start;
+  padding: 6px 0;
+  color: var(--muted);
 }
 
-.vid-reps li.vid-good {
-  border-left-color: var(--ok);
+.vid-steps li small {
+  display: block;
+  color: var(--muted);
+  font-size: 0.85rem;
+  font-variant-numeric: tabular-nums;
 }
 
-.vid-reps li.vid-warn {
-  border-left-color: var(--warn);
+.vid-steps li.vid-step-now,
+.vid-steps li.vid-step-done {
+  color: var(--text);
 }
 
-.vid-reps li.vid-bad {
-  border-left-color: var(--error);
+.vid-step-mark {
+  flex: none;
+  width: 14px;
+  height: 14px;
+  margin-top: 4px;
+  border: 2px solid var(--border);
+  border-radius: 50%;
+}
+
+.vid-step-now .vid-step-mark {
+  border-color: var(--text);
+  animation: vid-pulse 1.2s ease-in-out infinite;
+}
+
+.vid-step-done .vid-step-mark {
+  border-color: var(--ok);
+  background: var(--ok);
+}
+
+@keyframes vid-pulse {
+  50% {
+    box-shadow: 0 0 0 4px rgb(240 239 233 / 0.25);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .vid-step-now .vid-step-mark {
+    animation: none;
+  }
+
+  .vid-bar span {
+    transition: none;
+  }
+}
+
+.vid-hold {
+  margin: 0 0 16px;
+  font-size: 0.85rem;
+}
+
+.vid-progress button {
+  width: 100%;
+}
+
+/* Wynik */
+.vid-result {
+  margin-bottom: 8px;
+}
+
+.vid-lights {
+  display: flex;
+  gap: 14px;
+  margin: 6px 0 12px;
+}
+
+.vid-light {
+  display: inline-block;
+  width: 34px;
+  height: 34px;
+  border-radius: 50%;
+  background: var(--surface-2);
+}
+
+.vid-light-white {
+  background: #f4f2ea;
+  box-shadow: 0 0 14px rgb(244 242 234 / 0.45);
+}
+
+.vid-light-yellow {
+  background: var(--plate-yellow);
+  box-shadow: 0 0 14px rgb(232 184 48 / 0.45);
+}
+
+.vid-light-red {
+  background: var(--plate-red);
+  box-shadow: 0 0 14px rgb(232 93 82 / 0.5);
+}
+
+.vid-light-sm {
+  width: 12px;
+  height: 12px;
+  box-shadow: none;
+}
+
+.vid-summary {
+  margin: 0 0 12px;
+  font-family: var(--font-display);
+  font-size: 1.45rem;
+  font-weight: 600;
+  line-height: 1.15;
+  text-wrap: balance;
+}
+
+.vid-reps {
+  margin: 0 0 8px;
+  padding: 0;
+  list-style: none;
+}
+
+.vid-rep {
+  display: flex;
+  gap: 12px;
+  align-items: center;
+  padding: 10px 0;
+  border-top: 1px solid var(--border);
+}
+
+.vid-rep img,
+.vid-rep-blank {
+  flex: none;
+  width: 84px;
+  height: 84px;
+  border-radius: var(--radius);
+  background: var(--surface-2);
+  object-fit: cover;
+}
+
+.vid-rep p {
+  margin: 0;
+}
+
+.vid-rep-head {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  font-weight: 600;
+}
+
+.vid-rep-n {
+  min-width: 1.1em;
+  font-family: var(--font-display);
+  font-size: 1.5rem;
+  font-weight: 700;
+  line-height: 1;
+}
+
+.vid-rep-detail {
+  margin-top: 2px;
+  color: var(--muted);
+  font-size: 0.9rem;
+  line-height: 1.35;
 }
 
 .vid-chart {
+  margin: 12px 0 8px;
+}
+
+.vid-chart svg {
   display: block;
   width: 100%;
   height: auto;
-  margin: 8px 0;
+}
+
+.vid-chart figcaption {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+  margin-top: 4px;
+  color: var(--muted);
+  font-size: 0.8rem;
 }
 
 .vid-line {
@@ -3327,11 +3527,11 @@ button.suggest.all {
 }
 
 .vid-pause {
-  fill: var(--warn);
-  opacity: 0.3;
+  fill: var(--plate-yellow);
+  opacity: 0.35;
 }
 
-.vid-note {
-  margin-top: 12px;
+.vid-meta {
+  margin: 0;
   font-size: 0.85rem;
 }

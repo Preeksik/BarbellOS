@@ -73,3 +73,37 @@ export function once(target: HTMLVideoElement, event: string, timeoutMs = 10_000
     target.addEventListener(event, done, { once: true });
   });
 }
+
+/** Szacunek „zostało” z dotychczasowego tempa; przez pierwsze klatki tempo jest niepewne. */
+export function timeLeft(done: number, total: number, elapsedMs: number): string | null {
+  if (done < 10 || done >= total) return null;
+  const seconds = Math.ceil(((elapsedMs / done) * (total - done)) / 1000);
+  if (seconds < 60) return `zostało ok. ${Math.max(seconds, 1)} s`;
+  return `zostało ok. ${Math.round(seconds / 60)} min`;
+}
+
+/** Klatka najbliższa danej sekundzie (wiersze rosnąco po czasie). */
+export function nearestRow(rows: PoseRow[], t: number): PoseRow | undefined {
+  let best: PoseRow | undefined;
+  for (const row of rows) {
+    if (!best || Math.abs(row.t - t) < Math.abs(best.t - t)) best = row;
+  }
+  return best;
+}
+
+/**
+ * Kwadratowy wycinek klatki wokół ważnych stawów (w pikselach), z zapasem.
+ * Najmniej 35% krótszego boku, żeby zdjęcie nie było samym kolanem; nie wychodzi poza kadr.
+ */
+export function cropBox(points: [number, number][], width: number, height: number) {
+  const side = Math.min(width, height);
+  if (points.length === 0) return { x: (width - side) / 2, y: (height - side) / 2, size: side };
+  const xs = points.map((p) => p[0]);
+  const ys = points.map((p) => p[1]);
+  const extent = Math.max(Math.max(...xs) - Math.min(...xs), Math.max(...ys) - Math.min(...ys));
+  const size = Math.min(side, Math.max(extent * 1.5, side * 0.35));
+  const cx = (Math.max(...xs) + Math.min(...xs)) / 2;
+  const cy = (Math.max(...ys) + Math.min(...ys)) / 2;
+  const clamp = (value: number, max: number) => Math.min(Math.max(value, 0), max);
+  return { x: clamp(cx - size / 2, width - size), y: clamp(cy - size / 2, height - size), size };
+}

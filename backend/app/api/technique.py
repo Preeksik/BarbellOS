@@ -38,6 +38,7 @@ class RepOut(BaseModel):
     depth: float | None
     verdict: str | None
     text: str
+    detail: str
 
 
 class AnalyzeOut(BaseModel):

@@ -785,6 +785,7 @@ export type TechniqueRep = {
   depth: number | null;
   verdict: "deep" | "borderline" | "high" | null;
   text: string;
+  detail: string; // bez numeru i oceny: „biodro …, pauza 0,2 s”
 };
 export type TechniqueAnalysis = {
   lift: TechniqueLift;
