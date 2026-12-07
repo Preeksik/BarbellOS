@@ -28,6 +28,22 @@ export const MEAL_SLOTS: { id: MealSlot; label: string }[] = [
   { id: "dinner", label: "Kolacja" },
 ];
 
+/**
+ * Posiłki dnia w blokach do wyświetlenia (wygląd OLED, 07.12.2026): każdy posiłek z wpisami
+ * osobno, a sąsiednie puste razem, w jednej grupie wierszy. Kolejność posiłków zostaje.
+ */
+export function slotBlocks(entries: DiaryEntry[]): { empty: boolean; slots: MealSlot[] }[] {
+  const used = new Set(entries.map((e) => e.meal_slot));
+  const blocks: { empty: boolean; slots: MealSlot[] }[] = [];
+  for (const { id } of MEAL_SLOTS) {
+    const empty = !used.has(id);
+    const last = blocks.at(-1);
+    if (empty && last?.empty) last.slots.push(id);
+    else blocks.push({ empty, slots: [id] });
+  }
+  return blocks;
+}
+
 /** Posiłek podpowiadany przy dodawaniu, według godziny na telefonie. */
 export function defaultSlot(hour: number): MealSlot {
   if (hour < 10) return "breakfast";

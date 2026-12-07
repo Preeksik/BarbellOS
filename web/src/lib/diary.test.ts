@@ -6,6 +6,7 @@ import {
   emptyDay,
   missingCounts,
   portionOf,
+  slotBlocks,
   shiftDay,
   toIsoDay,
   withAmount,
@@ -139,5 +140,24 @@ describe("missingCounts", () => {
     expect(counts.salt_g).toBe(0); // 0 g soli to wartość, nie brak danych
     expect(counts.fiber_g).toBe(1);
     expect(counts.sugars_g).toBe(2);
+  });
+});
+
+describe("posiłki w blokach (Dieta, wygląd OLED)", () => {
+  const entry = (meal_slot: DiaryEntry["meal_slot"]) => ({ meal_slot }) as DiaryEntry;
+
+  it("puste sąsiednie posiłki razem, kolejność zostaje", () => {
+    expect(slotBlocks([entry("breakfast"), entry("lunch"), entry("breakfast")])).toEqual([
+      { empty: false, slots: ["breakfast"] },
+      { empty: true, slots: ["second_breakfast"] },
+      { empty: false, slots: ["lunch"] },
+      { empty: true, slots: ["snack", "dinner"] },
+    ]);
+  });
+
+  it("pusty dzień to jedna grupa", () => {
+    expect(slotBlocks([])).toEqual([
+      { empty: true, slots: ["breakfast", "second_breakfast", "lunch", "snack", "dinner"] },
+    ]);
   });
 });

@@ -17,6 +17,7 @@ import {
   dayLabel,
   missingCounts,
   shiftDay,
+  slotBlocks,
   toIsoDay,
 } from "../../lib/diary";
 import { diaryRows } from "../../lib/dishes";
@@ -48,6 +49,8 @@ import { WeekView } from "./WeekView";
 /**
  * Dieta: dzień z sumą i celami, a pod nią wszystkie posiłki. Każdy ma przycisk „Dodaj"
  * (decyzja z 19.11.2026: bez osobnej zakładki „Dodaj"). Wpis stuknięty: zmiana ilości, usunięcie.
+ * Od 07.12.2026 (wygląd OLED) posiłek to nagłówek z sumą i grupa wierszy jak w iOS,
+ * a sąsiednie puste posiłki dzielą jedną grupę (`slotBlocks`).
  */
 export function DiaryPage({
   day,
@@ -175,35 +178,45 @@ export function DiaryPage({
               onEditGoals={() => setEditingGoals(true)}
             />
           )}
-          {MEAL_SLOTS.map((slot) => {
-            const slotTotals = diary.data.by_slot[slot.id];
-            const slotEntries = diary.data.entries.filter((entry) => entry.meal_slot === slot.id);
-            const addButton = (
-              <button type="button" className="addbtn" onClick={() => onAdd(slot.id)}>
-                <span aria-hidden="true">+</span> Dodaj
-                <span className="visually-hidden"> do: {slot.label}</span>
+          {slotBlocks(diary.data.entries).map((block) => {
+            const addButton = (slotId: MealSlot, label: string, compact = false) => (
+              <button type="button" className="addbtn" onClick={() => onAdd(slotId)}>
+                <span aria-hidden="true">+</span>
+                {compact ? <span className="visually-hidden">Dodaj</span> : " Dodaj"}
+                <span className="visually-hidden"> do: {label}</span>
               </button>
             );
-            if (!slotTotals || slotEntries.length === 0) {
-              // Pusty posiłek: jedna linijka z nazwą i przyciskiem.
+            if (block.empty) {
+              // Puste posiłki obok siebie: jedna grupa wierszy z nazwą i przyciskiem.
               return (
-                <section className="card slot empty" key={slot.id}>
-                  <div className="slothead">
-                    <h2>{slot.label}</h2>
-                    {addButton}
-                  </div>
-                </section>
+                <ul className="slotlist empties" key={block.slots.join("-")}>
+                  {block.slots.map((id) => {
+                    const label = MEAL_SLOTS.find((s) => s.id === id)!.label;
+                    return (
+                      <li key={id}>
+                        <h2>{label}</h2>
+                        {addButton(id, label, true)}
+                      </li>
+                    );
+                  })}
+                </ul>
               );
             }
+            const slot = MEAL_SLOTS.find((s) => s.id === block.slots[0])!;
+            const slotTotals = diary.data.by_slot[slot.id];
+            const slotEntries = diary.data.entries.filter((entry) => entry.meal_slot === slot.id);
             return (
-            <section className="card slot" key={slot.id}>
+            <section className="slot" key={slot.id}>
               <div className="slothead">
                 <h2>{slot.label}</h2>
-                <span>
-                  {formatKcal(slotTotals.kcal)} <small>kcal</small>
-                </span>
+                {slotTotals && (
+                  <span>
+                    {formatKcal(slotTotals.kcal)} <small>kcal</small>
+                  </span>
+                )}
               </div>
-              <MacroLine totals={slotTotals} />
+              {slotTotals && <MacroLine totals={slotTotals} />}
+              <div className="slotlist">
               <ul className="entries">
                 {diaryRows(slotEntries).map((row) => {
                   if (row.kind === "dish") {
@@ -271,13 +284,14 @@ export function DiaryPage({
                   </p>
                 )}
                 <div className="slotactions">
-                  {addButton}
+                  {addButton(slot.id, slot.label)}
                   <button type="button" className="link" onClick={() => setSavingSlot(slot.id)}>
                     Zapisz jako danie
                   </button>
                 </div>
                 </>
               )}
+              </div>
             </section>
             );
           })}

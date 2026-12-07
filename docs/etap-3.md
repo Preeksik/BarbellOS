@@ -29,3 +29,17 @@ Specyfikacja: `docs/DOKUMENTACJA.md`, rozdziały 6 i 4.10.
 13. Po aktualizacji aplikacja otwiera się na zakładce „Dziś” (pierwsza, ikona słońca). Na dole 6 zakładek mieści się bez ucinania podpisów (od 07.12.2026 pięć: Profil jest w prawym górnym rogu).
 14. „Dziś”: trening zgadza się z sesją, którą pokazuje zakładka Trening; „Otwórz trening” do niej prowadzi. Jedzenie: liczby jak w Diecie na dziś; „Otwórz dziennik” otwiera dzisiejszy dzień, także gdy w Diecie oglądałeś inny.
 15. Tryb samolotowy: dodaj coś do jedzenia, wróć do „Dziś”: kalorie już uwzględniają nowy wpis. Zamknij i otwórz aplikację bez sieci: „Dziś” pokazuje ostatnio pobrane dane.
+
+## Wygląd OLED (07.12.2026): co sprawdzić na iPhonie
+
+Opis w dokumentacji 2.1 i 6.5.
+
+1. „Nowa wersja aplikacji” → stuknij. Tło jest czysto czarne, także pod paskiem stanu i za dolnym paskiem (bez szarego pasa na górze ani na dole, także po przewinięciu do końca).
+2. Na dole pięć zakładek bez Profilu; aktywna ma białą ikonę i zieloną kropkę. W prawym górnym rogu okrągły przycisk Profilu: otwiera Profil, kółko robi się białe. Przy zapisach bez sieci obok pojawia się żółty znacznik „niewysłane”.
+3. „Dziś”: duży tytuł z datą. Stuknięcie w dowolne miejsce karty (nie tylko w nagłówek) otwiera właściwą zakładkę: Regeneracja i Masa ciała → Zdrowie, Trening → Trening, Jedzenie → Dieta na dzisiejszym dniu. Karta przy stuknięciu lekko jaśnieje.
+4. Regeneracja: trzy kolumny (Sen, HRV, Tętno) z „zwykle …”, odbiegający pomiar na żółto, słowo stanu świeci w swoim kolorze. Trening: boje z kropkami w kolorach talerzy, seriami i ciężarem; odliczania jako chipy w jednym rzędzie. Masa ciała: mały wykres trendu z ostatnich dwóch tygodni.
+5. Dieta: paski B/W/T są cienkie i lekko świecą. Posiłki wyglądają jak lista w Ustawieniach iOS; „+ Dodaj” w posiłku i kółko „+” przy pustym posiłku otwierają dodawanie do właściwego posiłku. Stuknięcie wpisu nadal otwiera edycję ilości.
+6. Przełączniki (Dzień / Tydzień / Suplementy, podzakładki Treningu, Coach) wyglądają jak w iOS: wybrana część jaśniejsza w ciemnej rynience. Linki („Zmień cele”, „Zapisz jako danie”) bez podkreśleń.
+7. Profil → motyw „Jasny”: jasne tło, białe karty, paski bez świecenia, górny i dolny pasek czarne. Wróć do ciemnego.
+8. Przejrzyj Trening, Coach i Zdrowie: nic nie wychodzi poza ekran, przyciski mają co najmniej palec szerokości.
+
