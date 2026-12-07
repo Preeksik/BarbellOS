@@ -719,7 +719,7 @@ Zakładka „Coach” ma dwa zakresy: dzień i tydzień (7 dni do wybranej daty 
 Zakładka „Zdrowie”, logika w `core/meet_weight.py`, pomiary w `services/weights.py`.
 
 - **Pomiar:** jeden na dzień. Poranny wpis ręczny (`PUT /api/weight/{data}`, działa bez sieci) ma pierwszeństwo przed Apple Zdrowie (średnia z dnia), a ono przed wagą wpisaną przy treningu. Usunięcie wpisu ręcznego przywraca pomiar z niższego źródła.
-- **Trend i tempo:** średnia z 7 dni; tempo z ok. 14 dni (od 10 do 21) przy co najmniej 4 pomiarach. Pomiar starszy niż 7 dni nie jest trendem.
+- **Trend i tempo:** średnia z 7 dni; tempo z ok. 14 dni (od 10 do 21) przy co najmniej 4 pomiarach. Pomiar starszy niż 7 dni nie jest trendem. Duża liczba na górze karty to trend, a pod nią „Ostatnie ważenie: dziś, 78,5 kg” (od 07.12.2026), żeby pojedynczy skok wody nie mylił się z trendem.
 - **Stan** (`start_status`), z datą zawodów z ustawień planu i limitem z pliku planu: w limicie; wcześniej niż 8 tygodni przed startem (sama informacja); dieta wystarczy; potrzebne tempo ponad 1% masy ciała na tydzień; ostatnie 7 dni w granicach szablonu albo ponad próg. Próg ostatniego tygodnia ustawia użytkownik (0,5–5%, domyślnie 2%).
 - **Prognoza** na dzień startu przy obecnym tempie jest pokazywana od 8 tygodni przed startem.
 - **Szablon tygodnia startowego** (`/api/meet-week`): od 7 dni przed startem do dnia startu, na każdy dzień waga w planie i pola Jedzenie, Sód, Płyny, Po ważeniu. Pola są puste, dopóki użytkownik ich nie wypełni; aplikacja niczego nie proponuje i nie przelicza. Zamiast pliku jest wiersz w bazie, bo wypełnia się go na telefonie. Szablon rozkłada na daty serwer, więc zmiana daty zawodów przesuwa dni.

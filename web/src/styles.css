@@ -2028,6 +2028,11 @@ label.dish-check {
   line-height: 1;
 }
 
+/* Ostatnie ważenie pod trendem (07.12.2026): ciaśniej, bo należy do liczby nad nim. */
+.wt-last {
+  margin: -8px 0 0;
+}
+
 .wt-form {
   display: flex;
   flex-direction: column;

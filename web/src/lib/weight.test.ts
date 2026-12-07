@@ -1,7 +1,14 @@
 import { describe, expect, it } from "vitest";
 import type { MeetWeek, Weight } from "./api";
 import { MEET_WEEK_KEY, WEIGHT_KEY, mutationKeys, queryClient } from "./offline";
-import { signedKg, weightScale, withCheck, withWeight, withoutWeight } from "./weight";
+import {
+  lastWeighing,
+  signedKg,
+  weightScale,
+  withCheck,
+  withWeight,
+  withoutWeight,
+} from "./weight";
 
 const weight: Weight = {
   entries: [
@@ -84,5 +91,20 @@ describe("masa ciała", () => {
     await check({ date: "2027-05-14", field: "food", done: true });
     expect(queryClient.getQueryData<MeetWeek>(MEET_WEEK_KEY)?.days[0].items[0].done).toBe(true);
     queryClient.clear();
+  });
+});
+
+describe("ostatnie ważenie obok trendu", () => {
+  const entry = (date: string, kg: number) => ({ date, kg, source: "health" as const, trend: null });
+
+  it("mówi, kiedy było ostatnie ważenie", () => {
+    const entries = [entry("2026-12-05", 77.7), entry("2026-12-07", 78.5), entry("2026-12-06", 78)];
+    expect(lastWeighing(entries, "2026-12-07")).toBe("Ostatnie ważenie: dziś, 78,5 kg");
+    expect(lastWeighing(entries, "2026-12-08")).toBe("Ostatnie ważenie: wczoraj, 78,5 kg");
+    expect(lastWeighing(entries, "2026-12-12")).toBe("Ostatnie ważenie: 7.12, 78,5 kg");
+  });
+
+  it("bez ważeń nic nie pokazuje", () => {
+    expect(lastWeighing([], "2026-12-07")).toBeNull();
   });
 });

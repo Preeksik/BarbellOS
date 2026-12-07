@@ -10,7 +10,7 @@ import {
   mutationKeys,
 } from "../../lib/offline";
 import { dayMonth } from "../../lib/training";
-import { SOURCE_LABELS, kg, signedKg } from "../../lib/weight";
+import { SOURCE_LABELS, kg, lastWeighing, signedKg } from "../../lib/weight";
 import { MeetWeekCard } from "./MeetWeekCard";
 import { WeightChart } from "./WeightChart";
 
@@ -21,6 +21,7 @@ export function WeightView() {
     queryFn: () => api.get<Weight>(`/api/weight?today=${toIsoDay(new Date())}`),
   });
   const data = weight.data;
+  const last = data ? lastWeighing(data.entries, toIsoDay(new Date())) : null;
   if (!data) {
     return (
       <section className="card">
@@ -47,6 +48,7 @@ export function WeightView() {
             </span>
           </p>
         )}
+        {last && <p className="wt-last">{last}</p>}
         <WeightForm data={data} />
         {data.entries.length > 1 && (
           <WeightChart entries={data.entries} limit={data.start?.limit_kg ?? null} />

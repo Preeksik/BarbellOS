@@ -1,5 +1,7 @@
 /** Masa ciała i tydzień startowy: wyświetlanie i podgląd zmian czekających w kolejce. */
 import type { MeetField, MeetWeek, Weight, WeightEntry } from "./api";
+import { shiftDay } from "./diary";
+import { dayMonth } from "./training";
 
 export const SOURCE_LABELS: Record<WeightEntry["source"], string> = {
   manual: "wpisana",
@@ -27,6 +29,15 @@ export function withCheck(data: MeetWeek, date: string, field: MeetField, done: 
         : { ...d, items: d.items.map((i) => (i.field === field ? { ...i, done } : i)) },
     ),
   };
+}
+
+/** Ostatnie ważenie obok trendu, żeby duża liczba nie udawała dzisiejszej wagi. */
+export function lastWeighing(entries: WeightEntry[], today: string): string | null {
+  if (entries.length === 0) return null;
+  const last = entries.reduce((a, b) => (b.date > a.date ? b : a));
+  const when =
+    last.date === today ? "dziś" : last.date === shiftDay(today, -1) ? "wczoraj" : dayMonth(last.date);
+  return `Ostatnie ważenie: ${when}, ${kg(last.kg)} kg`;
 }
 
 export function kg(value: number, digits = 1): string {
