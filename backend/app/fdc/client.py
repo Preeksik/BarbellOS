@@ -40,6 +40,7 @@ NUTRIENT_NUMBERS: dict[str, str] = {
     "305": "phosphorus",  # Phosphorus, P (mg)
     "317": "selenium",  # Selenium, Se (µg)
     "314": "iodine",  # Iodine, I (µg)
+    "262": "caffeine",  # Caffeine (mg): kawa, herbata, cola (08.12.2026)
 }
 # Jednostka, w której FDC musi podać składnik, żeby wartość pasowała do naszej.
 EXPECTED_UNITS = {"UG": {"vit_a", "vit_d", "vit_k", "folate", "vit_b12", "selenium", "iodine"}}

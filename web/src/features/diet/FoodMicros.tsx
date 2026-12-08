@@ -24,7 +24,9 @@ export function FoodMicros({ food }: { food: Food }) {
   const nutrients = useNutrients();
   const [matching, setMatching] = useState(false);
   const byId = new Map((nutrients.data ?? []).map((n) => [n.id, n]));
-  const micros = [...food.micros].sort(
+  // Kofeina (grupa `other`) jest w tabeli wartości produktu, nie wśród witamin (08.12.2026).
+  const vitamins = (nutrients.data ?? []).filter((n) => n.group !== "other");
+  const micros = food.micros.filter((m) => m.nutrient_id !== "caffeine").sort(
     (a, b) =>
       (nutrients.data?.findIndex((n) => n.id === a.nutrient_id) ?? 0) -
       (nutrients.data?.findIndex((n) => n.id === b.nutrient_id) ?? 0),
@@ -33,7 +35,7 @@ export function FoodMicros({ food }: { food: Food }) {
   return (
     <details className="micros">
       <summary>
-        Witaminy i minerały ({micros.length} z {nutrients.data?.length ?? 20})
+        Witaminy i minerały ({micros.length} z {vitamins.length || 20})
         {food.fdc_description ? " · tabela USDA" : ""}
       </summary>
       {micros.length > 0 ? (

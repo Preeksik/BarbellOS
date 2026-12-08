@@ -35,6 +35,7 @@ MICRO_LIMITS: dict[str, float] = {
     "phosphorus": 5_000,
     "selenium": 2_000,
     "iodine": 5_000,
+    "caffeine": 5_000,  # mg na 100 g: kawa rozpuszczalna ma ok. 4000 (08.12.2026)
 }
 
 # Produkt, który ma wartości z etykiety, ma też pierwszeństwo przed tabelą.

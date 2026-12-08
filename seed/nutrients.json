@@ -1,7 +1,7 @@
 {
   "_meta": {
     "rda_source": "Referencyjne wartości spożycia (RWS) dla dorosłych z rozporządzenia UE 1169/2011, załącznik XIII. To wartości z etykiet, a nie indywidualne zapotrzebowanie.",
-    "sodium_note": "Sód nie ma RWS. Wartość 2400 mg odpowiada referencyjnemu spożyciu soli 6 g i jest górną granicą, nie celem."
+    "caffeine_note": "Kofeina (08.12.2026) nie jest mikroskładnikiem ani nie ma RWS. Grupa other: liczy się w kafelku Kofeina w Diecie, nie w witaminach tygodnia ani w suplementach.", "sodium_note": "Sód nie ma RWS. Wartość 2400 mg odpowiada referencyjnemu spożyciu soli 6 g i jest górną granicą, nie celem."
   },
   "nutrients": [
     { "id": "vit_a", "name_pl": "Witamina A", "unit": "µg", "grp": "vitamin", "rda": 800 },
@@ -23,6 +23,7 @@
     { "id": "sodium", "name_pl": "Sód", "unit": "mg", "grp": "mineral", "rda": 2400 },
     { "id": "phosphorus", "name_pl": "Fosfor", "unit": "mg", "grp": "mineral", "rda": 700 },
     { "id": "selenium", "name_pl": "Selen", "unit": "µg", "grp": "mineral", "rda": 55 },
-    { "id": "iodine", "name_pl": "Jod", "unit": "µg", "grp": "mineral", "rda": 150 }
+    { "id": "iodine", "name_pl": "Jod", "unit": "µg", "grp": "mineral", "rda": 150 },
+    { "id": "caffeine", "name_pl": "Kofeina", "unit": "mg", "grp": "other", "rda": null }
   ]
 }

@@ -4,6 +4,7 @@ import datetime as dt
 import logging
 import uuid
 from typing import Literal
+from zoneinfo import ZoneInfo
 
 from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Response
 from pydantic import BaseModel, Field
@@ -12,7 +13,19 @@ from sqlalchemy.orm import Session, sessionmaker
 from app.ai.router import AiRouter
 from app.api.deps import get_ai_router, get_fdc_client, require_user
 from app.api.diet import Per100 as MacroValues
+from app.api.profile import PROFILE_ID
+from app.api.training import load_or_none
+from app.api.weight import template as meet_template
+from app.api.weight import weights_for
 from app.config import Settings, get_settings
+from app.core.caffeine import (
+    DAILY_LIMIT_MG,
+    DEFAULT_DOSE_NAME,
+    SINGLE_DOSE_MG,
+    caffeine_day,
+    dose_errors,
+    entry_caffeine,
+)
 from app.core.diary import (
     MEAL_SLOTS,
     RECENT_MEALS_LIMIT,
@@ -22,14 +35,17 @@ from app.core.diary import (
     recent_meals,
     scale_portion,
 )
-from app.core.fluids import fluids_ml
+from app.core.energy import weight_rate
+from app.core.fluids import GOAL_ML_PER_KG, fluid_goal_ml, fluids_ml, meet_week_days_before
+from app.core.meet_weight import LAST_DAYS
 from app.core.micros import clean_micros
 from app.core.nutrients import MACRO_KEYS, macro_errors
 from app.core.supplements import supplement_daily
+from app.core.text_pl import num
 from app.core.week import MIN_MICROS, average, micro_gaps, micro_week
 from app.core.week import day_totals as day_totals_range
 from app.db import repo
-from app.db.models import AiRun, Food, MealEntry
+from app.db.models import AiRun, CaffeineDose, Food, MealEntry, UserProfile
 from app.db.session import get_db, get_session_factory
 from app.fdc.client import FdcClient
 from app.services import micros_fill
@@ -83,6 +99,27 @@ class EntryOut(BaseModel):
     dish_id: uuid.UUID | None = None
     dish_name: str | None = None
     created_at: dt.datetime
+    # Kofeina porcji w mg z zamrożonych `micros` (08.12.2026); brak danych: None.
+    caffeine_mg: float | None = None
+
+
+class DoseOut(BaseModel):
+    id: uuid.UUID
+    date: dt.date
+    taken_at: dt.datetime
+    mg: float
+    name: str
+
+
+class CaffeineOut(BaseModel):
+    """Kofeina dnia (08.12.2026): wpisy z kofeiną i tabletki. Granice z opinii EFSA."""
+
+    total_mg: float
+    limit_mg: float  # dziennie
+    single_mg: float  # naraz
+    last_at: dt.datetime | None
+    over_single: bool
+    doses: list[DoseOut]
 
 
 class DayOut(BaseModel):
@@ -91,6 +128,7 @@ class DayOut(BaseModel):
     totals: dict[str, float]  # z napojami: kalorie napoju liczą się do dnia
     by_slot: dict[str, dict[str, float]]
     fluids_ml: float  # wypite płyny: suma „Napojów” (08.12.2026)
+    caffeine: CaffeineOut
 
 
 def _values(entry: MealEntry) -> dict[str, float | None]:
@@ -113,6 +151,30 @@ def _entry_out(entry: MealEntry) -> EntryOut:
         dish_id=entry.dish_id,
         dish_name=entry.dish_name,
         created_at=entry.created_at,
+        caffeine_mg=entry_caffeine(entry.micros),
+    )
+
+
+def _dose_out(dose: CaffeineDose) -> DoseOut:
+    return DoseOut(id=dose.id, date=dose.date, taken_at=dose.taken_at, mg=dose.mg, name=dose.name)
+
+
+def _caffeine_out(
+    entries: list[EntryOut], doses: list[CaffeineDose], date: dt.date, zone: ZoneInfo
+) -> CaffeineOut:
+    day = caffeine_day(
+        ({"caffeine_mg": e.caffeine_mg, "created_at": e.created_at} for e in entries),
+        ({"mg": d.mg, "taken_at": d.taken_at} for d in doses),
+        date,
+        zone,
+    )
+    return CaffeineOut(
+        total_mg=day.total_mg,
+        limit_mg=DAILY_LIMIT_MG,
+        single_mg=SINGLE_DOSE_MG,
+        last_at=day.last_at,
+        over_single=day.over_single,
+        doses=[_dose_out(d) for d in doses],
     )
 
 
@@ -437,7 +499,7 @@ def get_week(end: dt.date, db: Session = Depends(get_db)) -> WeekOut:
         ({"date": e.date, **_values(e)} for e in entries),
     )
     logged = sum(1 for d in days if d.entries > 0)
-    dictionary = {n.id: n for n in repo.nutrients(db)}
+    dictionary = {n.id: n for n in repo.micro_nutrients(db)}
     # Suplementy odhaczone w tych 7 dniach: średnio na dzień, doliczane do jedzenia.
     from_supplements = supplement_daily(
         repo.supplement_intakes_between(db, start, end), repo.supplement_doses(db), WEEK_DAYS
@@ -467,15 +529,105 @@ def get_week(end: dt.date, db: Session = Depends(get_db)) -> WeekOut:
     )
 
 
+# ---------- kofeina poza dziennikiem: tabletki (08.12.2026) ----------
+
+
+class DoseIn(BaseModel):
+    date: dt.date  # dzień według zegara telefonu
+    taken_at: dt.datetime  # z przesunięciem strefy, np. 2026-12-08T17:30:00+01:00
+    mg: float
+    name: str = Field(default=DEFAULT_DOSE_NAME, min_length=1, max_length=60)
+
+
+@router.put("/caffeine/{dose_id}", response_model=DoseOut)
+def put_dose(dose_id: uuid.UUID, body: DoseIn, db: Session = Depends(get_db)) -> DoseOut:
+    """Dodaje albo zmienia dawkę kofeiny. Idempotentne (UUID z telefonu)."""
+    errors = dose_errors(body.mg, body.taken_at)
+    if errors:
+        raise HTTPException(422, " ".join(errors))
+    dose = repo.save_caffeine_dose(
+        db, dose_id, body.date, body.taken_at, body.mg, body.name.strip() or DEFAULT_DOSE_NAME
+    )
+    return _dose_out(dose)
+
+
+@router.delete("/caffeine/{dose_id}", status_code=204)
+def delete_dose(dose_id: uuid.UUID, db: Session = Depends(get_db)) -> Response:
+    """Idempotentne: usunięcie dawki, której już nie ma, też kończy się powodzeniem."""
+    repo.delete_caffeine_dose(db, dose_id)
+    return Response(status_code=204)
+
+
+# ---------- cel płynów (08.12.2026) ----------
+
+
+class FluidGoalOut(BaseModel):
+    goal_ml: float | None  # brak: tydzień startowy albo brak masy ciała
+    body_kg: float | None
+    note: str  # skąd cel albo dlaczego go nie ma
+
+
+WEIGHT_WINDOW_DAYS = 35  # trend z 7 dni i zapas na przerwę w ważeniu, jak w profilu
+
+
+@router.get("/fluid-goal/{day}", response_model=FluidGoalOut)
+def get_fluid_goal(
+    day: dt.date, db: Session = Depends(get_db), settings: Settings = Depends(get_settings)
+) -> FluidGoalOut:
+    """Cel płynów na dzień: 35 ml na kg trendu masy ciała, poza tygodniem startowym.
+
+    Osobno od dziennika, bo masa ciała wymaga wczytania planu (ważenia przy treningu).
+    """
+    data = load_or_none(db)
+    before = meet_week_days_before(day, data.meet if data else None, LAST_DAYS)
+    if before is not None:
+        texts = {d.days_before: d.texts for d in meet_template(db)}
+        planned = texts.get(before, {}).get("fluids")
+        note = (
+            f"Tydzień startowy: płyny według Twojego szablonu: {planned}."
+            if planned
+            else "Tydzień startowy: cel płynów wpisujesz w szablonie tygodnia startowego."
+        )
+        return FluidGoalOut(goal_ml=None, body_kg=None, note=note)
+    zone = ZoneInfo(settings.default_timezone)
+    weights = weights_for(db, data, day - dt.timedelta(days=WEIGHT_WINDOW_DAYS), day, zone)
+    rate = weight_rate({d: m.kg for d, m in weights.items()}, day)
+    if rate is not None:
+        kg, source = round(rate.trend_kg, 1), "trend z pomiarów"
+    else:
+        profile = db.get(UserProfile, PROFILE_ID)
+        if profile is None or profile.weight_kg is None:
+            return FluidGoalOut(
+                goal_ml=None,
+                body_kg=None,
+                note="Cel płynów liczy się z masy ciała: zważ się albo uzupełnij Profil.",
+            )
+        kg, source = profile.weight_kg, "z Profilu"
+    return FluidGoalOut(
+        goal_ml=fluid_goal_ml(kg),
+        body_kg=kg,
+        note=f"{num(GOAL_ML_PER_KG)} ml na kg masy ciała ({num(kg, 1)} kg, {source}).",
+    )
+
+
 @router.get("/{day}", response_model=DayOut)
-def get_day(day: dt.date, db: Session = Depends(get_db)) -> DayOut:
+def get_day(
+    day: dt.date, db: Session = Depends(get_db), settings: Settings = Depends(get_settings)
+) -> DayOut:
     entries = repo.meal_entries_for_day(db, day)
     sums = day_totals({"meal_slot": e.meal_slot, **_values(e)} for e in entries)
     order = {slot: i for i, slot in enumerate(MEAL_SLOTS)}
     entries.sort(key=lambda e: order.get(e.meal_slot, len(order)))  # stabilne: w posiłku wg czasu
+    out = [_entry_out(e) for e in entries]
     return DayOut(
         date=day,
-        entries=[_entry_out(e) for e in entries],
+        entries=out,
         fluids_ml=fluids_ml({"meal_slot": e.meal_slot, "amount": e.amount} for e in entries),
+        caffeine=_caffeine_out(
+            out,
+            repo.caffeine_doses_for_day(db, day),
+            day,
+            ZoneInfo(settings.default_timezone),
+        ),
         **sums,
     )

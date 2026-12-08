@@ -14,6 +14,7 @@ import { MACRO_ROWS } from "./macros";
 type Texts = Record<MacroKey, string>;
 
 const MACRO_ORDER = MACRO_ROWS.map(({ key }) => key);
+const MAX_CAFFEINE = 5000; // mg na 100 g, ta sama granica co na serwerze (kawa rozpuszczalna)
 
 // Składnik „w tym…" nie może być większy od składnika, którego jest częścią.
 const SUBSETS: [MacroKey, MacroKey, string][] = [
@@ -57,6 +58,12 @@ export function FoodEditForm({
     () =>
       Object.fromEntries(MACRO_ORDER.map((key) => [key, formatDecimal(food?.per_100[key])])) as Texts,
   );
+  // Kofeina na 100 g/ml (08.12.2026): wysyłana tylko po zmianie, żeby poprawka makro nie
+  // zamieniała kofeiny z tabeli USDA na „z etykiety”.
+  const [initialCaffeine] = useState(() =>
+    formatDecimal(food?.micros.find((m) => m.nutrient_id === "caffeine")?.amount_per_100g),
+  );
+  const [caffeineText, setCaffeineText] = useState(initialCaffeine);
   const [problem, setProblem] = useState<string | null>(null);
   const [reading, setReading] = useState(false);
   const [labelError, setLabelError] = useState<string | null>(null);
@@ -126,6 +133,10 @@ export function FoodEditForm({
       const b = per_100[whole];
       if (a != null && b != null && a > b) return setProblem(message);
     }
+    const caffeine = parseDecimal(caffeineText);
+    if (caffeine === INVALID || (caffeine != null && caffeine > MAX_CAFFEINE)) {
+      return setProblem(`„Kofeina": wpisz od 0 do ${MAX_CAFFEINE} mg albo zostaw puste pole.`);
+    }
     if (!name.trim()) return setProblem("Wpisz nazwę produktu.");
     setProblem(null);
     const body = {
@@ -134,6 +145,7 @@ export function FoodEditForm({
       serving_g: serving,
       unit,
       per_100,
+      ...(caffeineText.trim() !== initialCaffeine ? { caffeine_mg: caffeine } : {}),
     };
     // Z `onSaved` to rodzic decyduje, co pokazać dalej (np. kartę nowego produktu).
     const saved = (result: Food) => (onSaved ? onSaved(result) : onDone());
@@ -227,6 +239,24 @@ export function FoodEditForm({
         })}
       </div>
       <p className="muted">Puste pole oznacza, że etykieta nie podaje tej wartości.</p>
+
+      <div className="fields">
+        <label className="field">
+          <span>Kofeina</span>
+          <input
+            inputMode="decimal"
+            autoComplete="off"
+            placeholder="brak"
+            value={caffeineText}
+            onChange={(e) => setCaffeineText(e.target.value)}
+          />
+          <span className="muted">mg</span>
+        </label>
+      </div>
+      <p className="muted">
+        Kofeina na 100 {unit}, jeśli etykieta ją podaje (np. „zawiera kofeinę: 32 mg/100 ml”).
+        Liczy się w kafelku Kofeina w Diecie.
+      </p>
 
       {(problem || saveError) && <p className="error">{problem ?? saveError?.message}</p>}
       <div className="row">

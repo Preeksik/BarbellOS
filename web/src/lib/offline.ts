@@ -20,6 +20,7 @@ import type { PersistedClient, Persister } from "@tanstack/react-query-persist-c
 import { del, get, set } from "idb-keyval";
 import {
   ApiError,
+  type CaffeineDose,
   type Coach,
   type CoachScope,
   type DiaryDay,
@@ -45,7 +46,7 @@ import {
   type Weight,
   api,
 } from "./api";
-import { emptyDay, withEntry, withoutEntry } from "./diary";
+import { emptyDay, withDose, withEntry, withoutDose, withoutEntry } from "./diary";
 import { likeYesterday, withSupplement, withTaken } from "./supplements";
 import { withCheck, withWeight, withoutWeight } from "./weight";
 
@@ -58,7 +59,8 @@ const IDB_KEY = "barbellos-query-client";
 // 6: produkt ma dopasowanie do tabeli USDA (etap 6).
 const CACHE_VERSION = "7"; // 7: składniki suplementów w tygodniu (24.11.2026)
 // Bez podbicia: `fluids_ml` dnia (08.12.2026) jest opcjonalne, a dzień z pamięci sprzed tej
-// wersji nie ma napojów, więc brak pola znaczy 0 ml.
+// wersji nie ma napojów, więc brak pola znaczy 0 ml. Tak samo `caffeine` dnia i `caffeine_mg`
+// wpisu (08.12.2026): kopia bez nich pokazuje kafelek Kofeina pusty do pierwszego odświeżenia.
 const DAY_MS = 1000 * 60 * 60 * 24;
 const THIRTY_DAYS_MS = 30 * DAY_MS;
 // Czas trzymania nieużywanych danych w pamięci. Przeglądarka liczy opóźnienia na 32 bitach:
@@ -129,6 +131,9 @@ export const mutationKeys = {
   foodFavorite: ["food", "favorite"] as const,
   diaryPut: ["diary", "put"] as const,
   diaryDelete: ["diary", "delete"] as const,
+  // Tabletki z kofeiną (08.12.2026): w kolejce dziennika, bo zmieniają dzień w Diecie.
+  caffeinePut: ["diary", "caffeine", "put"] as const,
+  caffeineDelete: ["diary", "caffeine", "delete"] as const,
   targetsPut: ["targets", "put"] as const,
   mealPut: ["meals", "put"] as const,
   mealDelete: ["meals", "delete"] as const,
@@ -800,6 +805,34 @@ queryClient.setMutationDefaults(mutationKeys.diaryDelete, {
   onMutate: ({ id, date }: DiaryDeleteInput) => previewDay(date, (day) => withoutEntry(day, id)),
   onSettled: refreshDiaryAfterLastWrite,
 });
+
+export interface CaffeineDeleteInput {
+  id: string;
+  date: string;
+}
+
+queryClient.setMutationDefaults(mutationKeys.caffeinePut, {
+  scope: DIARY_SCOPE,
+  mutationFn: (dose: CaffeineDose) =>
+    api.put<CaffeineDose>(`/api/diary/caffeine/${dose.id}`, {
+      date: dose.date,
+      taken_at: dose.taken_at,
+      mg: dose.mg,
+      name: dose.name,
+    }),
+  onMutate: (dose: CaffeineDose) => previewDay(dose.date, (day) => withDose(day, dose)),
+  onSettled: refreshDiaryAfterLastWrite,
+});
+
+queryClient.setMutationDefaults(mutationKeys.caffeineDelete, {
+  scope: DIARY_SCOPE,
+  mutationFn: ({ id }: CaffeineDeleteInput) => api.delete(`/api/diary/caffeine/${id}`),
+  onMutate: ({ id, date }: CaffeineDeleteInput) => previewDay(date, (day) => withoutDose(day, id)),
+  onSettled: refreshDiaryAfterLastWrite,
+});
+
+/** Cel płynów dnia (08.12.2026): z masy ciała, liczony na serwerze. */
+export const fluidGoalQueryKey = (date: string) => ["fluid-goal", date] as const;
 
 /** Usuwa z pamięci zapisy dziennika odrzucone przez serwer (po pokazaniu błędu). */
 export function dismissDiaryErrors(): void {

@@ -24,11 +24,10 @@ from app.api.deps import (
     require_user,
 )
 from app.core.barcode import is_valid_ean
+from app.core.caffeine import CAFFEINE
 from app.core.fluids import recent_drinks
 from app.core.label import image_mime, label_draft
-from app.core.micros import (
-    rank_fdc,
-)
+from app.core.micros import MICRO_LIMITS, rank_fdc
 from app.core.nutrients import MACRO_KEYS, macro_errors, macro_warnings
 from app.core.search import order_hits, rank
 from app.db import repo
@@ -112,6 +111,9 @@ class FoodUpdate(BaseModel):
     serving_g: float | None = Field(default=None, gt=0, le=5000)
     unit: Literal["g", "ml"] = "g"
     per_100: Per100
+    # Kofeina w mg na 100 g lub 100 ml, z etykiety (08.12.2026). Pole pominięte: bez zmian
+    # (zapisy z kolejki sprzed tej wersji); jawny null: usuwa kofeinę produktu.
+    caffeine_mg: float | None = Field(default=None, ge=0, le=MICRO_LIMITS[CAFFEINE])
 
     @field_validator("name", "brand")
     @classmethod
@@ -190,6 +192,23 @@ def by_barcode(
     return _food_out(db, repo.save_food_draft(db, draft), cached=False)
 
 
+def _apply_caffeine(db: Session, food: Food, body: FoodUpdate) -> None:
+    """Kofeina z formularza jako składnik produktu ze źródłem `label` (08.12.2026).
+
+    Wpisy produktu bez kofeiny dostają ją od razu (`backfill_entries` uzupełnia tylko braki,
+    nie zmienia zamrożonych wartości), więc dzisiejszy napój liczy się po poprawce produktu.
+    """
+    if "caffeine_mg" not in body.model_fields_set:
+        return
+    micros = {m.nutrient_id: (m.amount_per_100g, m.source) for m in repo.food_micros(db, food.id)}
+    if body.caffeine_mg is None:
+        micros.pop(CAFFEINE, None)
+    else:
+        micros[CAFFEINE] = (body.caffeine_mg, "label")
+    repo.set_food_micros(db, food, micros, food.fdc_id, food.fdc_description)
+    micros_fill.backfill_entries(db, food)
+
+
 def _checked_macros(body: FoodUpdate) -> dict[str, float | None]:
     """Wartości z formularza po kontroli. Niemożliwe wartości kończą żądanie błędem 422."""
     if body.name is None:
@@ -217,6 +236,7 @@ def put_by_barcode(barcode: str, body: FoodCreate, db: Session = Depends(get_db)
         )
     else:
         repo.update_food(db, food, body.name, body.brand, body.serving_g, body.unit, macros)
+    _apply_caffeine(db, food, body)
     return _food_out(db, food, cached=True)
 
 
@@ -299,6 +319,7 @@ def put_custom(client_id: uuid.UUID, body: FoodCreate, db: Session = Depends(get
         )
     else:
         repo.update_food(db, food, body.name, body.brand, body.serving_g, body.unit, macros)
+    _apply_caffeine(db, food, body)
     return _food_out(db, food, cached=True)
 
 
@@ -631,6 +652,7 @@ def update_food(food_id: int, body: FoodUpdate, db: Session = Depends(get_db)) -
     food = _get_food(db, food_id)
     macros = _checked_macros(body)
     repo.update_food(db, food, body.name, body.brand, body.serving_g, body.unit, macros)
+    _apply_caffeine(db, food, body)
     return _food_out(db, food, cached=True)
 
 

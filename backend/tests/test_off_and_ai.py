@@ -192,6 +192,7 @@ def test_meal_contract_has_no_database_ids():
                         "phosphorus",
                         "selenium",
                         "iodine",
+                        "caffeine",
                     ]
                 ),  # fmt: skip
                 "confidence": "medium",

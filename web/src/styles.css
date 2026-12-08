@@ -785,6 +785,86 @@ button.addbtn > span[aria-hidden] {
   flex: 0 0 auto;
 }
 
+/* Cel płynów (08.12.2026): „/ 3 l” drobniej, pasek jak kalorie (biały, bez nowego koloru). */
+.card .fluidtotal .of,
+.card .fluidtotal small {
+  color: var(--muted);
+  font-size: 0.5em;
+  font-weight: 600;
+}
+
+.bar.fluidbar > div,
+.bar.caffbar > div {
+  --bar-color: var(--text);
+}
+
+/* Kofeina ponad granicę EFSA: żółty jak „ponad limit” przy soli i cukrach. */
+.bar.caffbar.over > div {
+  --bar-color: var(--warn);
+}
+
+.card .fluidnote.warn {
+  color: var(--warn);
+}
+
+/* ---------- Kofeina: kafelek pod Płynami (08.12.2026) ---------- */
+
+/* Wspólna siatka listy (subgrid): miligramy wpisów i tabletek stoją w jednej kolumnie,
+   a trzecia kolumna ma szerokość „Usuń” tylko wtedy, gdy na liście jest tabletka. */
+.entries.cafflist {
+  display: grid;
+  grid-template-columns: 1fr auto auto;
+  column-gap: 12px;
+}
+
+.cafflist > li {
+  grid-column: 1 / -1;
+  display: grid;
+  grid-template-columns: subgrid;
+  align-items: center;
+  min-height: 52px;
+  padding: 6px 0;
+  font-variant-numeric: tabular-nums;
+}
+
+.cafflist .name {
+  min-width: 0;
+}
+
+.cafflist .name small {
+  display: block;
+  color: var(--muted);
+  font-size: 0.85rem;
+}
+
+.cafflist .mg {
+  justify-self: end;
+  font-family: var(--font-display);
+  font-size: 1.15rem;
+  font-weight: 600;
+}
+
+.cafflist button.link {
+  grid-column: 3;
+  min-height: 44px;
+  padding: 0;
+}
+
+.fluidrow .fluidtime {
+  flex: 1;
+  min-width: 0;
+}
+
+.fluidrow .fluidtime input {
+  width: 100%;
+  font-variant-numeric: tabular-nums;
+}
+
+.caffeine .footnote {
+  margin: 0;
+  font-size: 0.8rem;
+}
+
 /* ---------- dodawanie do posiłku ---------- */
 
 .addhead {

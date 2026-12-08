@@ -22,7 +22,7 @@ EAN = "5900000000015"  # serek wiejski z conftest: 97 kcal na 100 g
 MICROS = dict.fromkeys(
     ["vit_a", "vit_d", "vit_e", "vit_k", "vit_c", "vit_b1", "vit_b2", "vit_b3", "vit_b6",
      "folate", "vit_b12", "calcium", "iron", "magnesium", "zinc", "potassium", "sodium",
-     "phosphorus", "selenium", "iodine"]
+     "phosphorus", "selenium", "iodine", "caffeine"]
 ) | {"vit_c": 14.0, "potassium": 237.0, "magnesium": 11.0}  # fmt: skip
 
 

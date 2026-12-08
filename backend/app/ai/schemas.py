@@ -79,6 +79,9 @@ class MicroEstimate(BaseModel):
     phosphorus: float | None = Field(description="fosfor, mg na 100 g")
     selenium: float | None = Field(description="selen, µg na 100 g")
     iodine: float | None = Field(description="jod, µg na 100 g")
+    caffeine: float | None = Field(
+        description="kofeina, mg na 100 g (kawa, herbata, cola, napoje energetyczne)"
+    )
 
 
 class MealItem(BaseModel):

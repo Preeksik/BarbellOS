@@ -76,6 +76,7 @@ export function FoodCard({
   }
 
   const data = food.data;
+  const caffeine = data?.micros.find((m) => m.nutrient_id === "caffeine");
   return (
     <section className="card">
       <div className="cardhead">
@@ -161,6 +162,12 @@ export function FoodCard({
                   </tr>
                 );
               })}
+              {caffeine && (
+                <tr>
+                  <th scope="row">Kofeina</th>
+                  <td>{formatNumber(caffeine.amount_per_100g)} mg</td>
+                </tr>
+              )}
             </tbody>
           </table>
 

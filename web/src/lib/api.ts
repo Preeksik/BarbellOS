@@ -97,6 +97,8 @@ export interface FoodUpdateBody {
   serving_g: number | null;
   unit: "g" | "ml";
   per_100: Per100;
+  /** Kofeina w mg na 100 g/ml (08.12.2026). Pominięta: bez zmian; null: usuwa. */
+  caffeine_mg?: number | null;
 }
 
 /** Własny produkt dla kodu spoza źródeł. `origin`: wpisany ręcznie albo odczytany z etykiety. */
@@ -141,6 +143,35 @@ export interface DiaryEntry {
   dish_id?: string | null;
   dish_name?: string | null;
   created_at: string;
+  /** Kofeina porcji w mg (08.12.2026); brak danych: null albo brak pola. */
+  caffeine_mg?: number | null;
+}
+
+/** Kofeina poza dziennikiem, np. tabletka przed treningiem (08.12.2026). */
+export interface CaffeineDose {
+  id: string;
+  date: string;
+  /** Godzina wzięcia (ISO ze strefą). */
+  taken_at: string;
+  mg: number;
+  name: string;
+}
+
+/** Kofeina dnia: suma wpisów z kofeiną i dawek. Granice z opinii EFSA (informacja). */
+export interface CaffeineDay {
+  total_mg: number;
+  limit_mg: number;
+  single_mg: number;
+  last_at: string | null;
+  over_single: boolean;
+  doses: CaffeineDose[];
+}
+
+/** Cel płynów (`GET /api/diary/fluid-goal/{dzień}`); brak celu w tygodniu startowym. */
+export interface FluidGoal {
+  goal_ml: number | null;
+  body_kg: number | null;
+  note: string;
 }
 
 export type MacroTotals = Record<MacroKey, number>;
@@ -199,6 +230,8 @@ export interface DiaryDay {
   by_slot: Partial<Record<MealSlot, MacroTotals>>;
   /** Wypite płyny w ml (08.12.2026). Brak w kopii dnia sprzed tej wersji: wtedy bez napojów. */
   fluids_ml?: number;
+  /** Kofeina dnia (08.12.2026). Brak w kopii dnia sprzed tej wersji. */
+  caffeine?: CaffeineDay;
 }
 
 // ---------- cele dzienne ----------
@@ -522,7 +555,8 @@ export interface Nutrient {
   id: string;
   name_pl: string;
   unit: string;
-  group: "vitamin" | "mineral";
+  /** `other`: kofeina (08.12.2026), nie liczy się do witamin i minerałów. */
+  group: "vitamin" | "mineral" | "other";
   /** Referencyjne spożycie z etykiet UE (RWS); sód: górna granica. */
   rda: number | null;
 }

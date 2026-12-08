@@ -1,7 +1,14 @@
 import { useMutation } from "@tanstack/react-query";
 import { useState } from "react";
 import type { DiaryEntry, Food, MealSlot } from "../../lib/api";
-import { MEAL_SLOTS, dayLabel, defaultSlot, portionOf, toIsoDay } from "../../lib/diary";
+import {
+  MEAL_SLOTS,
+  caffeineOf,
+  dayLabel,
+  defaultSlot,
+  portionOf,
+  toIsoDay,
+} from "../../lib/diary";
 import { formatDecimal, INVALID, parseDecimal } from "../../lib/number";
 import { type DiaryPutInput, mutationKeys } from "../../lib/offline";
 import { amountOf, portionsOf, stepPortions } from "../../lib/portions";
@@ -99,6 +106,7 @@ export function AddToDay({
         amount,
         unit: food.unit,
         values: portionOf(food.per_100, amount),
+        caffeine_mg: caffeineOf(food, amount),
         source,
         created_at: new Date().toISOString(),
       },

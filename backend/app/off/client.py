@@ -53,6 +53,7 @@ MICRO_FIELDS = {
     "phosphorus": ("phosphorus_100g", MG),
     "selenium": ("selenium_100g", UG),
     "iodine": ("iodine_100g", UG),
+    "caffeine": ("caffeine_100g", MG),  # napoje energetyczne, kawa (08.12.2026)
 }
 
 KJ_PER_KCAL = 4.184

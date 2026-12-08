@@ -258,7 +258,8 @@ def _native_micros(
     db: Session, micros: list[SupplementMicroIn], ratio: float
 ) -> dict[str, tuple[float, float]]:
     """Skład w jednostkach słownika: (w dawce, na porcję z etykiety). Nieznane: 422."""
-    units = {n.id: n.unit for n in repo.nutrients(db)}
+    # Kofeina (grupa `other`) ma własny kafelek z godziną wzięcia, nie listę suplementów.
+    units = {n.id: n.unit for n in repo.micro_nutrients(db)}
     out: dict[str, tuple[float, float]] = {}
     for micro in micros:
         if micro.nutrient_id not in units:

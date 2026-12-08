@@ -133,7 +133,7 @@ def _sessions(data: Loaded, start: dt.date, zone: ZoneInfo) -> list[core.Session
 def _micros(db: Session, end: dt.date) -> list[core.Micro]:
     start = end - dt.timedelta(days=core.WEEK_DAYS - 1)
     entries = repo.meal_entries_between(db, start, end)
-    dictionary = {n.id: n for n in repo.nutrients(db)}
+    dictionary = {n.id: n for n in repo.micro_nutrients(db)}
     coverage = micro_week(
         ({"kcal": e.kcal, "micros": e.micros} for e in entries),
         {nid: n.rda for nid, n in dictionary.items()},

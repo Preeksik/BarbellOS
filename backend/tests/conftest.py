@@ -47,6 +47,8 @@ def db_factory():
             [
                 Nutrient(id="calcium", name_pl="Wapń", unit="mg", grp="mineral", rda=800),
                 Nutrient(id="vit_c", name_pl="Witamina C", unit="mg", grp="vitamin", rda=80),
+                # Kofeina (08.12.2026): w słowniku, ale nie jest witaminą ani minerałem.
+                Nutrient(id="caffeine", name_pl="Kofeina", unit="mg", grp="other", rda=None),
             ]
         )
         db.commit()

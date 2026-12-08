@@ -5,6 +5,7 @@ do sumy dnia tak samo jak jedzenie, a zapis działa bez sieci jak każdy wpis. T
 tylko to, czego dziennik jeszcze nie ma: ilość wypitych płynów i listę napojów do wyboru.
 """
 
+import datetime as dt
 import uuid
 from collections.abc import Iterable, Mapping
 
@@ -28,6 +29,26 @@ WATER_PER_100: dict[str, float] = {
 }
 
 RECENT_DRINKS_LIMIT = 8
+
+# Cel płynów (08.12.2026), [ZAŁOŻENIE]: 35 ml na kg masy ciała, popularna reguła 30–35 ml/kg.
+# Liczą się napoje, nie woda z jedzenia. Trening i upał zwiększają potrzebę; to punkt
+# odniesienia, nie zalecenie. W tygodniu startowym celu nie ma: płyny są w szablonie
+# użytkownika (AGENTS.md, zasada 9).
+GOAL_ML_PER_KG = 35.0
+GOAL_STEP_ML = 100.0
+
+
+def fluid_goal_ml(body_kg: float) -> float:
+    """Cel płynów z masy ciała, zaokrąglony do 100 ml (86,4 kg -> 3000 ml)."""
+    return round(body_kg * GOAL_ML_PER_KG / GOAL_STEP_ML) * GOAL_STEP_ML
+
+
+def meet_week_days_before(day: dt.date, meet: dt.date | None, last_days: int) -> int | None:
+    """Ile dni przed startem jest `day`, gdy należy do tygodnia startowego; inaczej None."""
+    if meet is None:
+        return None
+    before = (meet - day).days
+    return before if 0 <= before <= last_days else None
 
 
 def fluids_ml(entries: Iterable[Mapping]) -> float:

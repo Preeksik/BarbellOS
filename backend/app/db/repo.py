@@ -16,6 +16,7 @@ from app.core.search import Candidate, words
 from app.core.targets import TargetRow
 from app.db.models import (
     AiRun,
+    CaffeineDose,
     DailyTarget,
     Food,
     FoodNutrient,
@@ -124,6 +125,14 @@ def nutrient_ids(db: Session) -> set[str]:
 
 def nutrients(db: Session) -> list[Nutrient]:
     return list(db.scalars(select(Nutrient)))
+
+
+MICRO_GROUPS = ("vitamin", "mineral")
+
+
+def micro_nutrients(db: Session) -> list[Nutrient]:
+    """Witaminy i minerały: bez kofeiny (grupa `other`), która ma własny kafelek (08.12.2026)."""
+    return list(db.scalars(select(Nutrient).where(Nutrient.grp.in_(MICRO_GROUPS))))
 
 
 def set_food_micros(
@@ -380,6 +389,33 @@ def water_food(db: Session) -> Food:
         food = find_food_by_client_id(db, WATER_CLIENT_ID)
         assert food is not None
     return food
+
+
+def caffeine_doses_for_day(db: Session, day: date) -> list[CaffeineDose]:
+    """Tabletki i inne dawki kofeiny dnia, od najwcześniejszej."""
+    return list(
+        db.scalars(
+            select(CaffeineDose).where(CaffeineDose.date == day).order_by(CaffeineDose.taken_at)
+        )
+    )
+
+
+def save_caffeine_dose(
+    db: Session, dose_id: uuid.UUID, day: date, taken_at: datetime, mg: float, name: str
+) -> CaffeineDose:
+    """Dodaje dawkę albo ją zmienia (UUID z telefonu: powtórka niczego nie dubluje)."""
+    dose = db.get(CaffeineDose, dose_id)
+    if dose is None:
+        dose = CaffeineDose(id=dose_id)
+        db.add(dose)
+    dose.date, dose.taken_at, dose.mg, dose.name = day, taken_at, mg, name
+    db.commit()
+    return dose
+
+
+def delete_caffeine_dose(db: Session, dose_id: uuid.UUID) -> None:
+    db.execute(delete(CaffeineDose).where(CaffeineDose.id == dose_id))
+    db.commit()
 
 
 def drink_entries(db: Session, limit: int = 200) -> list[MealEntry]:

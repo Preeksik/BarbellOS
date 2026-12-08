@@ -42,6 +42,7 @@ import {
 } from "../../lib/targets";
 import { formatGrams, formatKcal } from "../diet/macros";
 import { SaveMealForm } from "../diet/SaveMealForm";
+import { CaffeineCard } from "./CaffeineCard";
 import { DishRow } from "./DishRow";
 import { EntryEditor } from "./EntryEditor";
 import { EntryMacros } from "./EntryMacros";
@@ -309,6 +310,7 @@ export function DiaryPage({
             onEdit={setEditingId}
             onOther={() => onAdd(DRINKS)}
           />
+          <CaffeineCard day={day} data={diary.data} />
         </>
       ) : (
         <section className="card">

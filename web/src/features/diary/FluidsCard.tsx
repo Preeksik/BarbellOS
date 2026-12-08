@@ -1,13 +1,27 @@
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { type FormEvent, useState } from "react";
-import { type DiaryDay, type DiaryEntry, type DrinkOption, api } from "../../lib/api";
-import { DRINKS, drinkGroups, formatFluids, portionOf, sumValues } from "../../lib/diary";
+import {
+  type DiaryDay,
+  type DiaryEntry,
+  type DrinkOption,
+  type FluidGoal,
+  api,
+} from "../../lib/api";
+import {
+  DRINKS,
+  caffeineOf,
+  drinkGroups,
+  formatFluids,
+  portionOf,
+  sumValues,
+} from "../../lib/diary";
 import { MAX_AMOUNT } from "../../lib/dishes";
 import { formatDecimal, parseDecimal } from "../../lib/number";
 import {
   DRINKS_QUERY_KEY,
   type DiaryDeleteInput,
   type DiaryPutInput,
+  fluidGoalQueryKey,
   mutationKeys,
 } from "../../lib/offline";
 import { formatKcal } from "../diet/macros";
@@ -45,6 +59,11 @@ export function FluidsCard({
     queryKey: DRINKS_QUERY_KEY,
     queryFn: () => api.get<DrinkOption[]>("/api/foods/drinks"),
   });
+  // Cel z masy ciała liczy serwer; w tygodniu startowym celu nie ma (szablon użytkownika).
+  const goal = useQuery({
+    queryKey: fluidGoalQueryKey(day),
+    queryFn: () => api.get<FluidGoal>(`/api/diary/fluid-goal/${day}`),
+  });
   const options = drinks.data ?? [];
   const [foodId, setFoodId] = useState<number | null>(null);
   const chosen = options.find((o) => o.food.id === foodId) ?? options[0] ?? null;
@@ -60,6 +79,8 @@ export function FluidsCard({
     mutationKey: mutationKeys.diaryDelete,
   });
 
+  const drunk = data.fluids_ml ?? 0;
+  const goalMl = goal.data?.goal_ml ?? null;
   const groups = drinkGroups(data.entries);
   const kcal = data.by_slot[DRINKS]?.kcal ?? 0;
   const unit = chosen?.food.unit ?? "ml";
@@ -76,6 +97,7 @@ export function FluidsCard({
       amount,
       unit: chosen.food.unit,
       values: portionOf(chosen.food.per_100, amount),
+      caffeine_mg: caffeineOf(chosen.food, amount),
       source: "manual",
       created_at: new Date().toISOString(),
     };
@@ -88,8 +110,24 @@ export function FluidsCard({
     <section className="card fluids" aria-label="Płyny">
       <div className="fluidhead">
         <h2>Płyny</h2>
-        <p className="fluidtotal">{formatFluids(data.fluids_ml ?? 0)}</p>
+        <p className="fluidtotal">
+          {formatFluids(drunk)}
+          {goalMl != null && <span className="of"> / {formatFluids(goalMl)}</span>}
+        </p>
       </div>
+      {goalMl != null && (
+        <div
+          className="bar fluidbar"
+          role="progressbar"
+          aria-label="Płyny względem celu"
+          aria-valuemin={0}
+          aria-valuemax={goalMl}
+          aria-valuenow={Math.round(drunk)}
+        >
+          <div style={{ width: `${Math.min(drunk / goalMl, 1) * 100}%` }} />
+        </div>
+      )}
+      {goal.data && <p className="fluidnote">{goalText(goal.data, drunk)}</p>}
       {kcal > 0 && (
         <p className="fluidnote">
           w tym {formatKcal(kcal)} kcal z napojów, liczone do dnia
@@ -248,6 +286,14 @@ export function FluidsCard({
       )}
     </section>
   );
+}
+
+/** Podpis pod paskiem: ile zostało (albo że cel osiągnięty) i skąd cel. */
+function goalText(goal: FluidGoal, drunk: number): string {
+  if (goal.goal_ml == null) return goal.note;
+  const left = goal.goal_ml - drunk;
+  const state = left > 0 ? `Zostało ${formatFluids(left)}.` : "Cel osiągnięty.";
+  return `${state} Cel: ${goal.note}`;
 }
 
 /** Godzina wpisu na zegarze telefonu, np. „08:15”. */

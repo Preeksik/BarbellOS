@@ -1,6 +1,8 @@
-# BarbellOS — dokumentacja techniczna v0.39
+# BarbellOS — dokumentacja techniczna v0.40
 
 Stan: 26.11.2026.
+
+Zmiany w v0.40: cel płynów z paskiem w kafelku „Płyny” (35 ml na kg masy ciała, bez celu w tygodniu startowym, 4.13); kafelek „Kofeina” pod Płynami: suma dnia z napojów i jedzenia, tabletki z kofeiną z godziną, ostatnia kofeina i granice EFSA do wiadomości (4.14).
 
 Zmiany w v0.39: w Diecie pod każdym produktem i daniem B/W/T obok ilości, suma kcal posiłku duża jak jego nazwa (4.5); kafelek „Płyny” na dole Diety z szybkim dodawaniem napoju, a kalorie napojów liczą się do dnia (4.13).
 
@@ -324,7 +326,19 @@ Kafelek na samym dole Diety (widok „Dzień”): u góry suma wypitych płynów
 - **Woda** to produkt zakładany przez serwer przy pierwszym otwarciu listy (`repo.water_food`, stały `client_id`, więc nigdy dwa razy): 0 kcal i 0 makro, sól 0,01 g na 100 ml jak woda z kranu w tabelach USDA (`reference`). Ma ustawione `fdc_checked_at`, więc automat witamin jej nie szuka; wpisy bez kalorii nie trafiają też na listę braków witamin w tygodniu (`micro_gaps`).
 - **Lista napojów** (`GET /api/foods/drinks`): woda zawsze pierwsza, potem do 7 ostatnio pitych napojów, każdy raz, z ilością z ostatniego razu, która staje się podpowiedzią. „Inny napój…” otwiera zwykłe dodawanie (wyszukiwarka, skan kodu, opis AI) do „Napojów”; taki napój jest potem na liście. Przy produktach w ml przyciski szybkiej ilości to 200, 250, 330 i 500.
 - **Wiersze:** ten sam napój wypity kilka razy to jeden wiersz („4 × · 1,33 l”); stuknięcie rozwija pojedyncze wpisy z godziną, a stuknięcie wpisu otwiera zmianę ilości, przeniesienie albo usunięcie. Po dodaniu jest „Cofnij”.
-- Celu płynów na razie nie ma.
+- **Cel płynów** (od 08.12.2026, `GET /api/diary/fluid-goal/{dzień}`): 35 ml na kg masy ciała, zaokrąglone do 100 ml (`core/fluids.py`, `fluid_goal_ml`). Masa to trend z pomiarów z 35 dni do tego dnia, jak w Profilu (6.4); bez pomiarów masa z Profilu, a bez niej celu nie ma i kafelek prosi o ważenie. W kafelku: „1,58 l / 3 l”, pasek do celu i „Zostało X” albo „Cel osiągnięty”, z dopiskiem, skąd cel. Osobny endpoint, bo masa wymaga wczytania planu (ważenia przy treningu), a dziennik ma zostać lekki.
+- **Tydzień startowy** (7 dni przed startem i dzień startu, jak w 7.4): celu nie ma, bo woda w tym tygodniu to protokół, a zasada 9 zabrania go liczyć. Kafelek pokazuje tekst „Płyny” z szablonu `meet_week` na ten dzień, a gdy pole jest puste, odsyła do szablonu.
+
+### 4.14 Kofeina (od 08.12.2026)
+
+Kafelek pod Płynami (widok „Dzień”): suma kofeiny dnia w mg z paskiem do 400 mg, godzina ostatniej kofeiny („Ostatnia o 16:30, 2 h temu”), lista źródeł z godzinami i szybkie dodanie tabletki.
+
+- **Kofeina w produkcie** to składnik słownika `caffeine` (mg na 100 g lub 100 ml, grupa `other`, bez normy). Dzięki temu idzie tą samą drogą co mikroskładniki: zapisuje się we wpisie (`meal_entry.micros`) i jest zamrożona, skaluje się przy zmianie ilości, kopiuje się z daniem, a nowa wartość w produkcie uzupełnia wcześniejsze wpisy bez kofeiny (jak witaminy w 4.2). Wpis bez danych o kofeinie ma `caffeine_mg = null` i nie liczy się jako zero.
+- **Skąd wartość:** Open Food Facts (`caffeine_100g`, g → mg), USDA (składnik 262), szacunek modelu dla posiłku ze zdjęcia lub opisu (pole `caffeine`; 0, gdy składnik jej nie ma) oraz pole „Kofeina” w „Popraw według etykiety” (źródło `label`; puste pole usuwa wartość). Napoje energetyczne podają kofeinę na etykiecie, zwykle 32 mg na 100 ml.
+- **Tabletki** to osobna tabela `caffeine_dose` z godziną wzięcia, bo tabletka nie ma kalorii i nie jest produktem: `PUT /api/diary/caffeine/{uuid}` (UUID z telefonu, powtórka niczego nie psuje) i `DELETE` (usunięcie nieistniejącej też zwraca 204). Dawka od 0 do 1000 mg (granica literówki), godzina zawsze ze strefą. Formularz pamięta ostatnią dawkę na telefonie, ma przyciski 100 i 200 mg, godzinę domyślnie „teraz” i „Cofnij” po dodaniu. Zapisy są w kolejce offline (`caffeinePut`, `caffeineDelete`), z podglądem do czasu odpowiedzi (`web/src/lib/diary.ts`).
+- **Suma i ostatnia kofeina** liczy serwer (`core/caffeine.py`, `caffeine_day`), pole `caffeine` w `GET /api/diary/{dzień}`. Godzina wpisu to chwila jego dodania, więc liczy się tylko wtedy, gdy wpis dodano tego samego dnia (czas lokalny); kawa dopisana do wczoraj liczy się do sumy wczoraj, ale nie ustawia godziny.
+- **Granice EFSA** (opinia z 2015 r., zdrowi dorośli): do 400 mg dziennie i do 200 mg naraz; kafelek pokazuje przekroczenie na żółto. To informacja, nie zalecenie dawki: aplikacja nie podpowiada, ile wziąć.
+- Kofeina nie jest witaminą: nie ma jej w widoku tygodnia (4.11), w komentarzach Coacha ani w składzie suplementów (`repo.micro_nutrients` bierze tylko witaminy i minerały). W karcie produktu jest osobnym wierszem tabeli na 100 g.
 
 ### 4.11 Widok tygodnia
 
@@ -787,7 +801,8 @@ Zakładka „Zdrowie”, logika w `core/meet_weight.py`, pomiary w `services/wei
 ## 8. Model danych (Postgres, szkic)
 
 ```sql
-nutrient(id TEXT PK, name_pl, unit, grp, rda)          -- tylko mikroskładniki
+nutrient(id TEXT PK, name_pl, unit, grp, rda)          -- mikroskładniki: grp 'vitamin' | 'mineral',
+                                                       -- 'other' = kofeina (bez normy, 4.14)
 
 food(id PK, kind,                 -- 'packaged' | 'generic' | 'recipe'
      barcode UNIQUE NULL, name, name_en NULL, brand, category, serving_g,
@@ -850,6 +865,7 @@ coach_settings(id PK = 1, share_health)            -- zgoda na masę ciała w ko
 body_weight(date PK, kg, updated_at)               -- poranna waga wpisana ręcznie (7.4)
 meet_week(id PK = 1, threshold_percent, days JSONB, updated_at)   -- szablon tygodnia startowego
 meet_week_check(date, field, PRIMARY KEY(date, field))            -- wiersz = odhaczone
+caffeine_dose(id UUID PK, date, taken_at, mg, name, created_at)   -- tabletki z kofeiną (4.14)
 ```
 
 **Historia spożycia jest zamrożona.** Wpis w `meal_entry` przechowuje wartości policzone w chwili zapisu. Poprawienie produktu albo zmiana przepisu działa od tej pory w przód i nie zmienia dziennika wstecz. Gdy produkt miał zwykły błąd w danych, dostępna jest jawna akcja „przelicz wpisy od daty" — świadoma decyzja, a nie efekt uboczny edycji. `food_id` może być pusty dla składników ze zdjęcia, których nie udało się dopasować.

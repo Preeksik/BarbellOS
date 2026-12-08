@@ -55,3 +55,18 @@ Opis w dokumentacji 4.5 i 4.13.
 5. Z listy napojów wybierz „Inny napój…”: otwiera się „Dodaj do: Napoje”. Zeskanuj puszkę napoju (np. energetyka z cukrem) i dodaj 500 ml. Po powrocie napój jest w kafelku z kcal i B/W/T, a „w tym … kcal z napojów” i suma kcal dnia na górze Diety oraz na „Dziś” zawierają jego kalorie. Przy następnym otwarciu ten napój jest na liście wyboru z ilością 500.
 6. Tryb samolotowy: dodaj wodę. Suma rośnie od razu, wiersz ma „czeka na wysłanie”. Wyłącz tryb samolotowy: znacznik znika, suma zostaje.
 7. Jasny motyw: kafelek czytelny, pola widoczne.
+
+
+## Cel płynów i kofeina (08.12.2026): co sprawdzić na iPhonie
+
+Opis w dokumentacji 4.13 i 4.14.
+
+1. „Nowa wersja aplikacji” → stuknij. W kafelku „Płyny” u góry „X l / Y l”, pod spodem pasek i „Zostało … Cel: 35 ml na kg masy ciała (… kg, trend z pomiarów)”. Cel odpowiada Twojej masie (np. przy 86 kg ok. 3 l). Dodaj wodę: pasek i „Zostało” zmieniają się od razu.
+2. Pod Płynami kafelek „Kofeina”. Ustaw 200 mg i godzinę (pole godziny otwiera kółka iOS), stuknij „+ Tabletka”: suma rośnie o 200, na liście jest „Tabletka z kofeiną” z godziną i „Usuń”, pod formularzem „Dodano: … Cofnij”. „Cofnij” i „Usuń” zdejmują tabletkę.
+3. Wpisz inną dawkę (np. 150), dodaj, usuń. Przy następnym otwarciu pole ma 150 (aplikacja pamięta ostatnią dawkę). „Teraz” ustawia bieżącą godzinę.
+4. Monster albo inny energetyk: otwórz produkt → „Popraw według etykiety”, wpisz „Kofeina” 32 (mg na 100 ml), zapisz. Wcześniejsze wpisy tego napoju dostają kofeinę (bez zmiany kalorii), w kafelku Kofeina pojawia się wiersz z mg. Karta produktu ma wiersz „Kofeina 32 mg”.
+5. Dodaj 500 ml tego napoju w Płynach: kofeina rośnie o 160 mg, „Ostatnia o …” pokazuje godzinę dodania.
+6. Powyżej 400 mg pasek robi się żółty i pojawia się „Ponad 400 mg dziennie.”; tabletka powyżej 200 mg daje „Jedna dawka ponad 200 mg naraz.”
+7. Tryb samolotowy: dodaj tabletkę, potem ją usuń. Suma zmienia się od razu, po włączeniu sieci zostaje tak samo. Zamknij i otwórz aplikację bez sieci: kafelek pokazuje ostatni stan.
+8. Jeśli masz ustawiony start: dzień z tygodnia startowego (7 dni przed startem) nie ma celu płynów, tylko tekst z szablonu tygodnia startowego.
+9. Jasny motyw: oba kafelki czytelne, pasek kofeiny widoczny.

@@ -373,6 +373,23 @@ class HealthSample(Base):
     )
 
 
+class CaffeineDose(Base):
+    """Kofeina poza dziennikiem, np. tabletka przed treningiem (08.12.2026).
+
+    Kofeina z napojów i jedzenia jest w `meal_entry.micros`; tu tylko dawki wpisane w mg.
+    UUID nadaje telefon, więc powtórka z kolejki offline nie dubluje dawki.
+    """
+
+    __tablename__ = "caffeine_dose"
+
+    id: Mapped[uuid.UUID] = mapped_column(Uuid, primary_key=True)
+    date: Mapped[date] = mapped_column(Date, index=True)  # dzień według zegara telefonu
+    taken_at: Mapped[datetime] = mapped_column(TZDateTime)  # godzina wzięcia, nie zapisu
+    mg: Mapped[float]
+    name: Mapped[str] = mapped_column(String(60))
+    created_at: Mapped[datetime] = mapped_column(TZDateTime, default=utcnow)
+
+
 class BodyWeight(Base):
     """Poranna waga wpisana ręcznie. Ma pierwszeństwo przed Apple Zdrowie."""
 

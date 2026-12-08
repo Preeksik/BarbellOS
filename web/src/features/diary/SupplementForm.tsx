@@ -35,7 +35,8 @@ export function SupplementForm({
 }) {
   const nutrients = useNutrients();
   const queryClient = useQueryClient();
-  const known = nutrients.data ?? [];
+  // Kofeina ma własny kafelek z godziną (08.12.2026); serwer odrzuca ją w suplemencie.
+  const known = (nutrients.data ?? []).filter((n) => n.group !== "other");
   const [name, setName] = useState(current?.name ?? "");
   const [dose, setDose] = useState(current?.dose ?? "");
   const [once, setOnce] = useState(Boolean(current?.only_on));
