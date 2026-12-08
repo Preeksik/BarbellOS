@@ -1,6 +1,8 @@
-# BarbellOS — dokumentacja techniczna v0.40
+# BarbellOS — dokumentacja techniczna v0.41
 
 Stan: 26.11.2026.
+
+Zmiany w v0.41: przełożenie treningu na inny dzień, np. D1 z poniedziałku na wtorek; kolejny trening, który wypadłby tego samego dnia, przesuwa się sam (5.4). Cel płynów w dzień treningowy większy o 500 ml na godzinę treningu z planu (4.13).
 
 Zmiany w v0.40: cel płynów z paskiem w kafelku „Płyny” (35 ml na kg masy ciała, bez celu w tygodniu startowym, 4.13); kafelek „Kofeina” pod Płynami: suma dnia z napojów i jedzenia, tabletki z kofeiną z godziną, ostatnia kofeina i granice EFSA do wiadomości (4.14).
 
@@ -326,7 +328,8 @@ Kafelek na samym dole Diety (widok „Dzień”): u góry suma wypitych płynów
 - **Woda** to produkt zakładany przez serwer przy pierwszym otwarciu listy (`repo.water_food`, stały `client_id`, więc nigdy dwa razy): 0 kcal i 0 makro, sól 0,01 g na 100 ml jak woda z kranu w tabelach USDA (`reference`). Ma ustawione `fdc_checked_at`, więc automat witamin jej nie szuka; wpisy bez kalorii nie trafiają też na listę braków witamin w tygodniu (`micro_gaps`).
 - **Lista napojów** (`GET /api/foods/drinks`): woda zawsze pierwsza, potem do 7 ostatnio pitych napojów, każdy raz, z ilością z ostatniego razu, która staje się podpowiedzią. „Inny napój…” otwiera zwykłe dodawanie (wyszukiwarka, skan kodu, opis AI) do „Napojów”; taki napój jest potem na liście. Przy produktach w ml przyciski szybkiej ilości to 200, 250, 330 i 500.
 - **Wiersze:** ten sam napój wypity kilka razy to jeden wiersz („4 × · 1,33 l”); stuknięcie rozwija pojedyncze wpisy z godziną, a stuknięcie wpisu otwiera zmianę ilości, przeniesienie albo usunięcie. Po dodaniu jest „Cofnij”.
-- **Cel płynów** (od 08.12.2026, `GET /api/diary/fluid-goal/{dzień}`): 35 ml na kg masy ciała, zaokrąglone do 100 ml (`core/fluids.py`, `fluid_goal_ml`). Masa to trend z pomiarów z 35 dni do tego dnia, jak w Profilu (6.4); bez pomiarów masa z Profilu, a bez niej celu nie ma i kafelek prosi o ważenie. W kafelku: „1,58 l / 3 l”, pasek do celu i „Zostało X” albo „Cel osiągnięty”, z dopiskiem, skąd cel. Osobny endpoint, bo masa wymaga wczytania planu (ważenia przy treningu), a dziennik ma zostać lekki.
+- **Cel płynów** (od 08.12.2026, `GET /api/diary/fluid-goal/{dzień}`): 35 ml na kg masy ciała, zaokrąglone do 100 ml (`core/fluids.py`, `fluid_goal_ml`). Masa to trend z pomiarów z 35 dni do tego dnia, jak w Profilu (6.4); bez pomiarów masa z Profilu, a bez niej celu nie ma i kafelek prosi o ważenie. W kafelku: „1,58 l / 3 l”, pasek do celu i „Zostało X” albo „Cel osiągnięty”, z dopiskiem, skąd cel. Osobny endpoint, bo masa i treningi dnia wymagają wczytania planu, a dziennik ma zostać lekki.
+- **Dzień treningowy** (od 08.12.2026, decyzja właściciela: inna potrzeba niż w dzień wolny): do celu dochodzi 500 ml na godzinę treningu z planu (pole `minutes`, sesja bez czasu liczy się jak godzina), zaokrąglone do 50 ml (`training_extra_ml`; pole `training_ml` w odpowiedzi). Przy 86 kg: dzień wolny 3 l, trening 85 min 3,7 l. 500 ml na godzinę to dolna granica zwykłych zaleceń uzupełniania potu (ok. 0,5–1 l na godzinę), bo trening siłowy poci mniej niż bieg. Który dzień jest treningowy, mówi kalendarz z przełożeniami (5.4): niezapisany trening liczy się w dniu z kalendarza, a zapisany w dniu, w którym go zrobiono (`core/season.py`, `training_on`). Dopisek w kafelku zaczyna się od „Dzień treningowy” albo „Dzień bez treningu”. Po przełożeniu albo zapisie treningu cel odświeża się sam.
 - **Tydzień startowy** (7 dni przed startem i dzień startu, jak w 7.4): celu nie ma, bo woda w tym tygodniu to protokół, a zasada 9 zabrania go liczyć. Kafelek pokazuje tekst „Płyny” z szablonu `meet_week` na ten dzień, a gdy pole jest puste, odsyła do szablonu.
 
 ### 4.14 Kofeina (od 08.12.2026)
@@ -565,6 +568,7 @@ Część 1: codzienne logowanie. Układ jak w starym pliku, w tokenach „Kredy�
 - **Ćwiczenie**: zalecenie z planu, ciężar (z TM fazy albo `fixed_kg`, przy singlu „≈”), talerze na stronę z zaciskami albo bez, wskazówka techniczna, przy akcesoriach „Ostatnio” (najpierw z tej samej siłowni). Wpis to kg, powtórzenia i RPE na całe ćwiczenie, jak w starym pliku. „Odhacz” przy serii bez ciężaru wpisuje ciężar z planu. e1RM pokazuje się po zapisie (liczy serwer).
 - **Arkusz podejść** (test, zawody, od 26.11.2026): przy każdym podejściu ciężar z planu (z maksu do podejść), ciężar, RPE i „zaliczone / spalone”; pod bojem podpowiedź trzeciego podejścia po drugim; na dole najlepsze zaliczone, suma i punkty IPF GL (masa ciała z sesji, bez wpisu domyślna z planu).
 - **Sesja**: siłownia (podpowiedzi z dziennika), masa ciała rano, notatka.
+- **Przełożenie treningu** (od 08.12.2026): pod datą sesji „Przełóż trening” → „Na dziś”, „Na jutro” albo inny dzień, najwyżej 6 dni od daty z planu. Zapisuje się tylko ta decyzja (`session_move`); kalendarz układa resztę (`core/season.py`, `apply_moves`): trening po przełożonym, który wypadłby tego samego dnia albo wcześniej, przesuwa się na dzień po nim, i tak dalej, aż któryś ma wolny dzień. Przy planie pn/wt/czw/pt/sob D1 przełożony na wtorek spycha D2 na środę, a D3 zostaje w czwartek. Kolejność z planu zostaje (trening musi wypaść po poprzednim), a test i zawody mają stałą datę: nie da się ich przełożyć ani zepchnąć. Sesja pokazuje „Przełożony z pon 7.12” z „Wróć do dnia z planu” albo „Przesunięty z …, bo wcześniejszy trening przełożono”; cofnięcie przełożenia cofa też przesunięcia. Przełożyć można tylko niezaczęty trening (zaczęty ma już dzień zapisu). Kalendarz z przełożeniami widzą wszystkie widoki: oś i dni tygodnia, „Dziś”, Coach, masa ciała z sesji i cel płynów (4.13). Ramy tygodnia (pn–nd) się nie zmieniają.
 - **Sprzęt** (Profil → „Trening”, od 25.11.2026): największy talerz na siłowni, 25 kg (domyślnie) albo 20 kg (np. siłownia bez dwudziestek piątek), i zaciski 2 × 2,5 kg. Talerze na stronę liczy serwer z tych ustawień (`GET/PUT /api/training/equipment`, zapis przez kolejkę offline). Import planu ich nie zmienia.
 - **Pierwszy tydzień fazy**: karta z obecnymi TM i podpowiedzią z dziennika (zaliczone podejścia, a bez nich single z RPE ≥ 7 z poprzedniej fazy, w dół do 2,5 kg). „Zastosuj” wpisuje podpowiedź jako TM fazy.
 - Bez planu w bazie zakładka prosi o plik. Z planem wgranie nowej wersji jest w Profilu → „Trening” → „Plan treningowy” (od 26.11.2026, z nazwą wgranego planu) i jako „Wczytaj plan z pliku” na dole Treningu. Import przyjmuje sam plan albo `{ plan, settings, logs }` (dziennik i ustawienia w formacie starego pliku). Sesje z pliku zastępują te same sesje w bazie, pozostałe zostają, więc import można powtórzyć. Plik z planem i dziennikiem jest osobisty i nie trafia do repo.
@@ -574,6 +578,7 @@ API (`backend/app/api/training.py`, logika w `core/season.py` i `core/training.p
 - `GET /api/training/season?today=` — oś sezonu, nagłówek, sesja do pokazania; bez planu `plan_name: null`.
 - `GET /api/training/week/{indeks}` — tydzień z sesjami, ciężarami, talerzami, e1RM, „ostatnio”, kartą nowej fazy i listą siłowni.
 - `PUT /api/training/sessions/{klucz}/entries/{indeks}` — wpis ćwiczenia w całości (pusty usuwa); `PUT /api/training/sessions/{klucz}` — siłownia, masa ciała, notatka. Oba idempotentne, przez kolejkę offline (`trainingEntry`, `trainingSession`, jedna kolejka `training`).
+- `PUT /api/training/sessions/{klucz}/date` — przełożenie (`{date}`; data z planu cofa przełożenie; 422 z powodem, gdy się nie da). Idempotentne, przez kolejkę offline (`trainingMove`); podgląd zmienia datę tej sesji, przesunięcie kolejnych liczy serwer. Sesja ma pola `moved_from` i `pushed`.
 - `PUT /api/training/plan` — import (wymaga sieci).
 
 Zgodność z oryginałem: kalendarz, statusy, punkty e1RM, sugestie TM, „ostatnio”, siłownie, ciężary wszystkich pozycji i wybór sesji porównane z kodem JavaScript żywego planu na prawdziwym dzienniku, w czterech scenariuszach (także z dodanym i usuniętym tygodniem): zero różnic. Testy w repo używają sztucznego planu (`backend/tests/training_plan.py`).
@@ -847,6 +852,8 @@ meal_template_item(meal_id, position, food_id, amount,   -- skład: produkty i i
 
 plan(id PK, name, data JSONB)                    -- zawartość plan_amp_2027.json
 plan_settings(plan_id PK, tm JSONB, meet_date, adj JSONB, collars, plates_25)
+session_move(plan_id, session_key, date, updated_at,
+             PRIMARY KEY(plan_id, session_key))  -- przełożony trening (5.4); kolejne przesuwa kod
 session_log(plan_id, session_key, gym, bodyweight, note, updated_at,
             PRIMARY KEY(plan_id, session_key))   -- np. 't03-D2'
 set_log(plan_id, session_key, ex_index, kg, reps, rpe, done, ok,

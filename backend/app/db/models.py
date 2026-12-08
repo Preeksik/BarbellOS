@@ -338,6 +338,23 @@ class SessionLog(Base):
     )
 
 
+class SessionMove(Base):
+    """Przełożony trening (08.12.2026): sesja planu w innym dniu niż w kalendarzu.
+
+    Zapisana jest tylko decyzja użytkownika; kolejne sesje, które wypadłyby tego samego
+    dnia albo wcześniej, przesuwa `core/season.py` (`apply_moves`) przy budowie kalendarza.
+    """
+
+    __tablename__ = "session_move"
+
+    plan_id: Mapped[int] = mapped_column(
+        ForeignKey("plan.id", ondelete="CASCADE"), primary_key=True
+    )
+    session_key: Mapped[str] = mapped_column(String(16), primary_key=True)
+    date: Mapped[date] = mapped_column(Date)
+    updated_at: Mapped[datetime] = mapped_column(TZDateTime, default=utcnow, onupdate=utcnow)
+
+
 class SetLog(Base):
     __tablename__ = "set_log"
 

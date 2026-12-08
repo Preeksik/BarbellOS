@@ -6,6 +6,7 @@ tylko to, czego dziennik jeszcze nie ma: ilość wypitych płynów i listę napo
 """
 
 import datetime as dt
+import math
 import uuid
 from collections.abc import Iterable, Mapping
 
@@ -31,16 +32,38 @@ WATER_PER_100: dict[str, float] = {
 RECENT_DRINKS_LIMIT = 8
 
 # Cel płynów (08.12.2026), [ZAŁOŻENIE]: 35 ml na kg masy ciała, popularna reguła 30–35 ml/kg.
-# Liczą się napoje, nie woda z jedzenia. Trening i upał zwiększają potrzebę; to punkt
-# odniesienia, nie zalecenie. W tygodniu startowym celu nie ma: płyny są w szablonie
-# użytkownika (AGENTS.md, zasada 9).
+# Liczą się napoje, nie woda z jedzenia. Upał zwiększa potrzebę; to punkt odniesienia,
+# nie zalecenie. W tygodniu startowym celu nie ma: płyny są w szablonie użytkownika
+# (AGENTS.md, zasada 9).
 GOAL_ML_PER_KG = 35.0
 GOAL_STEP_ML = 100.0
+# Dzień treningowy (08.12.2026, decyzja właściciela: inna potrzeba niż w dzień wolny),
+# [ZAŁOŻENIE]: do celu dochodzi 500 ml na godzinę treningu z planu. To dolna granica
+# zwykłych zaleceń uzupełniania potu (ok. 0,5–1 l na godzinę wysiłku); trening siłowy
+# poci mniej niż bieg. Sesja bez czasu w planie liczy się jak godzina.
+TRAINING_ML_PER_HOUR = 500.0
+TRAINING_STEP_ML = 50.0
+DEFAULT_SESSION_MINUTES = 60
 
 
-def fluid_goal_ml(body_kg: float) -> float:
-    """Cel płynów z masy ciała, zaokrąglony do 100 ml (86,4 kg -> 3000 ml)."""
-    return round(body_kg * GOAL_ML_PER_KG / GOAL_STEP_ML) * GOAL_STEP_ML
+def _round_to(value: float, step: float) -> float:
+    """Zaokrąglenie do kroku, połówka w górę (`round` w Pythonie idzie do parzystej)."""
+    return math.floor(value / step + 0.5) * step
+
+
+def training_extra_ml(minutes: Iterable[int | float | None]) -> float:
+    """Dodatek na treningi dnia: 500 ml na godzinę każdej sesji (bez czasu: godzina),
+    zaokrąglony do 50 ml (85 min -> 700 ml)."""
+    total = sum(m if m and m > 0 else DEFAULT_SESSION_MINUTES for m in minutes)
+    return _round_to(total / 60 * TRAINING_ML_PER_HOUR, TRAINING_STEP_ML)
+
+
+def fluid_goal_ml(body_kg: float, extra_ml: float = 0.0) -> float:
+    """Cel płynów z masy ciała i dodatku na trening, zaokrąglony do 100 ml.
+
+    86,4 kg bez treningu -> 3000 ml; z treningiem 90 min (+750 ml) -> 3800 ml.
+    """
+    return _round_to(body_kg * GOAL_ML_PER_KG + extra_ml, GOAL_STEP_ML)
 
 
 def meet_week_days_before(day: dt.date, meet: dt.date | None, last_days: int) -> int | None:

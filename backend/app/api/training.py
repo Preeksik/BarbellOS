@@ -21,7 +21,7 @@ from app.api.deps import require_user
 from app.core import meet
 from app.core import season as core
 from app.core.training import attempts_for, round_to_step
-from app.db.models import Plan, PlanSettings, SessionLog, SetLog, utcnow
+from app.db.models import Plan, PlanSettings, SessionLog, SessionMove, SetLog, utcnow
 from app.db.session import get_db
 
 router = APIRouter(prefix="/api/training", tags=["training"], dependencies=[Depends(require_user)])
@@ -52,6 +52,12 @@ class SessionIn(BaseModel):
     gym: str | None = Field(default=None, max_length=64)
     bodyweight: float | None = Field(default=None, gt=20, lt=400)
     note: str | None = Field(default=None, max_length=5000)
+
+
+class MoveIn(BaseModel):
+    """Przełożenie treningu: nowy dzień. Data z planu cofa przełożenie."""
+
+    date: dt.date
 
 
 class EquipmentIn(BaseModel):
@@ -139,6 +145,8 @@ class SessionOut(BaseModel):
     log_note: str | None  # notatka użytkownika
     exercises: list[ExerciseOut]
     sheet: SheetOut | None = None  # tylko sesje z podejściami
+    moved_from: dt.date | None = None  # data z planu, gdy trening jest w innym dniu
+    pushed: bool = False  # przesunięty, bo przełożono wcześniejszy trening
 
 
 class TmSuggestion(BaseModel):
@@ -246,7 +254,13 @@ class Loaded:
         )
         meta = self.plan["meta"]
         self.meet = self.settings.meet_date or dt.date.fromisoformat(meta["default_meet_date"])
-        self.season = core.build_season(self.plan, self.meet, self.settings.adj)
+        # Kalendarz z planu (do sprawdzania przełożeń) i z przełożeniami (wszystko inne).
+        self.planned_season = core.build_season(self.plan, self.meet, self.settings.adj)
+        self.moves = {
+            m.session_key: m.date
+            for m in db.scalars(select(SessionMove).where(SessionMove.plan_id == plan.id))
+        }
+        self.season = core.apply_moves(self.planned_season, self.moves)
         self.logs: dict[str, dict] = {}
         for log in db.scalars(select(SessionLog).where(SessionLog.plan_id == plan.id)):
             self.logs[log.session_key] = {
@@ -384,6 +398,8 @@ def _session_out(data: Loaded, week: core.WeekSlot, slot: core.SessionSlot) -> S
             ExerciseOut(**_exercise_out(data, week, slot, i, ex)) for i, ex in enumerate(exercises)
         ],
         sheet=_sheet(data, slot) if any(e.get("kind") == "att" for e in exercises) else None,
+        moved_from=slot.moved_from,
+        pushed=slot.pushed,
     )
 
 
@@ -628,6 +644,30 @@ def put_session(key: str, body: SessionIn, db: Session = Depends(get_db)) -> Res
     row.bodyweight = body.bodyweight
     row.note = (body.note or "").strip() or None
     row.updated_at = utcnow()
+    db.commit()
+    return Response(status_code=204)
+
+
+@router.put("/sessions/{key}/date", status_code=204)
+def put_session_date(key: str, body: MoveIn, db: Session = Depends(get_db)) -> Response:
+    """Przełożenie treningu na inny dzień (08.12.2026). Data z planu cofa przełożenie.
+
+    Zapisuje tylko tę decyzję; kolejne sesje przesuwa kalendarz (`core.apply_moves`).
+    Powtórka niczego nie zmienia, więc zapis może czekać w kolejce offline.
+    """
+    data = Loaded(db)
+    slot = data.slot(key)
+    if errors := core.move_errors(data.planned_season, data.moves, key, body.date):
+        raise HTTPException(422, " ".join(errors))
+    planned = slot.moved_from or slot.date
+    row = db.get(SessionMove, (data.plan_row.id, key))
+    if body.date == planned:
+        if row is not None:
+            db.delete(row)
+    elif row is None:
+        db.add(SessionMove(plan_id=data.plan_row.id, session_key=key, date=body.date))
+    else:
+        row.date = body.date
     db.commit()
     return Response(status_code=204)
 

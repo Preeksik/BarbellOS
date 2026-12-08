@@ -12,7 +12,7 @@ Jeden wpis odpowiada jednemu ćwiczeniu sesji (np. „4 × 4"), tak jak w starym
 import datetime as dt
 import math
 from collections.abc import Callable, Iterable, Mapping, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 
 from app.core.training import STEP_KG, e1rm, floor_to_step, js_round, load_for, tm_for
 
@@ -21,6 +21,7 @@ BAR_KG = 20
 COLLARS_KG = 5  # para zacisków zawodniczych
 FRESH_SESSION = dt.timedelta(hours=8)  # sesja zapisana niedawno nadal jest „dzisiejsza"
 NEXT_SESSION_WINDOW_DAYS = 6
+MAX_MOVE_DAYS = 6  # przełożenie treningu najwyżej o tyle dni od daty z planu
 LIFTS = ("S", "B", "D")
 SESSION_KEY_MAX = 16  # długość kolumny session_log.session_key
 
@@ -34,8 +35,10 @@ class SessionSlot:
     key: str  # np. "t03-D2", powtórzony tydzień: "t18b-D1"
     week_index: int
     day_index: int
-    date: dt.date
+    date: dt.date  # z przełożeniem, jeśli trening przełożono
     day: Mapping  # dzień z planu: code, title, minutes, exercises, …
+    moved_from: dt.date | None = None  # data z planu, gdy trening jest w innym dniu
+    pushed: bool = False  # przesunięty, bo przełożono wcześniejszy (nie decyzja użytkownika)
 
 
 @dataclass(frozen=True)
@@ -104,6 +107,95 @@ def build_season(plan: Mapping, meet_date: dt.date, adj: Mapping | None) -> list
 
 def all_sessions(season: Sequence[WeekSlot]) -> list[SessionSlot]:
     return [s for w in season for s in w.sessions]
+
+
+def is_fixed(slot: SessionSlot) -> bool:
+    """Test i zawody (sesje z podejściami) mają stałą datę: nie przekłada się ich."""
+    return any(e.get("kind") == "att" for e in slot.day.get("exercises") or [])
+
+
+def apply_moves(season: Sequence[WeekSlot], moves: Mapping[str, dt.date]) -> list[WeekSlot]:
+    """Kalendarz z przełożonymi treningami (08.12.2026).
+
+    `moves` to decyzje użytkownika: klucz sesji i nowy dzień. Sesja po przełożonej, która
+    wypadłaby tego samego dnia albo wcześniej, przesuwa się na dzień po poprzedniej; łańcuch
+    kończy się na pierwszej sesji, która ma wolny dzień (D1 z poniedziałku na wtorek spycha
+    wtorkowy D2 na środę, a czwartkowy D3 zostaje). Bez przełożeń kalendarz jest taki jak
+    w planie, a test i zawody nigdy się nie przesuwają. Tydzień zachowuje swoje ramy dat.
+    """
+    if not moves:
+        return list(season)
+    dates: dict[str, dt.date] = {}
+    pushed: set[str] = set()
+    prev: dt.date | None = None
+    prev_changed = False
+    for slot in all_sessions(season):
+        fixed = is_fixed(slot)
+        date = slot.date if fixed else moves.get(slot.key, slot.date)
+        if prev_changed and prev is not None and date <= prev and not fixed:
+            date = prev + dt.timedelta(days=1)
+        dates[slot.key] = date
+        if date != slot.date and slot.key not in moves:
+            pushed.add(slot.key)
+        prev, prev_changed = date, date != slot.date
+    return [
+        replace(
+            week,
+            sessions=tuple(
+                replace(
+                    s,
+                    date=dates[s.key],
+                    moved_from=s.date if dates[s.key] != s.date else None,
+                    pushed=s.key in pushed,
+                )
+                for s in week.sessions
+            ),
+        )
+        for week in season
+    ]
+
+
+def _short(day: dt.date) -> str:
+    return f"{day.day}.{day.month:02d}"
+
+
+def move_errors(
+    season: Sequence[WeekSlot], moves: Mapping[str, dt.date], key: str, date: dt.date
+) -> list[str]:
+    """Czy trening `key` da się przełożyć na `date` (komunikaty po polsku).
+
+    `season` to kalendarz z planu (bez przełożeń), `moves` to obecne przełożenia.
+    Kolejność sesji z planu zostaje: trening musi wypaść po poprzednim, a przesunięte
+    kolejne nie mogą wejść na test ani zawody.
+    """
+    planned = all_sessions(season)
+    index = next((i for i, s in enumerate(planned) if s.key == key), None)
+    if index is None:
+        return [f"Nie ma sesji {key} w planie."]
+    slot = planned[index]
+    if is_fixed(slot):
+        return ["Test i zawody mają stałą datę: tego treningu nie przełożysz."]
+    if abs((date - slot.date).days) > MAX_MOVE_DAYS:
+        return [
+            f"Trening przełożysz najwyżej o {MAX_MOVE_DAYS} dni od daty z planu "
+            f"({_short(slot.date)})."
+        ]
+    after = {k: v for k, v in moves.items() if k != key}
+    if date != slot.date:
+        after[key] = date
+    moved = all_sessions(apply_moves(season, after))
+    # Poprzednia sesja nie zależy od tej (łańcuch idzie tylko w przód).
+    if index > 0 and date <= moved[index - 1].date:
+        before = moved[index - 1]
+        return [
+            f"Ten trening musi wypaść po poprzednim ({before.day['code']}, {_short(before.date)})."
+        ]
+    for j in range(index + 1, len(moved)):
+        if moved[j - 1].moved_from is None:
+            break
+        if moved[j].date <= moved[j - 1].date:
+            return ["Przełożenie zepchnęłoby kolejne treningi na test albo zawody."]
+    return []
 
 
 def plan_errors(plan: object) -> list[str]:
@@ -387,6 +479,24 @@ def performed_date(planned: dt.date, saved: dt.date | None) -> dt.date:
     if saved is not None and abs((saved - planned).days) < 7:
         return saved
     return planned
+
+
+def training_on(
+    season: Sequence[WeekSlot], logs: Logs, day: dt.date, zone: dt.tzinfo
+) -> list[SessionSlot]:
+    """Treningi danego dnia: zapisany liczy się w dniu wykonania (`performed_date`),
+    niezapisany w dniu z kalendarza, z przełożeniem."""
+    out = []
+    for slot in all_sessions(season):
+        log = logs.get(slot.key) or {}
+        when = slot.date
+        if session_status(slot.day.get("exercises") or [], log.get("entries") or {}) != "none":
+            at = log.get("at")
+            saved = at.astimezone(zone).date() if isinstance(at, dt.datetime) else None
+            when = performed_date(slot.date, saved)
+        if when == day:
+            out.append(slot)
+    return out
 
 
 def number(value: object) -> float | None:

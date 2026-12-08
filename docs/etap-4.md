@@ -54,3 +54,17 @@ Opis w dokumentacji 5.7. Potrzebny statyw i sieć (model pobiera się przy pierw
 7. Bez sieci (tryb samolotowy, przed pierwszym wczytaniem modelu): czytelny błąd zamiast zawieszenia.
 8. Film dłuższy niż 2 minuty: komunikat o przycięciu nagrania.
 9. Nagranie z aparatu prosto z przycisku (opcja „Nagraj wideo”, jeśli iOS ją pokaże) też działa i nie pyta ponownie o kamerę przy każdym wejściu.
+
+
+## Przełożenie treningu i cel płynów w dzień treningowy (08.12.2026): co sprawdzić na iPhonie
+
+Opis w dokumentacji 5.4 i 4.13.
+
+1. „Nowa wersja aplikacji” → Trening. Stuknij wczorajszy, niezrobiony trening (np. D1 z poniedziałku). Pod datą jest „Przełóż trening”.
+2. „Przełóż trening” → „Na dziś (…)”. D1 ma na przycisku dzisiejszą datę i „dziś”, w nagłówku „Przełożony z pon …” i „Wróć do dnia z planu”. Trening, który był na dziś (D2), przeszedł na jutro z dopiskiem „Przesunięty z …, bo wcześniejszy trening przełożono”. Kolejne dni z wolnym dniem pomiędzy zostają na swoich miejscach.
+3. Zakładka „Dziś”: karta Trening pokazuje przełożony D1 jako dzisiejszy.
+4. Dieta → Płyny: dziś „Dzień treningowy: … + … ml na trening D1 (… min)” i cel większy niż w dzień wolny; jutro (strzałka dnia) cel z D2, a dzień, z którego przełożono trening, ma „Dzień bez treningu”, jeśli nic innego tego dnia nie ma.
+5. „Wróć do dnia z planu”: D1 i D2 wracają na swoje dni.
+6. Pole „Inny dzień” (z siecią): dzień przed poprzednim treningiem albo dalej niż 6 dni od daty z planu daje czytelny komunikat pod formularzem, a trening zostaje na swoim dniu.
+7. Tryb samolotowy: przełóż trening. Data zmienia się od razu, po włączeniu sieci zostaje, a przesunięty kolejny pojawia się po odświeżeniu.
+8. Sesja testu albo zawodów nie ma „Przełóż trening”. Zaczęty trening (z wpisem) też nie.

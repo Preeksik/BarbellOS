@@ -10,11 +10,12 @@ import {
   type TrainingWeek,
   api,
 } from "../../lib/api";
-import { toIsoDay } from "../../lib/diary";
+import { shiftDay, toIsoDay } from "../../lib/diary";
 import { parseDecimal } from "../../lib/number";
 import {
   TRAINING_RULES_KEY,
   type TrainingEntryInput,
+  type TrainingMoveInput,
   type TrainingSessionInput,
   type TrainingTmInput,
   mutationKeys,
@@ -400,6 +401,7 @@ function SessionView({ week, session }: { week: TrainingWeek; session: TrainingS
       <section className="card sesshead">
         <h2>{session.title}</h2>
         <p className="muted">{meta.join(", ")}</p>
+        <MoveSession week={week} session={session} />
         {session.holiday && (
           <p className="warnnote">
             {session.holiday}: siłownia może być zamknięta. Przesuń ten trening o dzień.
@@ -422,6 +424,104 @@ function SessionView({ week, session }: { week: TrainingWeek; session: TrainingS
         ))}
 
       <SessionFoot week={week} session={session} />
+    </>
+  );
+}
+
+// Przełożenie najwyżej o tyle dni od daty z planu; tę samą granicę sprawdza serwer.
+const MAX_MOVE_DAYS = 6;
+
+/**
+ * Przełożenie treningu (08.12.2026): np. D1 z poniedziałku na wtorek. Kolejne treningi,
+ * które wypadłyby tego samego dnia, przesuwa serwer; test i zawody mają stałą datę.
+ * Zapis idzie przez kolejkę offline, więc działa też na siłowni bez zasięgu.
+ */
+function MoveSession({ week, session }: { week: TrainingWeek; session: TrainingSession }) {
+  const put = useMutation<void, Error, TrainingMoveInput>({ mutationKey: mutationKeys.trainingMove });
+  const today = toIsoDay(new Date());
+  const planned = session.moved_from ?? session.date;
+  const from = session.moved_from ? shortDay(session.moved_from).toLowerCase() : "";
+  const [open, setOpen] = useState(false);
+  const [other, setOther] = useState("");
+  const fixed = session.exercises.some((e) => e.kind === "att");
+  // Zaczęty albo zrobiony trening już ma swój dzień (dzień zapisu).
+  const movable = !fixed && session.status === "none";
+  const min = shiftDay(planned, -MAX_MOVE_DAYS);
+  const max = shiftDay(planned, MAX_MOVE_DAYS);
+  const quick = [
+    { label: "Na dziś", date: today },
+    { label: "Na jutro", date: shiftDay(today, 1) },
+  ].filter((q) => q.date !== session.date && q.date >= min && q.date <= max);
+
+  function send(date: string) {
+    put.mutate({ week: week.index, session: session.key, date, planned });
+    setOpen(false);
+    setOther("");
+  }
+
+  return (
+    <>
+      {session.moved_from && (
+        <p className="movednote">
+          {session.pushed
+            ? `Przesunięty z ${from}, bo wcześniejszy trening przełożono.`
+            : `Przełożony z ${from}.`}
+          {!session.pushed && movable && (
+            <>
+              {" "}
+              <button type="button" className="link" onClick={() => send(planned)}>
+                Wróć do dnia z planu
+              </button>
+            </>
+          )}
+        </p>
+      )}
+      {movable && !open && (
+        <button type="button" className="link movelink" onClick={() => setOpen(true)}>
+          Przełóż trening
+        </button>
+      )}
+      {movable && open && (
+        <form
+          className="moveform"
+          onSubmit={(e) => {
+            e.preventDefault();
+            if (other) send(other);
+          }}
+        >
+          {quick.length > 0 && (
+            <div className="chips" role="group" aria-label="Przełóż na">
+              {quick.map((q) => (
+                <button key={q.date} type="button" onClick={() => send(q.date)}>
+                  {q.label} ({shortDay(q.date)})
+                </button>
+              ))}
+            </div>
+          )}
+          <div className="moverow">
+            <label>
+              <span className="visually-hidden">Inny dzień</span>
+              <input
+                type="date"
+                value={other}
+                min={min}
+                max={max}
+                onChange={(e) => setOther(e.target.value)}
+              />
+            </label>
+            <button type="submit" disabled={!other || other === session.date}>
+              Przełóż
+            </button>
+            <button type="button" className="link" onClick={() => setOpen(false)}>
+              Anuluj
+            </button>
+          </div>
+          <p className="muted">
+            Kolejny trening, który wypadłby tego samego dnia, przesunie się o dzień.
+          </p>
+        </form>
+      )}
+      {put.error && <p className="error">{put.error.message}</p>}
     </>
   );
 }

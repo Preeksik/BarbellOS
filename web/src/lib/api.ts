@@ -172,6 +172,8 @@ export interface FluidGoal {
   goal_ml: number | null;
   body_kg: number | null;
   note: string;
+  /** Dodatek na trening tego dnia w ml (0: dzień bez treningu). */
+  training_ml?: number;
 }
 
 export type MacroTotals = Record<MacroKey, number>;
@@ -651,6 +653,10 @@ export interface TrainingSession {
   exercises: TrainingExercise[];
   /** Arkusz podejść (test, zawody). Brak w starszej kopii z pamięci telefonu. */
   sheet?: TrainingSheet | null;
+  /** Data z planu, gdy trening przełożono albo przesunął się za przełożonym (08.12.2026). */
+  moved_from?: string | null;
+  /** Przesunięty, bo przełożono wcześniejszy trening (nie Twoja decyzja). */
+  pushed?: boolean;
 }
 
 export type Lift = "S" | "B" | "D";

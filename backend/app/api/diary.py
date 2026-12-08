@@ -36,10 +36,17 @@ from app.core.diary import (
     scale_portion,
 )
 from app.core.energy import weight_rate
-from app.core.fluids import GOAL_ML_PER_KG, fluid_goal_ml, fluids_ml, meet_week_days_before
+from app.core.fluids import (
+    GOAL_ML_PER_KG,
+    fluid_goal_ml,
+    fluids_ml,
+    meet_week_days_before,
+    training_extra_ml,
+)
 from app.core.meet_weight import LAST_DAYS
 from app.core.micros import clean_micros
 from app.core.nutrients import MACRO_KEYS, macro_errors
+from app.core.season import training_on
 from app.core.supplements import supplement_daily
 from app.core.text_pl import num
 from app.core.week import MIN_MICROS, average, micro_gaps, micro_week
@@ -565,6 +572,7 @@ class FluidGoalOut(BaseModel):
     goal_ml: float | None  # brak: tydzień startowy albo brak masy ciała
     body_kg: float | None
     note: str  # skąd cel albo dlaczego go nie ma
+    training_ml: float = 0  # dodatek na trening tego dnia (0: dzień bez treningu)
 
 
 WEIGHT_WINDOW_DAYS = 35  # trend z 7 dni i zapas na przerwę w ważeniu, jak w profilu
@@ -574,9 +582,10 @@ WEIGHT_WINDOW_DAYS = 35  # trend z 7 dni i zapas na przerwę w ważeniu, jak w p
 def get_fluid_goal(
     day: dt.date, db: Session = Depends(get_db), settings: Settings = Depends(get_settings)
 ) -> FluidGoalOut:
-    """Cel płynów na dzień: 35 ml na kg trendu masy ciała, poza tygodniem startowym.
+    """Cel płynów na dzień: 35 ml na kg trendu masy ciała, w dzień treningowy więcej
+    (500 ml na godzinę sesji), poza tygodniem startowym.
 
-    Osobno od dziennika, bo masa ciała wymaga wczytania planu (ważenia przy treningu).
+    Osobno od dziennika, bo masa ciała i treningi dnia wymagają wczytania planu.
     """
     data = load_or_none(db)
     before = meet_week_days_before(day, data.meet if data else None, LAST_DAYS)
@@ -603,11 +612,23 @@ def get_fluid_goal(
                 note="Cel płynów liczy się z masy ciała: zważ się albo uzupełnij Profil.",
             )
         kg, source = profile.weight_kg, "z Profilu"
-    return FluidGoalOut(
-        goal_ml=fluid_goal_ml(kg),
-        body_kg=kg,
-        note=f"{num(GOAL_ML_PER_KG)} ml na kg masy ciała ({num(kg, 1)} kg, {source}).",
-    )
+    base = f"{num(GOAL_ML_PER_KG)} ml na kg masy ciała ({num(kg, 1)} kg, {source})"
+    # Trening dnia z przełożeniem; zapisany liczy się w dniu, w którym go zrobiono.
+    sessions = training_on(data.season, data.logs, day, zone) if data else []
+    extra = training_extra_ml(s.day.get("minutes") for s in sessions) if sessions else 0.0
+    if sessions:
+        what = ", ".join(
+            f"{s.day['code']} ({s.day['minutes']}\u00a0min)"
+            if s.day.get("minutes")
+            else s.day["code"]
+            for s in sessions
+        )
+        note = f"Dzień treningowy: {base} + {num(extra)} ml na trening {what}."
+    elif data:
+        note = f"Dzień bez treningu: {base}."
+    else:
+        note = f"Cel: {base}."
+    return FluidGoalOut(goal_ml=fluid_goal_ml(kg, extra), body_kg=kg, note=note, training_ml=extra)
 
 
 @router.get("/{day}", response_model=DayOut)

@@ -293,7 +293,8 @@ function goalText(goal: FluidGoal, drunk: number): string {
   if (goal.goal_ml == null) return goal.note;
   const left = goal.goal_ml - drunk;
   const state = left > 0 ? `Zostało ${formatFluids(left)}.` : "Cel osiągnięty.";
-  return `${state} Cel: ${goal.note}`;
+  // Opis celu z serwera zaczyna się od rodzaju dnia („Dzień treningowy: …”) albo od „Cel:”.
+  return `${state} ${goal.note}`;
 }
 
 /** Godzina wpisu na zegarze telefonu, np. „08:15”. */

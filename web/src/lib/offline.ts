@@ -147,6 +147,7 @@ export const mutationKeys = {
   trainingSession: ["training", "session"] as const,
   trainingEquipment: ["training", "equipment"] as const,
   trainingTm: ["training", "tm"] as const,
+  trainingMove: ["training", "move"] as const,
   coachSettings: ["coach", "settings"] as const,
   weightPut: ["weight", "put"] as const,
   weightDelete: ["weight", "delete"] as const,
@@ -528,6 +529,8 @@ function previewTrainingWeek(
 function refreshTrainingAfterLastWrite(): void {
   if (queryClient.isMutating({ mutationKey: TRAINING_MUTATIONS }) <= 1) {
     void queryClient.invalidateQueries({ queryKey: ["training"] });
+    // Cel płynów zależy od treningu dnia: przełożenie i zapis sesji zmieniają dzień treningowy.
+    void queryClient.invalidateQueries({ queryKey: ["fluid-goal"] });
   }
 }
 
@@ -549,6 +552,31 @@ queryClient.setMutationDefaults(mutationKeys.trainingSession, {
     api.put<void>(`/api/training/sessions/${session}`, { gym, bodyweight, note }),
   onMutate: ({ week, session, gym, bodyweight, note }: TrainingSessionInput) =>
     previewTrainingWeek(week, session, (s) => ({ ...s, gym, bodyweight, log_note: note })),
+  onSettled: refreshTrainingAfterLastWrite,
+});
+
+export interface TrainingMoveInput {
+  week: number;
+  session: string;
+  /** Nowy dzień; data z planu cofa przełożenie. */
+  date: string;
+  /** Data z planu: podgląd wie, czy to przełożenie, czy powrót. */
+  planned: string;
+}
+
+// Przełożenie treningu (08.12.2026): PUT z kluczem sesji, więc powtórka z kolejki niczego nie
+// psuje. Podgląd zmienia tylko datę tej sesji; przesunięcie kolejnych liczy serwer.
+queryClient.setMutationDefaults(mutationKeys.trainingMove, {
+  scope: TRAINING_SCOPE,
+  mutationFn: ({ session, date }: TrainingMoveInput) =>
+    api.put<void>(`/api/training/sessions/${session}/date`, { date }),
+  onMutate: ({ week, session, date, planned }: TrainingMoveInput) =>
+    previewTrainingWeek(week, session, (s) => ({
+      ...s,
+      date,
+      moved_from: date === planned ? null : planned,
+      pushed: false,
+    })),
   onSettled: refreshTrainingAfterLastWrite,
 });
 
