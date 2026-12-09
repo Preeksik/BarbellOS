@@ -6,7 +6,13 @@ from zoneinfo import ZoneInfo
 
 import pytest
 
-from app.core.caffeine import DAILY_LIMIT_MG, caffeine_day, dose_errors, entry_caffeine
+from app.core.caffeine import (
+    DAILY_LIMIT_MG,
+    caffeine_day,
+    caffeine_sources,
+    dose_errors,
+    entry_caffeine,
+)
 from app.core.fluids import fluid_goal_ml, meet_week_days_before
 from app.fdc.client import parse_food
 from app.off.client import parse_product
@@ -220,3 +226,50 @@ def test_no_fluid_goal_in_meet_week(logged_in):
     assert "4 l do 18:00" in meet["note"]
     empty = logged_in.get("/api/diary/fluid-goal/2026-11-28").json()
     assert empty["goal_ml"] is None and "szablonie" in empty["note"]
+
+
+# ---------- źródła kofeiny w kafelku (09.12.2026) ----------
+
+
+def test_caffeine_sources_recent_first_then_builtins():
+    recent = [
+        {"food_id": 7, "amount": 500, "caffeine_mg": 160},  # energetyk, ostatnio
+        {"food_id": 3, "amount": 300, "caffeine_mg": None},  # bez danych o kofeinie
+        {"food_id": 8, "amount": 100, "caffeine_mg": 0},  # 0 mg: nie jest źródłem
+        {"food_id": 7, "amount": 250, "caffeine_mg": 80},  # starszy wpis tego samego
+        {"food_id": 1, "amount": 60, "caffeine_mg": 127},  # espresso (wbudowane), podwójne
+        {"food_id": None, "amount": 200, "caffeine_mg": 50},  # AI bez produktu
+    ]
+    builtins = [(1, 30), (2, 250)]
+    assert caffeine_sources(recent, builtins) == [(7, 500), (1, 60), (2, 250)]
+    assert caffeine_sources(recent, builtins, limit=1) == [(7, 500), (1, 30), (2, 250)]
+    assert caffeine_sources([], builtins) == [(1, 30), (2, 250)]
+
+
+def test_caffeine_sources_api(logged_in):
+    sources = logged_in.get("/api/foods/caffeine-sources").json()
+    assert [(s["food"]["name"], s["amount"]) for s in sources] == [
+        ("Kawa czarna", 250),
+        ("Espresso", 30),
+        ("Herbata czarna", 250),
+        ("Napój energetyczny", 500),
+    ]
+    assert [round(s["caffeine_mg"]) for s in sources] == [100, 64, 50, 160]
+    assert sources[3]["food"]["macro_source"] == "estimated"
+    # Drugie wywołanie nie zakłada produktów jeszcze raz.
+    again = logged_in.get("/api/foods/caffeine-sources").json()
+    assert [s["food"]["id"] for s in again] == [s["food"]["id"] for s in sources]
+
+    # Podwójne espresso z kafelka to zwykły wpis w Napojach: kofeina, płyny i kalorie dnia.
+    espresso = sources[1]["food"]
+    entry = _entry(logged_in, espresso["id"], 60)
+    assert entry["caffeine_mg"] == pytest.approx(127.2)
+    day = logged_in.get(f"/api/diary/{DAY}").json()
+    assert day["fluids_ml"] == 60 and day["caffeine"]["total_mg"] == pytest.approx(127.2)
+    first = logged_in.get("/api/foods/caffeine-sources").json()[0]
+    assert (first["food"]["name"], first["amount"]) == ("Espresso", 60)
+    # Produkt bez kofeiny (np. woda) nie jest źródłem.
+    water = logged_in.get("/api/foods/drinks").json()[0]["food"]
+    _entry(logged_in, water["id"], 500)
+    names = [s["food"]["name"] for s in logged_in.get("/api/foods/caffeine-sources").json()]
+    assert "Woda" not in names and len(names) == 4

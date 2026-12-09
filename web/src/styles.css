@@ -850,7 +850,20 @@ button.addbtn > span[aria-hidden] {
   padding: 0;
 }
 
-.fluidrow .fluidtime {
+.fluidrow .fluidtime,
+.fluidrow .fluidspacer {
+  flex: 1;
+  min-width: 0;
+}
+
+/* Źródło kofeiny (09.12.2026): pełny wiersz, żeby nazwa produktu się mieściła. */
+.caffsource {
+  flex-direction: row;
+  align-items: center;
+  gap: 12px;
+}
+
+.caffsource select {
   flex: 1;
   min-width: 0;
 }

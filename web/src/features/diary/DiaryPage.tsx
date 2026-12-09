@@ -310,7 +310,7 @@ export function DiaryPage({
             onEdit={setEditingId}
             onOther={() => onAdd(DRINKS)}
           />
-          <CaffeineCard day={day} data={diary.data} />
+          <CaffeineCard day={day} data={diary.data} onOther={() => onAdd(DRINKS)} />
         </>
       ) : (
         <section className="card">

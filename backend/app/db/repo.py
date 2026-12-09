@@ -9,6 +9,7 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from app.core.ai_cost import call_cost
+from app.core.caffeine import BUILTIN_DRINKS, CAFFEINE
 from app.core.fluids import DRINKS_SLOT, WATER_CLIENT_ID, WATER_NAME, WATER_PER_100
 from app.core.health_ingest import Sample
 from app.core.nutrients import MACRO_KEYS, fill_implied_zeros
@@ -389,6 +390,50 @@ def water_food(db: Session) -> Food:
         food = find_food_by_client_id(db, WATER_CLIENT_ID)
         assert food is not None
     return food
+
+
+def builtin_caffeine_foods(db: Session) -> list[tuple[Food, float]]:
+    """Wbudowane napoje z kofeiną (09.12.2026) z typową porcją, zakładane przy pierwszej
+    potrzebie jak woda. Kofeina jest mikroskładnikiem produktu, więc wpis ją zamraża."""
+    out = []
+    for drink in BUILTIN_DRINKS:
+        food = find_food_by_client_id(db, drink.client_id)
+        if food is None:
+            now = datetime.now(UTC)
+            food = Food(
+                kind="generic",
+                name=drink.name,
+                unit="ml",
+                origin="user",
+                macro_source=drink.source,
+                verified_at=now,
+                fdc_checked_at=now,  # automat witamin nie szuka ich w USDA
+                client_id=drink.client_id,
+                **drink.per_100,
+            )
+            db.add(food)
+            try:
+                db.commit()
+            except IntegrityError:
+                db.rollback()  # równoległe żądanie założyło produkt pierwsze
+                food = find_food_by_client_id(db, drink.client_id)
+                assert food is not None
+            else:
+                set_food_micros(db, food, {CAFFEINE: (drink.caffeine_mg, drink.source)}, None, None)
+        out.append((food, drink.amount_ml))
+    return out
+
+
+def recent_entries(db: Session, limit: int = 300) -> list[MealEntry]:
+    """Ostatnie wpisy dziennika z produktem, od najnowszego (źródła kofeiny)."""
+    return list(
+        db.scalars(
+            select(MealEntry)
+            .where(MealEntry.food_id.is_not(None))
+            .order_by(MealEntry.created_at.desc())
+            .limit(limit)
+        )
+    )
 
 
 def caffeine_doses_for_day(db: Session, day: date) -> list[CaffeineDose]:

@@ -174,7 +174,14 @@ export const foodQueryKey = (barcode: string) => ["food", barcode] as const;
 export const foodByIdKey = (id: number) => ["food", "id", id] as const;
 
 /** Listy produktów, które trzeba odświeżyć po zmianie produktu. */
-const FOOD_LISTS = [["search"], ["recent"], ["favorites"], ["meals"], ["drinks"]] as const;
+const FOOD_LISTS = [
+  ["search"],
+  ["recent"],
+  ["favorites"],
+  ["meals"],
+  ["drinks"],
+  ["caffeine-sources"],
+] as const;
 
 function refreshFoodLists(): void {
   for (const queryKey of FOOD_LISTS) void queryClient.invalidateQueries({ queryKey });
@@ -762,6 +769,8 @@ export const diaryQueryKey = (date: string) => ["diary", date] as const;
 
 /** Napoje do kafelka Płyny (`GET /api/foods/drinks`, 08.12.2026). */
 export const DRINKS_QUERY_KEY = ["drinks"] as const;
+/** Źródła kofeiny do kafelka Kofeina (`GET /api/foods/caffeine-sources`, 09.12.2026). */
+export const CAFFEINE_SOURCES_QUERY_KEY = ["caffeine-sources"] as const;
 
 /** Wspólny początek kluczy zapisów dziennika: do liczenia kolejki i zgłaszania błędów. */
 export const DIARY_MUTATIONS = ["diary"] as const;
@@ -800,6 +809,7 @@ function refreshDiaryAfterLastWrite(): void {
     void queryClient.invalidateQueries({ queryKey: ["recent"] });
     void queryClient.invalidateQueries({ queryKey: ["recent-meals"] });
     void queryClient.invalidateQueries({ queryKey: DRINKS_QUERY_KEY });
+    void queryClient.invalidateQueries({ queryKey: CAFFEINE_SOURCES_QUERY_KEY });
     void queryClient.invalidateQueries({ queryKey: ["diary-month"] });
     void queryClient.invalidateQueries({ queryKey: ["week"] });
     // Szacunek AI zakłada produkt na serwerze: wyszukiwarka ma go znać od razu.

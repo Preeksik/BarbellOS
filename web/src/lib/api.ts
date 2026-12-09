@@ -278,6 +278,15 @@ export interface RecentFood {
 }
 
 /** Napój do wyboru w kafelku Płyny (`GET /api/foods/drinks`): woda zawsze pierwsza. */
+/** Źródło kofeiny w kafelku Kofeina (`GET /api/foods/caffeine-sources`, 09.12.2026). */
+export interface CaffeineSource {
+  food: Food;
+  /** Ilość z ostatniego razu albo typowa porcja. */
+  amount: number;
+  /** Kofeina w tej ilości, mg. */
+  caffeine_mg: number;
+}
+
 export interface DrinkOption {
   food: Food;
   /** Ilość z ostatniego razu; woda bez historii: brak. */

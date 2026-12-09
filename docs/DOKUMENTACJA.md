@@ -1,6 +1,8 @@
-# BarbellOS — dokumentacja techniczna v0.41
+# BarbellOS — dokumentacja techniczna v0.42
 
 Stan: 26.11.2026.
+
+Zmiany w v0.42: w kafelku Kofeina wybór źródła zamiast samej tabletki: kawa, espresso, herbata, energetyk, ostatnio pite produkty z kofeiną i tabletka; napój z kafelka liczy się też do płynów i kalorii (4.14).
 
 Zmiany w v0.41: przełożenie treningu na inny dzień, np. D1 z poniedziałku na wtorek; kolejny trening, który wypadłby tego samego dnia, przesuwa się sam (5.4). Cel płynów w dzień treningowy większy o 500 ml na godzinę treningu z planu (4.13).
 
@@ -334,7 +336,10 @@ Kafelek na samym dole Diety (widok „Dzień”): u góry suma wypitych płynów
 
 ### 4.14 Kofeina (od 08.12.2026)
 
-Kafelek pod Płynami (widok „Dzień”): suma kofeiny dnia w mg z paskiem do 400 mg, godzina ostatniej kofeiny („Ostatnia o 16:30, 2 h temu”), lista źródeł z godzinami i szybkie dodanie tabletki.
+Kafelek pod Płynami (widok „Dzień”): suma kofeiny dnia w mg z paskiem do 400 mg, godzina ostatniej kofeiny („Ostatnia o 16:30, 2 h temu”), lista źródeł z godzinami i szybkie dodanie kofeiny.
+
+- **Dodawanie z kafelka** (od 09.12.2026, decyzja właściciela: sama tabletka to za mało): pole „Źródło” z listą, ilość, „+ Dodaj” i szybkie ilości (30/60 ml dla espresso, 250/330/500 ml dla reszty, 100/200 mg dla tabletki). Pod spodem „ok. X mg kofeiny”. Lista (`GET /api/foods/caffeine-sources`, `core/caffeine.py`, `caffeine_sources`): najpierw do 8 ostatnio pitych albo jedzonych produktów z kofeiną, z ilością z ostatniego razu, potem wbudowane napoje, na końcu „Tabletka z kofeiną” i „Inny produkt…” (zwykłe dodawanie do Napojów). Telefon pamięta ostatnio wybrane źródło. Napój z kafelka to zwykły wpis w „Napojach” (ta sama kolejka offline co Płyny), więc liczy się też do płynów i kalorii; tabletka to dawka z godziną (niżej).
+- **Wbudowane napoje** zakłada serwer przy pierwszym otwarciu listy (`repo.builtin_caffeine_foods`, stałe `client_id` jak woda, bez automatu witamin), na 100 ml: kawa czarna parzona 40 mg kofeiny i 1 kcal, espresso 212 mg i 9 kcal, herbata czarna 20 mg i 1 kcal (USDA SR Legacy 14209, 14210, 14355, źródło `reference`) oraz napój energetyczny 32 mg, 46 kcal i 11 g cukru (typowa etykieta w UE, np. Monster i Red Bull, źródło `estimated`; własną puszkę lepiej zeskanować). Typowe porcje: 250 ml, 30 ml, 250 ml, 500 ml.
 
 - **Kofeina w produkcie** to składnik słownika `caffeine` (mg na 100 g lub 100 ml, grupa `other`, bez normy). Dzięki temu idzie tą samą drogą co mikroskładniki: zapisuje się we wpisie (`meal_entry.micros`) i jest zamrożona, skaluje się przy zmianie ilości, kopiuje się z daniem, a nowa wartość w produkcie uzupełnia wcześniejsze wpisy bez kofeiny (jak witaminy w 4.2). Wpis bez danych o kofeinie ma `caffeine_mg = null` i nie liczy się jako zero.
 - **Skąd wartość:** Open Food Facts (`caffeine_100g`, g → mg), USDA (składnik 262), szacunek modelu dla posiłku ze zdjęcia lub opisu (pole `caffeine`; 0, gdy składnik jej nie ma) oraz pole „Kofeina” w „Popraw według etykiety” (źródło `label`; puste pole usuwa wartość). Napoje energetyczne podają kofeinę na etykiecie, zwykle 32 mg na 100 ml.

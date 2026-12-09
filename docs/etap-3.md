@@ -70,3 +70,15 @@ Opis w dokumentacji 4.13 i 4.14.
 7. Tryb samolotowy: dodaj tabletkę, potem ją usuń. Suma zmienia się od razu, po włączeniu sieci zostaje tak samo. Zamknij i otwórz aplikację bez sieci: kafelek pokazuje ostatni stan.
 8. Jeśli masz ustawiony start: dzień z tygodnia startowego (7 dni przed startem) nie ma celu płynów, tylko tekst z szablonu tygodnia startowego.
 9. Jasny motyw: oba kafelki czytelne, pasek kofeiny widoczny.
+
+
+## Źródła kofeiny w kafelku (09.12.2026): co sprawdzić na iPhonie
+
+Opis w dokumentacji 4.14.
+
+1. „Nowa wersja aplikacji” → Dieta → kafelek Kofeina. Pole „Źródło” ma kawę czarną, espresso, herbatę czarną, napój energetyczny, tabletkę i „Inny produkt…”.
+2. Wybierz „Espresso”, stuknij 60 ml: pod spodem „ok. 127 mg kofeiny”. „+ Dodaj”: kofeina dnia rośnie, w Płynach przybywa 60 ml, a espresso jest na liście w obu kafelkach. „Cofnij” usuwa wpis.
+3. Następnym razem espresso jest pierwsze na liście z ilością 60 ml, a pole „Źródło” pamięta ostatni wybór.
+4. „Tabletka z kofeiną”: obok dawki pojawia się godzina, a pod spodem 100 mg, 200 mg i „Teraz”. Dodanie i „Usuń” działają jak wcześniej.
+5. „Inny produkt…” otwiera dodawanie do Napojów (wyszukiwarka, skan). Zeskanowany energetyk z kofeiną w danych trafia potem na listę źródeł.
+6. Tryb samolotowy: dodaj kawę i tabletkę. Suma rośnie od razu, po włączeniu sieci zostaje.

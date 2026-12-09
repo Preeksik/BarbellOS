@@ -24,7 +24,7 @@ from app.api.deps import (
     require_user,
 )
 from app.core.barcode import is_valid_ean
-from app.core.caffeine import CAFFEINE
+from app.core.caffeine import CAFFEINE, caffeine_sources, entry_caffeine
 from app.core.fluids import recent_drinks
 from app.core.label import image_mime, label_draft
 from app.core.micros import MICRO_LIMITS, rank_fdc
@@ -486,6 +486,37 @@ def drinks(db: Session = Depends(get_db)) -> list[DrinkOut]:
         for food_id, amount in picks
         if food_id in foods
     ]
+
+
+class CaffeineSourceOut(BaseModel):
+    food: FoodOut
+    amount: float  # ilość z ostatniego razu albo typowa porcja
+    caffeine_mg: float  # kofeina w tej ilości
+
+
+@router.get("/caffeine-sources", response_model=list[CaffeineSourceOut])
+def caffeine_source_list(db: Session = Depends(get_db)) -> list[CaffeineSourceOut]:
+    """Źródła kofeiny do kafelka Kofeina (09.12.2026): ostatnio pite i jedzone produkty
+    z kofeiną, potem kawa, espresso, herbata i energetyk zakładane przez serwer."""
+    builtins = repo.builtin_caffeine_foods(db)
+    picks = caffeine_sources(
+        (
+            {"food_id": e.food_id, "amount": e.amount, "caffeine_mg": entry_caffeine(e.micros)}
+            for e in repo.recent_entries(db)
+        ),
+        [(food.id, amount) for food, amount in builtins],
+    )
+    foods = {food.id: food for food in repo.foods_by_ids(db, [food_id for food_id, _ in picks])}
+    out = []
+    for food_id, amount in picks:
+        if food_id not in foods:
+            continue
+        food = _food_out(db, foods[food_id], cached=True)
+        per_100 = next((m.amount_per_100g for m in food.micros if m.nutrient_id == CAFFEINE), None)
+        if per_100 is None:
+            continue  # produkt stracił kofeinę (poprawka etykiety): nie jest już źródłem
+        out.append(CaffeineSourceOut(food=food, amount=amount, caffeine_mg=per_100 * amount / 100))
+    return out
 
 
 @router.get("/favorites", response_model=list[FoodOut])
