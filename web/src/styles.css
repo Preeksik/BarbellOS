@@ -4063,7 +4063,7 @@ button.suggest.all {
 }
 
 /* ---------- Trening → Wideo: technika z nagrania (próba, 07.12.2026) ---------- */
-/* Światła sędziowskie jako ocena głębokości: białe = głęboko, żółte = na granicy, czerwone = za płytko. */
+/* Światła sędziowskie: przysiad białe = głęboko, żółte = na granicy, czerwone = za płytko; martwy tak samo dla blokady. */
 
 .vid-lift {
   margin: 4px 0 14px;
@@ -4364,4 +4364,120 @@ button.suggest.all {
 .vid-meta {
   margin: 0;
   font-size: 0.85rem;
+}
+
+/* Ścieżka sztangi (09.12.2026): linia z całej serii na klatce, przerywany pion od startu. */
+.vid-path {
+  margin: 12px 0 8px;
+}
+
+.vid-path img {
+  display: block;
+  max-width: 100%;
+  max-height: 60vh;
+  margin: 0 auto;
+  border-radius: var(--radius);
+}
+
+.vid-path figcaption {
+  margin-top: 6px;
+  color: var(--muted);
+  font-size: 0.85rem;
+  line-height: 1.4;
+}
+
+/* Wideo otwarte z karty ćwiczenia: bez własnej karty, w tle jak rozwinięta technika. */
+.exbtns {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.vid-inline {
+  padding: 12px;
+  border-radius: var(--radius);
+  background: var(--bg);
+}
+
+.ex .vid-inline h3 {
+  margin: 0 0 10px;
+  font-family: inherit;
+  font-size: 1rem;
+}
+
+.vid-save {
+  margin: 12px 0;
+}
+
+.vid-save button {
+  width: 100%;
+  min-height: 48px;
+}
+
+.vid-save p {
+  margin: 0;
+}
+
+.ex .vidlast {
+  color: var(--muted);
+}
+
+/* Zapisane analizy: miniatura najsłabszego powtórzenia, główna liczba i zmiana. */
+.vid-hist {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.vid-hist-item {
+  display: flex;
+  gap: 12px;
+  align-items: flex-start;
+  padding: 12px 0;
+  border-top: 1px solid var(--border);
+}
+
+.vid-hist-item > img,
+.vid-hist-item > .vid-rep-blank {
+  flex: none;
+  width: 72px;
+  height: 72px;
+  border-radius: var(--radius);
+  background: var(--surface-2);
+  object-fit: cover;
+}
+
+.vid-hist-item > div {
+  min-width: 0;
+}
+
+.vid-hist-item p {
+  margin: 0;
+}
+
+.vid-hist-head {
+  color: var(--muted);
+  font-size: 0.85rem;
+}
+
+.vid-hist-main {
+  margin-top: 2px;
+  font-weight: 600;
+  line-height: 1.35;
+}
+
+.vid-hist-change {
+  margin-top: 2px;
+  font-size: 0.9rem;
+}
+
+.vid-hist-item details {
+  margin-top: 6px;
+  font-size: 0.9rem;
+}
+
+.vid-hist-reps {
+  margin: 6px 0 10px;
+  padding-left: 18px;
+  line-height: 1.4;
 }

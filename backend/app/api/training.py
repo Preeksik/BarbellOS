@@ -20,8 +20,17 @@ from sqlalchemy.orm import Session
 from app.api.deps import require_user
 from app.core import meet
 from app.core import season as core
+from app.core.technique import result_headline
 from app.core.training import attempts_for, round_to_step
-from app.db.models import Plan, PlanSettings, SessionLog, SessionMove, SetLog, utcnow
+from app.db.models import (
+    Plan,
+    PlanSettings,
+    SessionLog,
+    SessionMove,
+    SetLog,
+    TechniqueResult,
+    utcnow,
+)
 from app.db.session import get_db
 
 router = APIRouter(prefix="/api/training", tags=["training"], dependencies=[Depends(require_user)])
@@ -80,6 +89,15 @@ class LastOut(BaseModel):
     gym: str
 
 
+class VideoBrief(BaseModel):
+    """Ostatnia zapisana analiza wideo przy tym ćwiczeniu (09.12.2026), bez miniatur."""
+
+    id: str
+    summary: str
+    headline: str
+    analyzed_at: dt.datetime
+
+
 class ExerciseOut(BaseModel):
     index: int
     name: str
@@ -98,6 +116,7 @@ class ExerciseOut(BaseModel):
     entry: EntryOut
     e1rm: float | None  # z wpisu, zaokrąglony do 2,5 kg
     last: LastOut | None  # akcesoria: ostatni wpis tego ćwiczenia
+    video: VideoBrief | None = None  # boje: ostatnia zapisana analiza wideo
 
 
 class ThirdHint(BaseModel):
@@ -244,6 +263,7 @@ class Loaded:
     """Plan, ustawienia i dziennik w kształcie, którego używa `app.core.season`."""
 
     def __init__(self, db: Session):
+        self._db = db
         plan = db.scalars(select(Plan).order_by(Plan.id)).first()
         if plan is None:
             raise HTTPException(404, "Plan treningowy nie jest jeszcze wgrany.")
@@ -273,6 +293,32 @@ class Loaded:
         for row in db.scalars(select(SetLog).where(SetLog.plan_id == plan.id)):
             log = self.logs.setdefault(row.session_key, {"entries": {}, "at": None})
             log["entries"][row.ex_index] = _entry_dict(row)
+
+    @cached_property
+    def videos(self) -> dict[tuple[str, int], VideoBrief]:
+        """Ostatnia zapisana analiza wideo przy każdym ćwiczeniu (bez miniatur)."""
+        rows = self._db.execute(
+            select(
+                TechniqueResult.id,
+                TechniqueResult.session_key,
+                TechniqueResult.ex_index,
+                TechniqueResult.lift,
+                TechniqueResult.summary,
+                TechniqueResult.reps,
+                TechniqueResult.analyzed_at,
+            )
+            .where(TechniqueResult.plan_id == self.plan_row.id)
+            .order_by(TechniqueResult.analyzed_at)
+        )
+        return {
+            (r.session_key, r.ex_index): VideoBrief(
+                id=str(r.id),
+                summary=r.summary,
+                headline=result_headline(r.lift, r.reps)[1],
+                analyzed_at=r.analyzed_at,
+            )
+            for r in rows
+        }
 
     @cached_property
     def gyms(self) -> list[str]:
@@ -375,6 +421,7 @@ def _exercise_out(data: Loaded, week: core.WeekSlot, slot: core.SessionSlot, i: 
         ),
         "e1rm": round_to_step(e1) if e1 else None,
         "last": last,
+        "video": data.videos.get((slot.key, i)) if lift else None,
     }
 
 

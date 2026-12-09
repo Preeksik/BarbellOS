@@ -1,5 +1,8 @@
 """Technika z wideo (próba): powtórzenia, pauza i głębokość z serii punktów ciała."""
 
+import math
+import uuid
+
 import pytest
 
 from app.core.technique import (
@@ -7,9 +10,15 @@ from app.core.technique import (
     Frame,
     Point,
     analyze,
+    bar_drift,
     down_phases,
+    joint_angle,
     pick_side,
+    result_change,
+    result_headline,
+    weakest_rep,
 )
+from tests.training_plan import make_plan
 
 FPS = 20
 KNEE = (0.5, 0.72)
@@ -149,7 +158,7 @@ def test_api_validates_input(logged_in):
     assert logged_in.post("/api/technique/analyze", json=short).status_code == 422
     assert (
         logged_in.post(
-            "/api/technique/analyze", json={"lift": "deadlift", "aspect": 1, "frames": []}
+            "/api/technique/analyze", json={"lift": "curl", "aspect": 1, "frames": []}
         ).status_code
         == 422
     )
@@ -183,3 +192,231 @@ def test_model_jitter_does_not_change_the_result():
     assert squat.reps[0].pause_s == pytest.approx(2.0, abs=0.25)
     bench = analyze("bench", shaken(bench_frames([0.0, 1.0, 2.0])))
     assert [r.pause_s for r in bench.reps] == pytest.approx([0.0, 1.0, 2.0], abs=0.25)
+
+
+# ------------------------------------------------- martwy ciąg i sztanga (09.12.2026)
+
+
+def lerp(a: tuple[float, float], b: tuple[float, float], k: float) -> tuple[float, float]:
+    return (a[0] + (b[0] - a[0]) * k, a[1] + (b[1] - a[1]) * k)
+
+
+# Sylwetka z boku, przodem w prawo (+x). Start przy podłodze i zablokowanie u góry.
+DL_START = {"shoulder": (0.56, 0.58), "hip": (0.42, 0.70), "knee": (0.54, 0.82)}
+DL_TOP = {"shoulder": (0.50, 0.30), "hip": (0.50, 0.55), "knee": (0.50, 0.75)}
+ANKLE = (0.50, 0.95)
+BAR_FLOOR, BAR_TOP = 0.85, 0.62
+
+
+def dl_frame(t: float, s: float, style: str) -> Frame:
+    """Klatka martwego przy postępie `s` (0 podłoga, 1 góra) w danym stylu powtórzenia."""
+    hip_k = min(1.0, 2 * s) if style == "hips_first" else s
+    shoulder_k = s * s if style == "hips_first" else s
+    top_shoulder = (0.60, 0.33) if style == "soft" else DL_TOP["shoulder"]
+    shoulder = lerp(DL_START["shoulder"], top_shoulder, shoulder_k)
+    hip = lerp(DL_START["hip"], DL_TOP["hip"], hip_k)
+    knee = lerp(DL_START["knee"], DL_TOP["knee"], s)
+    bar_x = 0.55 + (0.08 * math.sin(math.pi * s) if style == "drift" else -0.03 * s)
+    bar = (bar_x, BAR_FLOOR + (BAR_TOP - BAR_FLOOR) * s)
+    points = {
+        "left_shoulder": Point(*shoulder, 0.9),
+        "left_hip": Point(*hip, 0.9),
+        "left_knee": Point(*knee, 0.9),
+        "left_ankle": Point(*ANKLE, 0.9),
+        "left_wrist": Point(*bar, 0.9),
+        "right_hip": Point(*hip, 0.2),
+    }
+    return Frame(t, points)
+
+
+def deadlift_frames(styles: list[str]) -> list[Frame]:
+    """Każde powtórzenie: 1 s przy podłodze, 1 s w górę, 1 s u góry, 1 s w dół."""
+    frames, t = [], 0.0
+
+    def add(s: float, style: str):
+        nonlocal t
+        frames.append(dl_frame(t, s, style))
+        t += 1 / FPS
+
+    for style in styles:
+        for _ in range(FPS):
+            add(0.0, style)
+        for i in range(FPS):
+            add(i / FPS, style)
+        for _ in range(FPS):
+            add(1.0, style)
+        for i in range(FPS):
+            add(1 - i / FPS, style)
+    for _ in range(FPS):
+        add(0.0, styles[-1])
+    return frames
+
+
+def test_joint_angle():
+    assert joint_angle(Point(0, 0, 1), Point(0, 1, 1), Point(0, 2, 1)) == pytest.approx(180)
+    assert joint_angle(Point(1, 1, 1), Point(0, 1, 1), Point(0, 2, 1)) == pytest.approx(90)
+
+
+def test_deadlift_start_lockout_and_hips():
+    result = analyze("deadlift", deadlift_frames(["normal", "hips_first", "soft"]))
+    assert len(result.reps) == 3
+    normal, hips, soft = result.reps
+    # Start: biodra w połowie między kolanem a barkiem, plecy ok. 41° do poziomu.
+    assert normal.hip_start == pytest.approx(0.5, abs=0.05)
+    assert normal.back_deg == pytest.approx(40.6, abs=3)
+    assert normal.hips_first is False and hips.hips_first is True
+    assert normal.hip_deg == pytest.approx(180, abs=2) and normal.knee_deg == pytest.approx(
+        180, abs=2
+    )
+    assert [r.verdict for r in result.reps] == ["locked", "locked", "soft"]
+    assert soft.hip_deg == pytest.approx(155.6, abs=2)
+    assert normal.text.startswith(
+        "Powt. 1: zablokowane, start: biodra na 50% wysokości kolano–bark"
+    )
+    assert "biodra wstają przed barkami" in hips.detail
+    assert "u góry: biodro" in soft.detail
+    assert result.summary == "Powtórzeń: 3 (zablokowane 2, niedoprostowane 1)."
+    assert result.pauses == [] and result.chart and result.bar_path
+    # Zdjęcie z dołu: chwila oderwania, przed wyjściem do góry.
+    assert 0.8 <= normal.bottom_s <= 1.15
+
+
+def test_bar_path_drift_in_deadlift_and_squat():
+    dl = analyze("deadlift", deadlift_frames(["normal", "drift"]))
+    straight, drifting = dl.reps
+    assert straight.drift == pytest.approx(0.13, abs=0.03) and "odjeżdża" not in straight.detail
+    assert drifting.drift > 0.3 and drifting.drift_dir == "forward"
+    assert "sztanga odjeżdża do przodu" in drifting.detail
+
+    frames = squat_frames([0.78], [0.5])
+    with_bar = []
+    for f in frames:
+        hip = f.points["left_hip"]
+        depth = (hip.y - TOP) / (0.78 - TOP)  # 0 u góry, 1 na dole
+        wrist = Point(HIP_X + 0.1 + 0.07 * depth, hip.y - 0.25, 0.9)
+        with_bar.append(Frame(f.t, {**f.points, "left_wrist": wrist}))
+    squat = analyze("squat", with_bar)
+    rep = squat.reps[0]
+    assert rep.drift == pytest.approx(0.25, abs=0.05) and rep.drift_dir == "forward"
+    assert "sztanga odjeżdża do przodu" in rep.text
+    assert rep.start_s == 0 and rep.end_s == pytest.approx(frames[-1].t)
+
+
+def test_bar_drift_needs_movement():
+    track = [(i / FPS, 0.5, 0.5) for i in range(20)]
+    assert bar_drift(track, (0, 1), 1) == (None, None)
+    bench = analyze("bench", bench_frames([0.5]))
+    assert bench.reps[0].drift_dir is None  # na ławie bez kierunku
+
+
+# ------------------------------------------------- zapis przy ćwiczeniu (09.12.2026)
+
+
+THUMB = "data:image/jpeg;base64,/9j/AAAA"
+
+
+def test_result_headline_change_and_weakest():
+    squat = [{"n": 1, "depth": 0.08}, {"n": 2, "depth": -0.02}]
+    assert result_headline("squat", squat) == (
+        pytest.approx(3.0),
+        "głębokość średnio +3% uda, najpłycej −2%",
+    )
+    assert weakest_rep("squat", squat) == 2
+    bench = [{"n": 1, "pause_s": 1.2}, {"n": 2, "pause_s": 0.8}]
+    assert result_headline("bench", bench)[1] == "pauza średnio 1 s, najkrótsza 0,8 s"
+    assert weakest_rep("bench", bench) == 2
+    dl = [
+        {"n": 1, "hip_deg": 176, "knee_deg": 178, "hip_start": 0.5},
+        {"n": 2, "hip_deg": 165, "knee_deg": 179, "hip_start": 0.4},
+    ]
+    value, text = result_headline("deadlift", dl)
+    assert value == 165 and text == "zablokowanie najsłabiej 165°, start biodra średnio 45%"
+    assert weakest_rep("deadlift", dl) == 2
+    assert result_headline("squat", [{"n": 1, "depth": None}]) == (None, "bez pomiaru głębokości")
+
+    assert result_change("squat", 8, 5, "2.11") == "głębiej o 3 pp niż 2.11"
+    assert result_change("squat", 2, 5, "2.11") == "płycej o 3 pp niż 2.11"
+    assert result_change("squat", 5.2, 5, "2.11") == "głębokość jak 2.11"
+    assert result_change("bench", 1.3, 1.0, "2.11") == "pauza dłuższa o 0,3 s niż 2.11"
+    assert result_change("deadlift", 172, 165, "2.11") == "zablokowanie pełniejsze o 7° niż 2.11"
+    assert result_change("squat", None, 5, "2.11") is None
+
+
+def analyzed(client, lift="squat", bottoms=(0.78, 0.74)):
+    body = payload(squat_frames(list(bottoms), [0.0] * len(bottoms)), lift)
+    return client.post("/api/technique/analyze", json=body).json()
+
+
+def save(client, result, key="t01-D1", index=1, at="2026-10-26T18:00:00+00:00", result_id=None):
+    result_id = result_id or str(uuid.uuid4())
+    body = {
+        "session_key": key,
+        "ex_index": index,
+        "lift": result["lift"],
+        "analyzed_at": at,
+        "summary": result["summary"],
+        "reps": result["reps"],
+        "thumbs": {r["n"]: THUMB for r in result["reps"]},
+        "frames_total": result["frames_total"],
+        "frames_used": result["frames_used"],
+    }
+    return result_id, client.put(f"/api/technique/results/{result_id}", json=body)
+
+
+def test_save_result_and_history(logged_in):
+    assert logged_in.put("/api/training/plan", json={"plan": make_plan()}).status_code == 200
+    first = analyzed(logged_in, bottoms=(0.75, 0.74))
+    result_id, response = save(logged_in, first)
+    assert response.status_code == 204, response.text
+    assert save(logged_in, first, result_id=result_id)[1].status_code == 204  # powtórka
+    later = analyzed(logged_in, bottoms=(0.80, 0.79))
+    _, response = save(logged_in, later, key="t02-D1", index=0, at="2026-11-03T18:00:00+00:00")
+    assert response.status_code == 204, response.text
+
+    history = logged_in.get("/api/technique/results", params={"lift": "squat"}).json()
+    assert len(history) == 2
+    newest, oldest = history
+    assert (newest["session_key"], newest["exercise"], newest["session_code"]) == (
+        "t02-D1",
+        "Przysiad",
+        "D1",
+    )
+    assert newest["headline"].startswith("głębokość średnio +")
+    assert newest["change"].startswith("głębiej o ") and newest["change"].endswith("niż 26.10")
+    assert oldest["change"] is None
+    assert newest["thumb"] == THUMB and newest["thumb_n"] in (1, 2)
+    assert logged_in.get("/api/technique/results", params={"lift": "bench"}).json() == []
+
+    # Tydzień pokazuje ostatnią analizę przy ćwiczeniu, bez miniatur.
+    week = logged_in.get("/api/training/week/0").json()
+    video = week["sessions"][0]["exercises"][1]["video"]
+    assert video["id"] == result_id and video["headline"].startswith("głębokość")
+    assert week["sessions"][0]["exercises"][2]["video"] is None  # akcesorium
+
+    for _ in range(2):
+        assert logged_in.delete(f"/api/technique/results/{result_id}").status_code == 204
+    assert len(logged_in.get("/api/technique/results").json()) == 1
+
+
+def test_save_result_validation(logged_in):
+    assert logged_in.put("/api/training/plan", json={"plan": make_plan()}).status_code == 200
+    result = analyzed(logged_in)
+    assert save(logged_in, result, key="t09-D1")[1].status_code == 404
+    assert save(logged_in, result, index=9)[1].status_code == 404
+    bench = {**result, "lift": "bench"}
+    response = save(logged_in, bench)[1]  # przysiad z planu zapisany jako ława
+    assert response.status_code == 422 and "innego boju" in response.json()["detail"]
+    assert save(logged_in, result, at="2026-10-26T18:00:00")[1].status_code == 422
+    rid = str(uuid.uuid4())
+    body = {
+        "session_key": "t01-D1",
+        "ex_index": 1,
+        "lift": "squat",
+        "analyzed_at": "2026-10-26T18:00:00+00:00",
+        "summary": "x",
+        "reps": [],
+        "thumbs": {1: "data:image/png;base64,AAAA"},
+        "frames_total": 1,
+        "frames_used": 1,
+    }
+    assert logged_in.put(f"/api/technique/results/{rid}", json=body).status_code == 422

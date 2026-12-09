@@ -68,3 +68,17 @@ Opis w dokumentacji 5.4 i 4.13.
 6. Pole „Inny dzień” (z siecią): dzień przed poprzednim treningiem albo dalej niż 6 dni od daty z planu daje czytelny komunikat pod formularzem, a trening zostaje na swoim dniu.
 7. Tryb samolotowy: przełóż trening. Data zmienia się od razu, po włączeniu sieci zostaje, a przesunięty kolejny pojawia się po odświeżeniu.
 8. Sesja testu albo zawodów nie ma „Przełóż trening”. Zaczęty trening (z wpisem) też nie.
+
+## Wideo: martwy ciąg, ścieżka sztangi i zapis przy ćwiczeniu (09.12.2026): co sprawdzić na iPhonie
+
+Opis w dokumentacji 5.7. Potrzebny statyw i sieć do samej analizy.
+
+1. „Nowa wersja aplikacji” → Trening → podzakładka „Wideo”. Trzy przyciski boju: „Przysiad: głębokość”, „Ława: pauza”, „Martwy: start i blokada”; sprawdź, czy mieszczą się albo ładnie łamią. Pod analizą sekcja „Zapisane analizy” z opisem, jak zapisać pierwszą.
+2. W trakcie analizy przysiadu na podglądzie rośnie żółty ślad sztangi (środek dłoni). W wyniku pod powtórzeniami obrazek „Ścieżka sztangi” z całą linią i przerywanym pionem od startu. Na zdjęciu sprawdź, czy linia biegnie tam, gdzie naprawdę jechała sztanga. Przy przysiadzie z wyraźnym pochyleniem do przodu opis powtórzenia ma „sztanga odjeżdża do przodu (X% drogi w pionie)”.
+3. Martwy ciąg: statyw dokładnie z boku, na wysokości bioder, cała sylwetka. Nagraj 3 powtórzenia, jedno celowo bez pełnego wyprostu u góry. Wynik: światła (białe = zablokowane, czerwone = niedoprostowane), przy powtórzeniu zdjęcie z oderwania, „start: biodra na X% wysokości kolano–bark, plecy Y° do poziomu, u góry: biodro …°, kolano …°”. Niedoprostowane powtórzenie powinno mieć czerwone albo żółte światło. Wykres bez żółtych pasów pauz.
+4. Ława: ścieżka sztangi jest na obrazku (łuk to norma), bez dopisku o odjeżdżaniu.
+5. Sesja z przysiadem w planie → karta przysiadu ma obok „Technika” przycisk „Wideo” (akcesoria go nie mają). Stuknij: analiza w karcie, bez wyboru boju, nagłówek „Wideo: <nazwa ćwiczenia>”. Po wyniku „Zapisz przy ćwiczeniu” → „Zapisano przy ćwiczeniu…”. Zwiń wideo: karta pokazuje „Wideo 9.12: głębokość średnio …”.
+6. Podzakładka „Wideo” → „Zapisane analizy”: wpis z datą sesji, kodem dnia, nazwą ćwiczenia, miniaturą, główną liczbą; „Szczegóły” pokazuje powtórzenia. Zapisz drugą analizę tego boju: nowszy wpis ma zmianę, np. „głębiej o 3 pp niż 9.12”. Filtr „Martwy” zostawia tylko martwe.
+7. Tryb samolotowy po analizie (model już był wczytany, a punkty poszły do serwera z siecią, więc analizę zrób z siecią i wyłącz ją przed zapisem): „Zapisz przy ćwiczeniu” → „Zapisane w telefonie; wyśle się po powrocie sieci.”. Zamknij aplikację, otwórz z siecią: analiza pojawia się w historii raz, bez duplikatu.
+8. „Usuń analizę” (z potwierdzeniem) usuwa wpis od razu, także bez sieci; po powrocie sieci nie wraca.
+9. W historii nie ma nagrań, tylko małe zdjęcia: rozmiar zapisu jednej analizy to kilkadziesiąt kB.

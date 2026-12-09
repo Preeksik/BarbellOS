@@ -1,6 +1,13 @@
 import { describe, expect, it } from "vitest";
-import type { TrainingWeek } from "./api";
-import { GC_TIME_MS, type TrainingMoveInput, mutationKeys, queryClient, trainingWeekKey } from "./offline";
+import type { TechniqueResult, TrainingWeek } from "./api";
+import {
+  GC_TIME_MS,
+  TECHNIQUE_RESULTS_KEY,
+  type TrainingMoveInput,
+  mutationKeys,
+  queryClient,
+  trainingWeekKey,
+} from "./offline";
 
 const MAX_TIMER_MS = 2 ** 31 - 1; // największe opóźnienie, jakie przyjmuje setTimeout
 
@@ -42,5 +49,16 @@ describe("kolejka zapisów offline", () => {
     [d1] = queryClient.getQueryData<TrainingWeek>(trainingWeekKey(1))!.sessions;
     expect([d1.date, d1.moved_from]).toEqual(["2026-11-03", null]);
     queryClient.removeQueries({ queryKey: trainingWeekKey(1) });
+  });
+
+  it("usunięta analiza wideo znika z historii od razu, także bez sieci", async () => {
+    const results = [{ id: "a" }, { id: "b" }] as unknown as TechniqueResult[];
+    queryClient.setQueryData(TECHNIQUE_RESULTS_KEY, results);
+    const preview = queryClient.getMutationDefaults(mutationKeys.techniqueDelete).onMutate as (id: string) => unknown;
+
+    await preview("a");
+    const left = queryClient.getQueryData<TechniqueResult[]>(TECHNIQUE_RESULTS_KEY)!;
+    expect(left.map((r) => r.id)).toEqual(["b"]);
+    queryClient.removeQueries({ queryKey: TECHNIQUE_RESULTS_KEY });
   });
 });

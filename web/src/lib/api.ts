@@ -642,6 +642,8 @@ export interface TrainingExercise {
   entry: TrainingEntry;
   e1rm: number | null;
   last: { kg: number; reps: number | null; rpe: number | null; date: string; gym: string } | null;
+  /** Ostatnia zapisana analiza wideo przy tym ćwiczeniu (boje). Brak w starszej kopii. */
+  video?: { id: string; summary: string; headline: string; analyzed_at: string } | null;
 }
 
 export type SessionStatus = "none" | "part" | "done";
@@ -841,16 +843,28 @@ export interface TrainingImportResult {
   skipped: string[];
 }
 
-/** Technika z wideo (próba, dokumentacja 5.7). Wynik nie jest zapisywany. */
-export type TechniqueLift = "squat" | "bench";
+/** Technika z wideo (próba, dokumentacja 5.7). Wynik zapisuje się przy ćwiczeniu w sesji. */
+export type TechniqueLift = "squat" | "bench" | "deadlift";
 export type TechniqueRep = {
   n: number;
+  /** Przysiad i ława: dół powtórzenia; martwy: chwila oderwania od podłogi. */
   bottom_s: number;
   pause_s: number;
   depth: number | null;
-  verdict: "deep" | "borderline" | "high" | null;
+  /** Przysiad: deep | borderline | high; martwy: locked | borderline | soft. */
+  verdict: "deep" | "borderline" | "high" | "locked" | "soft" | null;
   text: string;
   detail: string; // bez numeru i oceny: „biodro …, pauza 0,2 s”
+  // Od 09.12.2026 (brak w odpowiedziach starszego serwera).
+  start_s?: number;
+  end_s?: number;
+  drift?: number | null;
+  drift_dir?: "forward" | "back" | null;
+  hip_start?: number | null;
+  back_deg?: number | null;
+  hips_first?: boolean | null;
+  hip_deg?: number | null;
+  knee_deg?: number | null;
 };
 export type TechniqueAnalysis = {
   lift: TechniqueLift;
@@ -862,4 +876,24 @@ export type TechniqueAnalysis = {
   pauses: [number, number][];
   warnings: string[];
   summary: string;
+  /** Ścieżka sztangi (środek nadgarstków): [s, x, y], x i y od 0 do 1 jak w kadrze. */
+  bar_path?: [number, number, number][];
+};
+
+/** Zapisana analiza przy ćwiczeniu (`GET /api/technique/results`, 09.12.2026). */
+export type TechniqueResult = {
+  id: string;
+  lift: TechniqueLift;
+  session_key: string;
+  ex_index: number;
+  exercise: string;
+  session_code: string;
+  session_date: string;
+  analyzed_at: string;
+  summary: string;
+  headline: string;
+  change: string | null;
+  reps: TechniqueRep[];
+  thumb: string | null;
+  thumb_n: number | null;
 };

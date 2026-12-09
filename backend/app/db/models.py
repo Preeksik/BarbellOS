@@ -355,6 +355,29 @@ class SessionMove(Base):
     updated_at: Mapped[datetime] = mapped_column(TZDateTime, default=utcnow, onupdate=utcnow)
 
 
+class TechniqueResult(Base):
+    """Zapisana analiza wideo przy ćwiczeniu sesji (09.12.2026): same liczby i miniatury.
+
+    Wideo nie opuszcza telefonu; `reps` to wynik `core/technique.py` dla każdego powtórzenia,
+    `thumbs` to małe JPEG-i z dołu powtórzeń (adresy danych, po kilka kB).
+    """
+
+    __tablename__ = "technique_result"
+
+    id: Mapped[uuid.UUID] = mapped_column(Uuid, primary_key=True)  # nadany na telefonie
+    plan_id: Mapped[int] = mapped_column(ForeignKey("plan.id", ondelete="CASCADE"), index=True)
+    session_key: Mapped[str] = mapped_column(String(16))
+    ex_index: Mapped[int]
+    lift: Mapped[str] = mapped_column(String(8))  # squat | bench | deadlift
+    analyzed_at: Mapped[datetime] = mapped_column(TZDateTime)
+    summary: Mapped[str] = mapped_column(Text)
+    reps: Mapped[list] = mapped_column(JsonType)
+    thumbs: Mapped[dict] = mapped_column(JsonType)  # {"1": "data:image/jpeg;base64,…"}
+    frames_total: Mapped[int]
+    frames_used: Mapped[int]
+    created_at: Mapped[datetime] = mapped_column(TZDateTime, default=utcnow)
+
+
 class SetLog(Base):
     __tablename__ = "set_log"
 

@@ -40,6 +40,9 @@ import {
   type RecentFood,
   type SupplementDay,
   type Targets,
+  type TechniqueLift,
+  type TechniqueRep,
+  type TechniqueResult,
   type TrainingEntry,
   type TrainingEquipment,
   type TrainingWeek,
@@ -61,6 +64,7 @@ const CACHE_VERSION = "7"; // 7: składniki suplementów w tygodniu (24.11.2026)
 // Bez podbicia: `fluids_ml` dnia (08.12.2026) jest opcjonalne, a dzień z pamięci sprzed tej
 // wersji nie ma napojów, więc brak pola znaczy 0 ml. Tak samo `caffeine` dnia i `caffeine_mg`
 // wpisu (08.12.2026): kopia bez nich pokazuje kafelek Kofeina pusty do pierwszego odświeżenia.
+// Też `video` ćwiczenia i nowe pola analizy wideo (09.12.2026): brak = brak zapisanej analizy.
 const DAY_MS = 1000 * 60 * 60 * 24;
 const THIRTY_DAYS_MS = 30 * DAY_MS;
 // Czas trzymania nieużywanych danych w pamięci. Przeglądarka liczy opóźnienia na 32 bitach:
@@ -134,6 +138,8 @@ export const mutationKeys = {
   // Tabletki z kofeiną (08.12.2026): w kolejce dziennika, bo zmieniają dzień w Diecie.
   caffeinePut: ["diary", "caffeine", "put"] as const,
   caffeineDelete: ["diary", "caffeine", "delete"] as const,
+  techniquePut: ["technique", "put"] as const,
+  techniqueDelete: ["technique", "delete"] as const,
   targetsPut: ["targets", "put"] as const,
   mealPut: ["meals", "put"] as const,
   mealDelete: ["meals", "delete"] as const,
@@ -585,6 +591,51 @@ queryClient.setMutationDefaults(mutationKeys.trainingMove, {
       pushed: false,
     })),
   onSettled: refreshTrainingAfterLastWrite,
+});
+
+// ---------- zapisane analizy wideo (09.12.2026) ----------
+
+/** Historia analiz (`GET /api/technique/results`). */
+export const TECHNIQUE_RESULTS_KEY = ["technique", "results"] as const;
+const TECHNIQUE_SCOPE = { id: "technique" };
+
+/** Wynik analizy z miniaturami, przy ćwiczeniu sesji. Liczby są z serwera (`/analyze`). */
+export interface TechniquePutInput {
+  id: string;
+  session_key: string;
+  ex_index: number;
+  lift: TechniqueLift;
+  analyzed_at: string;
+  summary: string;
+  reps: TechniqueRep[];
+  thumbs: Record<number, string>;
+  frames_total: number;
+  frames_used: number;
+}
+
+function refreshTechnique(): void {
+  void queryClient.invalidateQueries({ queryKey: ["technique"] });
+  // Karta ćwiczenia pokazuje ostatnią zapisaną analizę.
+  void queryClient.invalidateQueries({ queryKey: ["training"] });
+}
+
+// PUT z UUID z telefonu: powtórka z kolejki niczego nie psuje. Miniatury (kilka kB) czekają
+// w kolejce razem z liczbami, gdy zasięg zniknie zaraz po analizie.
+queryClient.setMutationDefaults(mutationKeys.techniquePut, {
+  scope: TECHNIQUE_SCOPE,
+  mutationFn: ({ id, ...body }: TechniquePutInput) =>
+    api.put<void>(`/api/technique/results/${id}`, body),
+  onSettled: refreshTechnique,
+});
+
+queryClient.setMutationDefaults(mutationKeys.techniqueDelete, {
+  scope: TECHNIQUE_SCOPE,
+  mutationFn: (id: string) => api.delete(`/api/technique/results/${id}`),
+  onMutate: (id: string) =>
+    queryClient.setQueriesData<TechniqueResult[]>({ queryKey: TECHNIQUE_RESULTS_KEY }, (old) =>
+      old?.filter((r) => r.id !== id),
+    ),
+  onSettled: refreshTechnique,
 });
 
 export const TRAINING_MAXES_KEY = ["training", "maxes"] as const;

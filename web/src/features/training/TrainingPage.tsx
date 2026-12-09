@@ -50,6 +50,7 @@ import { NoteSections } from "./Notes";
 import { SeasonList } from "./SeasonList";
 import { StartView } from "./StartView";
 import { VideoCheck } from "./VideoCheck";
+import { TechniqueHistory } from "./TechniqueHistory";
 import { TechniqueFigure } from "./technique/TechniqueFigure";
 import { TechniqueFrames } from "./technique/TechniqueFrames";
 import { TechniqueVideo } from "./technique/TechniqueVideo";
@@ -58,6 +59,7 @@ import { moveFor } from "./technique/moves";
 
 const LIFT_NAMES = { S: "przysiad", B: "ława", D: "martwy" } as const;
 const LIFT_TITLES = { S: "Przysiad", B: "Ława", D: "Martwy ciąg" } as const;
+const VIDEO_LIFT = { S: "squat", B: "bench", D: "deadlift" } as const;
 const WRITE_DELAY_MS = 900; // zapis po pauzie w pisaniu, a od razu po wyjściu z pola
 
 // Podzakładki treningu jak w starym planie. Stan, nie adres (AGENTS.md, zasada 11).
@@ -170,7 +172,12 @@ export function TrainingPage() {
       {view === "maxes" && <MaxesView />}
       {view === "start" && <StartView onOpenWeek={goWeek} />}
       {view === "rules" && <RulesView />}
-      {view === "video" && <VideoCheck />}
+      {view === "video" && (
+        <>
+          <VideoCheck />
+          <TechniqueHistory />
+        </>
+      )}
       {view !== "plan" ? null : week.data ? (
         <WeekView
           week={week.data}
@@ -711,6 +718,8 @@ function ExerciseCard({
   const move = moveFor(ex.name);
   const illustration = illustrationFor(ex.name);
   const [showTechnique, setShowTechnique] = useState(false);
+  const [showVideo, setShowVideo] = useState(false);
+  const videoLift = ex.kind === "sets" || ex.kind === "single" ? (ex.lift ? VIDEO_LIFT[ex.lift] : null) : null;
   const id = `${session.key}-${ex.index}`;
   return (
     <article className={["card", "ex", `ex-${ex.tier}`, ex.entry.done ? "done" : ""].join(" ")}>
@@ -736,13 +745,15 @@ function ExerciseCard({
       </div>
       {ex.load != null && <Plates plates={ex.plates} />}
       {ex.cue && <p className="cue">{ex.cue}</p>}
-      {(illustration || move) && (
-        <button
-          type="button"
-          className="techbtn"
-          aria-expanded={showTechnique}
-          onClick={() => setShowTechnique(!showTechnique)}
-        >
+      {(illustration || move || videoLift) && (
+        <div className="exbtns">
+          {(illustration || move) && (
+            <button
+              type="button"
+              className="techbtn"
+              aria-expanded={showTechnique}
+              onClick={() => setShowTechnique(!showTechnique)}
+            >
           <svg
             aria-hidden="true"
             viewBox="0 0 24 24"
@@ -756,7 +767,31 @@ function ExerciseCard({
             <path d="M12 7v6M8 10l4 1 4-1M12 13l-3 7M12 13l3 7" />
           </svg>
           {showTechnique ? "Zwiń technikę" : "Technika"}
-        </button>
+            </button>
+          )}
+          {videoLift && (
+            <button
+              type="button"
+              className="techbtn"
+              aria-expanded={showVideo}
+              onClick={() => setShowVideo(!showVideo)}
+            >
+              <svg
+                aria-hidden="true"
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth={2}
+                strokeLinecap="round"
+                strokeLinejoin="round"
+              >
+                <rect x="3" y="6" width="13" height="12" rx="2" />
+                <path d="M16 10.5l5-3v9l-5-3" />
+              </svg>
+              {showVideo ? "Zwiń wideo" : "Wideo"}
+            </button>
+          )}
+        </div>
       )}
       {showTechnique &&
         (illustration?.video ? (
@@ -770,6 +805,14 @@ function ExerciseCard({
         ) : (
           move && <TechniqueFigure move={move} name={ex.name} />
         ))}
+      {videoLift && showVideo && (
+        <VideoCheck target={{ session_key: session.key, ex_index: ex.index, lift: videoLift, label: ex.name }} />
+      )}
+      {ex.video && !showVideo && (
+        <p className="last vidlast">
+          Wideo {dayMonth(toIsoDay(new Date(ex.video.analyzed_at)))}: {ex.video.headline}
+        </p>
+      )}
       {ex.last && (
         <p className="last">
           Ostatnio:{" "}

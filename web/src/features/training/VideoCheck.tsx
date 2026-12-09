@@ -1,18 +1,29 @@
+import { useMutation } from "@tanstack/react-query";
 import { useEffect, useRef, useState } from "react";
 import { api, type TechniqueAnalysis, type TechniqueLift, type TechniqueRep } from "../../lib/api";
+import { mutationKeys, type TechniquePutInput } from "../../lib/offline";
 import { FRAME_STEP_S, loadPose, nearestRow, once, poseRow, timeLeft, type PoseRow } from "../../lib/pose";
-import { captureStill, drawPreview } from "./videoDraw";
+import { capturePath, captureStill, drawPreview, type PathPoint, wristPoint } from "./videoDraw";
 
 const MAX_SECONDS = 120;
-const LIFTS: { id: TechniqueLift; label: string; place: string }[] = [
+// Miniatury do zapisu: mniejsze i mocniej ściśnięte niż zdjęcia na ekranie (kilka kB każda).
+const THUMB_PX = 160;
+const THUMB_QUALITY = 0.7;
+export const LIFTS: { id: TechniqueLift; label: string; place: string }[] = [
   { id: "squat", label: "Przysiad: głębokość", place: "z boku, na wysokości bioder, ok. 3 m od siebie" },
   { id: "bench", label: "Ława: pauza", place: "z boku, na wysokości ławki" },
+  { id: "deadlift", label: "Martwy: start i blokada", place: "z boku, na wysokości bioder, ok. 3 m od siebie" },
 ];
 const VERDICT = {
   deep: { label: "Głęboko", light: "vid-light-white" },
   borderline: { label: "Na granicy", light: "vid-light-yellow" },
   high: { label: "Za płytko", light: "vid-light-red" },
+  locked: { label: "Zablokowane", light: "vid-light-white" },
+  soft: { label: "Niedoprostowane", light: "vid-light-red" },
 } as const;
+
+/** Ćwiczenie w sesji, przy którym zapisujemy wynik (otwarte z karty ćwiczenia). */
+export type VideoTarget = { session_key: string; ex_index: number; lift: TechniqueLift; label: string };
 
 type Step = "model" | "scan" | "count";
 const STEPS: { id: Step; label: string }[] = [
@@ -24,17 +35,28 @@ const STEPS: { id: Step; label: string }[] = [
 type Stage =
   | { kind: "idle" }
   | { kind: "working"; step: Step; done: number; total: number; left: string | null }
-  | { kind: "result"; result: TechniqueAnalysis; stills: Record<number, string> }
+  | {
+      kind: "result";
+      result: TechniqueAnalysis;
+      stills: Record<number, string>;
+      thumbs: Record<number, string>;
+      path: string | null;
+      analyzedAt: string;
+    }
   | { kind: "error"; message: string };
 
 class Cancelled extends Error {}
 
 /**
  * Trening → Wideo (próba, 07.12.2026). Telefon przewija nagranie co 0,05 s, MediaPipe
- * znajduje stawy, a serwer liczy powtórzenia, pauzę i głębokość. Wideo nie opuszcza telefonu.
+ * znajduje stawy, a serwer liczy powtórzenia, pauzę, głębokość, blokadę i ścieżkę sztangi.
+ * Wideo nie opuszcza telefonu. Otwarte z karty ćwiczenia (`target`) zapisuje przy nim
+ * same liczby i małe miniatury (09.12.2026).
  */
-export function VideoCheck() {
-  const [lift, setLift] = useState<TechniqueLift>("squat");
+export function VideoCheck({ target }: { target?: VideoTarget }) {
+  const [picked, setLift] = useState<TechniqueLift>("squat");
+  const lift = target?.lift ?? picked;
+  const save = useMutation<void, Error, TechniquePutInput>({ mutationKey: mutationKeys.techniquePut });
   const [stage, setStage] = useState<Stage>({ kind: "idle" });
   const [src, setSrc] = useState<string | null>(null);
   const video = useRef<HTMLVideoElement>(null);
@@ -50,6 +72,7 @@ export function VideoCheck() {
   async function analyze(file: File) {
     const url = URL.createObjectURL(file);
     setSrc(url);
+    save.reset();
     cancelled.current = false;
     const show = (step: Step, done = 0, total = 0, left: string | null = null) =>
       setStage({ kind: "working", step, done, total, left });
@@ -74,6 +97,7 @@ export function VideoCheck() {
       const pose = await loadPose();
       const total = Math.floor(el.duration / FRAME_STEP_S) + 1;
       const rows: PoseRow[] = [];
+      const trail: PathPoint[] = [];
       const started = performance.now();
       let stamp = 0;
       show("scan", 0, total);
@@ -84,7 +108,9 @@ export function VideoCheck() {
         stamp = Math.max(stamp + 1, Math.round(performance.now()));
         const row = poseRow(t, pose.detectForVideo(el, stamp).landmarks[0]);
         rows.push(row);
-        drawPreview(preview.current, el, row);
+        const wrist = wristPoint(row);
+        if (wrist) trail.push(wrist);
+        drawPreview(preview.current, el, row, trail);
         if (i % 3 === 0) show("scan", i + 1, total, timeLeft(i + 1, total, performance.now() - started));
       }
 
@@ -94,16 +120,28 @@ export function VideoCheck() {
         aspect: el.videoWidth / el.videoHeight,
         frames: rows,
       });
-      // Zdjęcia z dołu każdego powtórzenia, z tych samych punktów, które dostał serwer.
+      // Zdjęcia z dołu każdego powtórzenia (martwy: z oderwania), z tych samych punktów,
+      // które dostał serwer. Do zapisu przy ćwiczeniu dodatkowo mniejsze miniatury.
       const stills: Record<number, string> = {};
+      const thumbs: Record<number, string> = {};
       for (const rep of result.reps) {
         const row = nearestRow(rows, rep.bottom_s);
         if (!row || cancelled.current) continue;
         await seek(el, row.t);
         const image = captureStill(el, row, result.lift, result.side);
         if (image) stills[rep.n] = image;
+        if (target) {
+          const thumb = captureStill(el, row, result.lift, result.side, THUMB_PX, THUMB_QUALITY);
+          if (thumb) thumbs[rep.n] = thumb;
+        }
       }
-      setStage({ kind: "result", result, stills });
+      // Ścieżka sztangi na klatce z dołu pierwszego powtórzenia (albo z połowy nagrania).
+      let path: string | null = null;
+      if (result.bar_path && result.bar_path.length > 1 && !cancelled.current) {
+        await seek(el, result.reps[0]?.bottom_s ?? el.duration / 2);
+        path = capturePath(el, result.bar_path);
+      }
+      setStage({ kind: "result", result, stills, thumbs, path, analyzedAt: new Date().toISOString() });
     } catch (error) {
       if (error instanceof Cancelled) return setStage({ kind: "idle" });
       const message = document.hidden
@@ -133,9 +171,26 @@ export function VideoCheck() {
   );
   const place = LIFTS.find((l) => l.id === lift)?.place;
 
+  const saveResult = () => {
+    if (stage.kind !== "result" || !target) return;
+    const { result, thumbs, analyzedAt } = stage;
+    save.mutate({
+      id: crypto.randomUUID(),
+      session_key: target.session_key,
+      ex_index: target.ex_index,
+      lift: result.lift,
+      analyzed_at: analyzedAt,
+      summary: result.summary,
+      reps: result.reps,
+      thumbs,
+      frames_total: result.frames_total,
+      frames_used: result.frames_used,
+    });
+  };
+
   return (
-    <section className="card vid">
-      <h2>Technika z wideo</h2>
+    <section className={target ? "vid vid-inline" : "card vid"}>
+      {target ? <h3>Wideo: {target.label}</h3> : <h2>Technika z wideo</h2>}
 
       {/* Wideo zostaje w układzie pod podglądem: iOS dekoduje klatki tylko z widocznego elementu. */}
       <div className="vid-stage" hidden={!working}>
@@ -155,18 +210,39 @@ export function VideoCheck() {
 
       {!working && (
         <>
-          <fieldset className="segmented vid-lift">
-            <legend className="visually-hidden">Co sprawdzić</legend>
-            {LIFTS.map((l) => (
-              <label key={l.id} className={lift === l.id ? "active" : ""}>
-                <input type="radio" name="video-lift" checked={lift === l.id} onChange={() => setLift(l.id)} />
-                {l.label}
-              </label>
-            ))}
-          </fieldset>
+          {!target && (
+            <fieldset className="segmented vid-lift">
+              <legend className="visually-hidden">Co sprawdzić</legend>
+              {LIFTS.map((l) => (
+                <label key={l.id} className={lift === l.id ? "active" : ""}>
+                  <input type="radio" name="video-lift" checked={lift === l.id} onChange={() => setLift(l.id)} />
+                  {l.label}
+                </label>
+              ))}
+            </fieldset>
+          )}
 
           {stage.kind === "error" && <p className="error">{stage.message}</p>}
-          {stage.kind === "result" && <VideoResult result={stage.result} stills={stage.stills} />}
+          {stage.kind === "result" && <VideoResult result={stage.result} stills={stage.stills} path={stage.path} />}
+          {stage.kind === "result" && target && stage.result.reps.length > 0 && (
+            <div className="vid-save">
+              {save.isIdle ? (
+                <button type="button" className="primary" onClick={saveResult}>
+                  Zapisz przy ćwiczeniu
+                </button>
+              ) : (
+                <p className={save.isError ? "error" : "muted"} role="status">
+                  {save.isError
+                    ? `Nie zapisano: ${save.error.message}`
+                    : save.isPaused
+                      ? "Zapisane w telefonie; wyśle się po powrocie sieci."
+                      : save.isPending
+                        ? "Zapisuję…"
+                        : "Zapisano przy ćwiczeniu. Porównanie z poprzednią analizą jest w Trening → Wideo."}
+                </p>
+              )}
+            </div>
+          )}
 
           {stage.kind === "result" ? (
             <details className="vid-tips">
@@ -176,9 +252,11 @@ export function VideoCheck() {
           ) : (
             <Tips place={place} />
           )}
-          {picker(stage.kind === "result" ? "Sprawdź kolejne nagranie" : "Wybierz nagranie", true)}
+          {picker(stage.kind === "result" ? "Sprawdź kolejne nagranie" : "Wybierz nagranie", !target || stage.kind !== "result")}
           <p className="muted vid-note">
-            Nagranie zostaje na telefonie. Na serwer trafiają tylko punkty stawów, a wynik nie jest zapisywany.
+            {target
+              ? "Nagranie zostaje na telefonie. Na serwer trafiają punkty stawów, a po zapisie same liczby i małe zdjęcia z dołu powtórzeń."
+              : "Nagranie zostaje na telefonie. Na serwer trafiają tylko punkty stawów. Wynik zapiszesz, gdy otworzysz wideo z karty ćwiczenia w sesji."}
           </p>
         </>
       )}
@@ -254,12 +332,19 @@ function Progress({ stage, onCancel }: { stage: Stage; onCancel: () => void }) {
   );
 }
 
-function VideoResult({ result, stills }: { result: TechniqueAnalysis; stills: Record<number, string> }) {
+function VideoResult({
+  result,
+  stills,
+  path,
+}: {
+  result: TechniqueAnalysis;
+  stills: Record<number, string>;
+  path: string | null;
+}) {
   const used = result.frames_total ? Math.round((100 * result.frames_used) / result.frames_total) : 0;
-  const squat = result.lift === "squat";
   return (
     <div className="vid-result">
-      {squat && result.reps.length > 0 && (
+      {result.lift !== "bench" && result.reps.length > 0 && (
         <div className="vid-lights" aria-hidden="true">
           {result.reps.map((r) => (
             <span key={r.n} className={`vid-light ${r.verdict ? VERDICT[r.verdict].light : ""}`} />
@@ -275,9 +360,18 @@ function VideoResult({ result, stills }: { result: TechniqueAnalysis; stills: Re
       {result.reps.length > 0 && (
         <ol className="vid-reps">
           {result.reps.map((r) => (
-            <RepRow key={r.n} rep={r} still={stills[r.n]} squat={squat} />
+            <RepRow key={r.n} rep={r} still={stills[r.n]} lift={result.lift} />
           ))}
         </ol>
+      )}
+      {path && (
+        <figure className="vid-path">
+          <img src={path} alt="Ścieżka sztangi z całej serii na klatce nagrania" />
+          <figcaption>
+            Ścieżka sztangi (środek dłoni) z całej serii. Przerywana linia to pion od startu: im dalej od niej
+            linia, tym bardziej sztanga ucieka w przód albo w tył.
+          </figcaption>
+        </figure>
       )}
       <MotionChart result={result} />
       <p className="muted vid-meta">
@@ -288,12 +382,17 @@ function VideoResult({ result, stills }: { result: TechniqueAnalysis; stills: Re
   );
 }
 
-function RepRow({ rep, still, squat }: { rep: TechniqueRep; still?: string; squat: boolean }) {
+export function stillAlt(lift: TechniqueLift, n: number): string {
+  if (lift === "deadlift") return `Oderwanie sztangi, powtórzenie ${n}`;
+  return `Dół powtórzenia ${n}${lift === "squat" ? ", przerywana linia na wysokości kolana" : ""}`;
+}
+
+function RepRow({ rep, still, lift }: { rep: TechniqueRep; still?: string; lift: TechniqueLift }) {
   const verdict = rep.verdict ? VERDICT[rep.verdict] : null;
   return (
     <li className="vid-rep">
       {still ? (
-        <img src={still} alt={`Dół powtórzenia ${rep.n}${squat ? ", przerywana linia na wysokości kolana" : ""}`} />
+        <img src={still} alt={stillAlt(lift, rep.n)} />
       ) : (
         <span className="vid-rep-blank" aria-hidden="true" />
       )}
@@ -309,7 +408,7 @@ function RepRow({ rep, still, squat }: { rep: TechniqueRep; still?: string; squa
   );
 }
 
-/** Wysokość bioder (przysiad) albo sztangi (ława) w czasie; pauzy zaznaczone tłem. */
+/** Wysokość bioder (przysiad) albo sztangi (ława, martwy) w czasie; pauzy zaznaczone tłem. */
 function MotionChart({ result }: { result: TechniqueAnalysis }) {
   const points = result.chart;
   if (points.length < 2) return null;
@@ -320,9 +419,14 @@ function MotionChart({ result }: { result: TechniqueAnalysis }) {
   const y = (h: number) => 4 + (1 - h) * (H - 8);
   const line = points.map(([s, h], i) => `${i ? "L" : "M"}${x(s).toFixed(1)},${y(h).toFixed(1)}`).join(" ");
   const what = result.lift === "squat" ? "bioder" : "sztangi";
+  const paused = result.lift !== "deadlift";
   return (
     <figure className="vid-chart">
-      <svg viewBox={`0 0 ${W} ${H}`} role="img" aria-label={`Wysokość ${what} w czasie, pauzy zaznaczone`}>
+      <svg
+        viewBox={`0 0 ${W} ${H}`}
+        role="img"
+        aria-label={`Wysokość ${what} w czasie${paused ? ", pauzy zaznaczone" : ""}`}
+      >
         {result.pauses.map(([a, b]) => (
           <rect key={a} x={x(a)} y={0} width={Math.max(2, x(b) - x(a))} height={H} className="vid-pause" />
         ))}
@@ -330,9 +434,7 @@ function MotionChart({ result }: { result: TechniqueAnalysis }) {
       </svg>
       <figcaption>
         <span>0 s</span>
-        <span>
-          Wysokość {what}, żółte pasy to pauzy na dole
-        </span>
+        <span>{paused ? `Wysokość ${what}, żółte pasy to pauzy na dole` : `Wysokość ${what}`}</span>
         <span>{Math.round(end)} s</span>
       </figcaption>
     </figure>
