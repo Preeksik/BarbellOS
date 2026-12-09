@@ -7,6 +7,7 @@ import {
   type TrainingSheet,
   type TrainingSeason,
   type TrainingSession,
+  type TrainingWarmupStep,
   type TrainingWeek,
   api,
 } from "../../lib/api";
@@ -691,15 +692,43 @@ function useEntryWriter(week: TrainingWeek, session: TrainingSession, ex: Traini
   return { texts, change, flush, apply, invalid };
 }
 
-function Plates({ plates }: { plates: number[] | null }) {
-  const text = platesText(plates);
+/** Talerze na stronę; `perSide={false}` bez dopisku „/str.” (rozgrzewka mówi to raz pod listą). */
+function Plates({ plates, perSide = true }: { plates: number[] | null; perSide?: boolean }) {
+  const full = platesText(plates);
+  const text = perSide ? full : full?.replace(" /str.", "");
   if (text == null || plates == null) return null;
   return (
-    <div className="barplates" role="img" aria-label={`Na stronę: ${text}`}>
+    <div className="barplates" role="img" aria-label={`Na stronę: ${full}`}>
       {plates.map((p, i) => (
         <span key={i} className={`pl ${plateClass(p)}`} />
       ))}
       <span className="pltxt">{text}</span>
+    </div>
+  );
+}
+
+/** Rozgrzewka pod ciężar z planu: kroki i talerze liczy serwer (`core/warmup.py`). */
+function Warmup({ steps, load, single }: { steps: TrainingWarmupStep[]; load: number | null; single: boolean }) {
+  return (
+    <div className="warmup">
+      <ol>
+        {steps.map((s) => (
+          <li key={s.kg}>
+            <span className="wkg">
+              {fmt(s.kg)}
+              <small>kg</small>
+            </span>
+            <span className="wreps">× {s.reps}</span>
+            <Plates plates={s.plates} perSide={false} />
+          </li>
+        ))}
+      </ol>
+      {load != null && (
+        <p className="muted">
+          Talerze na stronę. Potem {single ? "singiel ok." : "serie robocze:"} {fmt(load)} kg. Przerwy między
+          krokami krótkie, przed serią roboczą pełna.
+        </p>
+      )}
     </div>
   );
 }
@@ -719,6 +748,7 @@ function ExerciseCard({
   const illustration = illustrationFor(ex.name);
   const [showTechnique, setShowTechnique] = useState(false);
   const [showVideo, setShowVideo] = useState(false);
+  const [showWarmup, setShowWarmup] = useState(false);
   const videoLift = ex.kind === "sets" || ex.kind === "single" ? (ex.lift ? VIDEO_LIFT[ex.lift] : null) : null;
   const id = `${session.key}-${ex.index}`;
   return (
@@ -745,8 +775,29 @@ function ExerciseCard({
       </div>
       {ex.load != null && <Plates plates={ex.plates} />}
       {ex.cue && <p className="cue">{ex.cue}</p>}
-      {(illustration || move || videoLift) && (
+      {(illustration || move || videoLift || ex.warmup) && (
         <div className="exbtns">
+          {ex.warmup && (
+            <button
+              type="button"
+              className="techbtn"
+              aria-expanded={showWarmup}
+              onClick={() => setShowWarmup(!showWarmup)}
+            >
+              <svg
+                aria-hidden="true"
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth={2}
+                strokeLinecap="round"
+                strokeLinejoin="round"
+              >
+                <path d="M4 20v-4M10 20v-8M16 20v-12M22 20V4" />
+              </svg>
+              Rozgrzewka
+            </button>
+          )}
           {(illustration || move) && (
             <button
               type="button"
@@ -805,6 +856,7 @@ function ExerciseCard({
         ) : (
           move && <TechniqueFigure move={move} name={ex.name} />
         ))}
+      {ex.warmup && showWarmup && <Warmup steps={ex.warmup} load={ex.load} single={ex.kind === "single"} />}
       {videoLift && showVideo && (
         <VideoCheck target={{ session_key: session.key, ex_index: ex.index, lift: videoLift, label: ex.name }} />
       )}

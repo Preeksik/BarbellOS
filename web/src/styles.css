@@ -3404,6 +3404,80 @@ button.totoday {
   font-size: 0.9rem;
 }
 
+/* Rozgrzewka (09.12.2026): kolumna ciężaru, powtórzenia i niższe talerze w jednym rzędzie. */
+.warmup {
+  padding: 10px 12px 12px;
+  border-radius: var(--radius);
+  background: var(--bg);
+}
+
+.warmup ol {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.warmup li {
+  display: grid;
+  grid-template-columns: 4.2em 2.2em minmax(0, 1fr);
+  align-items: center;
+  gap: 8px;
+  min-height: 40px;
+}
+
+.warmup li + li {
+  border-top: 1px solid var(--border);
+}
+
+.warmup .wkg {
+  font-family: var(--font-display);
+  font-size: 1.25rem;
+  font-weight: 700;
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+
+.warmup .wkg small {
+  margin-left: 2px;
+  color: var(--muted);
+  font-size: 0.75rem;
+  font-weight: 600;
+}
+
+.warmup .wreps {
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.warmup .barplates {
+  gap: 2px;
+  min-width: 0;
+  height: 32px;
+}
+
+.warmup .barplates .pl {
+  height: calc(30px * var(--h, 1));
+}
+
+.warmup .barplates .pl.p25,
+.warmup .barplates .pl.p20,
+.warmup .barplates .pl.p15,
+.warmup .barplates .pl.p10 {
+  width: 9px;
+}
+
+.warmup .barplates .pltxt {
+  margin-left: 6px;
+  font-size: 0.8rem;
+  white-space: nowrap;
+}
+
+.warmup p {
+  margin: 8px 0 0;
+  font-size: 0.85rem;
+  line-height: 1.4;
+}
+
 /* Wpis: trzy pola i przycisk w jednym rzędzie, kciukiem. */
 .ex .log {
   display: grid;

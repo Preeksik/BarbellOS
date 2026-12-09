@@ -644,6 +644,15 @@ export interface TrainingExercise {
   last: { kg: number; reps: number | null; rpe: number | null; date: string; gym: string } | null;
   /** Ostatnia zapisana analiza wideo przy tym ćwiczeniu (boje). Brak w starszej kopii. */
   video?: { id: string; summary: string; headline: string; analyzed_at: string } | null;
+  /** Rozgrzewka pod ciężar z planu (pierwsze ćwiczenie boju w sesji). Brak w starszej kopii. */
+  warmup?: TrainingWarmupStep[] | null;
+}
+
+/** Krok rozgrzewki: ciężar, powtórzenia i talerze na stronę (pusty = pusta sztanga). */
+export interface TrainingWarmupStep {
+  kg: number;
+  reps: number;
+  plates: number[];
 }
 
 export type SessionStatus = "none" | "part" | "done";

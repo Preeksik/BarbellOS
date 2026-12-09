@@ -22,6 +22,7 @@ from app.core import meet
 from app.core import season as core
 from app.core.technique import result_headline
 from app.core.training import attempts_for, round_to_step
+from app.core.warmup import warmup_for
 from app.db.models import (
     Plan,
     PlanSettings,
@@ -98,6 +99,12 @@ class VideoBrief(BaseModel):
     analyzed_at: dt.datetime
 
 
+class WarmupOut(BaseModel):
+    kg: float
+    reps: int
+    plates: list[float]  # na stronę; pusty = pusta sztanga
+
+
 class ExerciseOut(BaseModel):
     index: int
     name: str
@@ -117,6 +124,8 @@ class ExerciseOut(BaseModel):
     e1rm: float | None  # z wpisu, zaokrąglony do 2,5 kg
     last: LastOut | None  # akcesoria: ostatni wpis tego ćwiczenia
     video: VideoBrief | None = None  # boje: ostatnia zapisana analiza wideo
+    # Rozgrzewka pod ciężar z planu: pierwsze ćwiczenie boju w sesji (09.12.2026).
+    warmup: list[WarmupOut] | None = None
 
 
 class ThirdHint(BaseModel):
@@ -371,7 +380,23 @@ def _text(value: object) -> str | None:
     return None if value is None else str(value)
 
 
-def _exercise_out(data: Loaded, week: core.WeekSlot, slot: core.SessionSlot, i: int, ex) -> dict:
+def _warmup_indexes(exercises: list) -> set[int]:
+    """Pierwsze ćwiczenie każdego boju w sesji (serie albo singiel): przed nim rozgrzewka."""
+    first: dict[str, int] = {}
+    for i, ex in enumerate(exercises):
+        if ex.get("lift") in core.LIFTS and ex.get("kind") in ("sets", "single"):
+            first.setdefault(ex["lift"], i)
+    return set(first.values())
+
+
+def _exercise_out(
+    data: Loaded,
+    week: core.WeekSlot,
+    slot: core.SessionSlot,
+    i: int,
+    ex,
+    warm: bool = False,
+) -> dict:
     entries = (data.logs.get(slot.key) or {}).get("entries") or {}
     entry = entries.get(i) or {}
     lift = ex.get("lift")
@@ -390,6 +415,15 @@ def _exercise_out(data: Loaded, week: core.WeekSlot, slot: core.SessionSlot, i: 
                 gym=found["gym"],
             )
     cue = ((data.plan.get("exercises") or {}).get(ex["name"]) or {}).get("cue")
+    largest = 25 if data.settings.plates_25 is not False else 20
+    warmup = (
+        [
+            WarmupOut(kg=w.kg, reps=w.reps, plates=w.plates)
+            for w in warmup_for(load, lift, data.settings.collars, largest)
+        ]
+        if warm and load is not None
+        else None
+    )
     return {
         "index": i,
         "name": ex["name"],
@@ -406,11 +440,7 @@ def _exercise_out(data: Loaded, week: core.WeekSlot, slot: core.SessionSlot, i: 
         "cue": ex.get("note") or cue,
         "load": load,
         "plates": (
-            core.plates_for(
-                load, data.settings.collars, 25 if data.settings.plates_25 is not False else 20
-            )
-            if load is not None
-            else None
+            core.plates_for(load, data.settings.collars, largest) if load is not None else None
         ),
         "entry": EntryOut(
             kg=core.number(entry.get("kg")),
@@ -422,12 +452,14 @@ def _exercise_out(data: Loaded, week: core.WeekSlot, slot: core.SessionSlot, i: 
         "e1rm": round_to_step(e1) if e1 else None,
         "last": last,
         "video": data.videos.get((slot.key, i)) if lift else None,
+        "warmup": warmup or None,
     }
 
 
 def _session_out(data: Loaded, week: core.WeekSlot, slot: core.SessionSlot) -> SessionOut:
     log = data.logs.get(slot.key) or {}
     exercises = slot.day.get("exercises") or []
+    warm = _warmup_indexes(exercises)
     return SessionOut(
         key=slot.key,
         code=slot.day["code"],
@@ -442,7 +474,8 @@ def _session_out(data: Loaded, week: core.WeekSlot, slot: core.SessionSlot) -> S
         bodyweight=log.get("bodyweight"),
         log_note=log.get("note"),
         exercises=[
-            ExerciseOut(**_exercise_out(data, week, slot, i, ex)) for i, ex in enumerate(exercises)
+            ExerciseOut(**_exercise_out(data, week, slot, i, ex, i in warm))
+            for i, ex in enumerate(exercises)
         ],
         sheet=_sheet(data, slot) if any(e.get("kind") == "att" for e in exercises) else None,
         moved_from=slot.moved_from,

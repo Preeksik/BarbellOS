@@ -65,6 +65,7 @@ const CACHE_VERSION = "7"; // 7: składniki suplementów w tygodniu (24.11.2026)
 // wersji nie ma napojów, więc brak pola znaczy 0 ml. Tak samo `caffeine` dnia i `caffeine_mg`
 // wpisu (08.12.2026): kopia bez nich pokazuje kafelek Kofeina pusty do pierwszego odświeżenia.
 // Też `video` ćwiczenia i nowe pola analizy wideo (09.12.2026): brak = brak zapisanej analizy.
+// I `warmup` ćwiczenia (09.12.2026): brak = przycisk „Rozgrzewka” pojawi się po odświeżeniu.
 const DAY_MS = 1000 * 60 * 60 * 24;
 const THIRTY_DAYS_MS = 30 * DAY_MS;
 // Czas trzymania nieużywanych danych w pamięci. Przeglądarka liczy opóźnienia na 32 bitach:

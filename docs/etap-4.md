@@ -82,3 +82,12 @@ Opis w dokumentacji 5.7. Potrzebny statyw i sieć do samej analizy.
 7. Tryb samolotowy po analizie (model już był wczytany, a punkty poszły do serwera z siecią, więc analizę zrób z siecią i wyłącz ją przed zapisem): „Zapisz przy ćwiczeniu” → „Zapisane w telefonie; wyśle się po powrocie sieci.”. Zamknij aplikację, otwórz z siecią: analiza pojawia się w historii raz, bez duplikatu.
 8. „Usuń analizę” (z potwierdzeniem) usuwa wpis od razu, także bez sieci; po powrocie sieci nie wraca.
 9. W historii nie ma nagrań, tylko małe zdjęcia: rozmiar zapisu jednej analizy to kilkadziesiąt kB.
+
+## Rozgrzewka w zwykłym treningu (09.12.2026): co sprawdzić na iPhonie
+
+Opis w dokumentacji 5.4.
+
+1. „Nowa wersja aplikacji” → Trening → sesja z przysiadem. Karta pierwszego przysiadu ma przycisk „Rozgrzewka” obok „Technika” i „Wideo”; przyciski mieszczą się albo ładnie łamią.
+2. „Rozgrzewka”: kroki od „20 kg × 8, pusta sztanga” do ok. 92% ciężaru z planu, przy każdym talerze na stronę; pod spodem „Potem … kg”. Ciężary i talerze w równych kolumnach.
+3. Drugie ćwiczenie przysiadu w tej samej sesji i akcesoria nie mają przycisku.
+4. Profil → Trening: zaciski albo „bez 25 kg” zmieniają talerze w rozgrzewce po powrocie do treningu.
