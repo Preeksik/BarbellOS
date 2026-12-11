@@ -196,22 +196,23 @@ def test_warmup_before_first_exercise_of_lift(logged_in):
     single, sets, accessory = logged_in.get("/api/training/week/0").json()["sessions"][0][
         "exercises"
     ]
-    # Singiel 145 kg to pierwszy przysiad sesji: drabinka od gryfu do ok. 92%.
+    # Singiel 145 kg to pierwszy przysiad sesji: drabinka z zasad planu, od gryfu do 85%.
     assert [(w["kg"], w["reps"]) for w in single["warmup"]] == [
         (20, 8),
-        (72.5, 5),
-        (102.5, 3),
-        (122.5, 2),
-        (132.5, 1),
+        (57.5, 5),
+        (80, 3),
+        (95, 2),
+        (110, 1),
+        (122.5, 1),
     ]
-    assert single["warmup"][0]["plates"] == [] and single["warmup"][1]["plates"] == [25, 1.25]
+    assert single["warmup"][0]["plates"] == [] and single["warmup"][2]["plates"] == [25, 5]
     # Serie po singlu są już po rozgrzewce, akcesorium jej nie ma.
     assert sets["warmup"] is None and accessory["warmup"] is None
 
     body = {"plates_25": False, "collars": True}
     assert logged_in.put("/api/training/equipment", json=body).status_code == 204
     single = logged_in.get("/api/training/week/0").json()["sessions"][0]["exercises"][0]
-    assert single["warmup"][1]["plates"] == [20, 2.5, 1.25]  # (72,5 − 25) / 2 = 23,75 kg
+    assert single["warmup"][2]["plates"] == [20, 5, 2.5]  # (80 − 25) / 2 = 27,5 kg
 
 
 # ---------------------------------------------------------------- część 2

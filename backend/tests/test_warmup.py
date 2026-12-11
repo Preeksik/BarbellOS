@@ -5,12 +5,13 @@ def ladder(steps):
     return [(s.kg, s.reps) for s in steps]
 
 
-def test_przysiad_160_od_gryfu_do_92_procent():
+def test_przysiad_160_wedlug_zasad_planu():
+    # Zasady planu: sztanga, 40% × 5, 55% × 3, 65% × 2, 75% × 1, 85% × 1.
     steps = warmup_for(160, "S")
-    assert ladder(steps) == [(20, 8), (80, 5), (112.5, 3), (135, 2), (147.5, 1)]
+    assert ladder(steps) == [(20, 8), (65, 5), (87.5, 3), (105, 2), (120, 1), (135, 1)]
     assert steps[0].plates == []  # pusta sztanga
-    assert steps[1].plates == [25, 5]
-    assert steps[4].plates == [25, 25, 10, 2.5, 1.25]
+    assert steps[1].plates == [20, 2.5]
+    assert steps[5].plates == [25, 25, 5, 2.5]
 
 
 def test_martwy_na_gryfie_mniej_powtorzen():
@@ -19,13 +20,13 @@ def test_martwy_na_gryfie_mniej_powtorzen():
 
 def test_talerze_bez_dwudziestekpiatek_i_z_zaciskami():
     steps = warmup_for(160, "S", collars=True, largest=20)
-    # 80 kg z zaciskami: (80 − 20 − 5) / 2 = 27,5 kg na stronę.
-    assert steps[1].plates == [20, 5, 2.5]
+    # 87,5 kg z zaciskami: (87,5 − 20 − 5) / 2 = 31,25 kg na stronę.
+    assert steps[2].plates == [20, 10, 1.25]
 
 
 def test_lekki_ciezar_bez_powtorzonych_krokow():
-    # 30 kg: 50% = 15 i 70% = 21 → 20 nie są cięższe od gryfu, zostają 25 i 27,5.
-    assert ladder(warmup_for(30, "B")) == [(20, 8), (25, 2), (27.5, 1)]
+    # 30 kg: 40%, 55% i 65% nie są cięższe od gryfu, zostają 75% = 22,5 i 85% = 25.
+    assert ladder(warmup_for(30, "B")) == [(20, 8), (22.5, 1), (25, 1)]
 
 
 def test_kroki_zawsze_ponizej_ciezaru_roboczego():
@@ -37,8 +38,8 @@ def test_kroki_zawsze_ponizej_ciezaru_roboczego():
 
 
 def test_zaciski_podnosza_krok_miedzy_gryfem_a_gryfem_z_zaciskami():
-    # 45 kg: 50% = 22,5 kg, ale z zaciskami najlżejszy ciężar z talerzami to 25 kg.
-    steps = warmup_for(45, "B", collars=True)
+    # 55 kg: 40% = 22,5 kg, ale z zaciskami najlżejszy ciężar z talerzami to 25 kg.
+    steps = warmup_for(55, "B", collars=True)
     assert ladder(steps)[:2] == [(20, 8), (25, 5)]
 
 

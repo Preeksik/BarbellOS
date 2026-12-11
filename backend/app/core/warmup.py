@@ -1,6 +1,6 @@
 """Rozgrzewka przed bojem w zwykłym treningu (09.12.2026).
 
-Drabinka od pustego gryfu do ok. 92% ciężaru roboczego, z talerzami na stronę. Tylko przed
+Drabinka od pustego gryfu do 85% ciężaru roboczego, z talerzami na stronę. Tylko przed
 pierwszym ćwiczeniem danego boju w sesji: kolejne (np. seria po singlu) są już po rozgrzewce.
 Rozgrzewka pod test i zawody (pod otwarcie) to osobna drabinka w `core/meet.py`.
 """
@@ -10,9 +10,10 @@ from dataclasses import dataclass
 from app.core.season import BAR_KG, COLLARS_KG, plates_for
 from app.core.training import round_to_step
 
-# [ZAŁOŻENIE] Typowa drabinka: (ułamek ciężaru roboczego, powtórzenia). Coraz mniej powtórzeń,
-# żeby rozgrzać, a nie zmęczyć przed seriami roboczymi.
-LADDER = ((0.5, 5), (0.7, 3), (0.85, 2), (0.92, 1))
+# Drabinka z zasad planu (decyzja właściciela 11.12.2026, ta sama dla serii i singli):
+# „sztanga × 8–10, 40% × 5, 55% × 3, 65% × 2, 75% × 1, 85% × 1”.
+# (ułamek ciężaru roboczego, powtórzenia).
+LADDER = ((0.4, 5), (0.55, 3), (0.65, 2), (0.75, 1), (0.85, 1))
 BAR_REPS = {"S": 8, "B": 8, "D": 5}
 
 

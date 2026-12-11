@@ -88,6 +88,6 @@ Opis w dokumentacji 5.7. Potrzebny statyw i sieć do samej analizy.
 Opis w dokumentacji 5.4.
 
 1. „Nowa wersja aplikacji” → Trening → sesja z przysiadem. Karta pierwszego przysiadu ma przycisk „Rozgrzewka” obok „Technika” i „Wideo”; przyciski mieszczą się albo ładnie łamią.
-2. „Rozgrzewka”: kroki od „20 kg × 8, pusta sztanga” do ok. 92% ciężaru z planu, przy każdym talerze na stronę; pod spodem „Potem … kg”. Ciężary i talerze w równych kolumnach.
+2. „Rozgrzewka”: kroki od „20 kg × 8, pusta sztanga” do 85% ciężaru z planu (40/55/65/75/85%, jak w zasadach planu), przy każdym talerze na stronę; pod spodem „Potem … kg”. Ciężary i talerze w równych kolumnach.
 3. Drugie ćwiczenie przysiadu w tej samej sesji i akcesoria nie mają przycisku.
 4. Profil → Trening: zaciski albo „bez 25 kg” zmieniają talerze w rozgrzewce po powrocie do treningu.
