@@ -445,6 +445,17 @@ def caffeine_doses_for_day(db: Session, day: date) -> list[CaffeineDose]:
     )
 
 
+def caffeine_doses_between(db: Session, start: date, end: date) -> list[CaffeineDose]:
+    """Dawki kofeiny dni od `start` do `end` włącznie (Coach)."""
+    return list(
+        db.scalars(
+            select(CaffeineDose)
+            .where(CaffeineDose.date >= start, CaffeineDose.date <= end)
+            .order_by(CaffeineDose.taken_at)
+        )
+    )
+
+
 def save_caffeine_dose(
     db: Session, dose_id: uuid.UUID, day: date, taken_at: datetime, mg: float, name: str
 ) -> CaffeineDose:

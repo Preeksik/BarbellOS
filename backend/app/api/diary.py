@@ -13,10 +13,8 @@ from sqlalchemy.orm import Session, sessionmaker
 from app.ai.router import AiRouter
 from app.api.deps import get_ai_router, get_fdc_client, require_user
 from app.api.diet import Per100 as MacroValues
-from app.api.profile import PROFILE_ID
 from app.api.training import load_or_none
 from app.api.weight import template as meet_template
-from app.api.weight import weights_for
 from app.config import Settings, get_settings
 from app.core.caffeine import (
     DAILY_LIMIT_MG,
@@ -35,27 +33,22 @@ from app.core.diary import (
     recent_meals,
     scale_portion,
 )
-from app.core.energy import weight_rate
 from app.core.fluids import (
     GOAL_ML_PER_KG,
-    fluid_goal_ml,
     fluids_ml,
-    meet_week_days_before,
-    training_extra_ml,
 )
-from app.core.meet_weight import LAST_DAYS
 from app.core.micros import clean_micros
 from app.core.nutrients import MACRO_KEYS, macro_errors
-from app.core.season import training_on
 from app.core.supplements import supplement_daily
 from app.core.text_pl import num
 from app.core.week import MIN_MICROS, average, micro_gaps, micro_week
 from app.core.week import day_totals as day_totals_range
 from app.db import repo
-from app.db.models import AiRun, CaffeineDose, Food, MealEntry, UserProfile
+from app.db.models import AiRun, CaffeineDose, Food, MealEntry
 from app.db.session import get_db, get_session_factory
 from app.fdc.client import FdcClient
 from app.services import micros_fill
+from app.services.fluid_goal import fluid_goals
 
 router = APIRouter(prefix="/api/diary", tags=["diary"], dependencies=[Depends(require_user)])
 log = logging.getLogger(__name__)
@@ -575,9 +568,6 @@ class FluidGoalOut(BaseModel):
     training_ml: float = 0  # dodatek na trening tego dnia (0: dzień bez treningu)
 
 
-WEIGHT_WINDOW_DAYS = 35  # trend z 7 dni i zapas na przerwę w ważeniu, jak w profilu
-
-
 @router.get("/fluid-goal/{day}", response_model=FluidGoalOut)
 def get_fluid_goal(
     day: dt.date, db: Session = Depends(get_db), settings: Settings = Depends(get_settings)
@@ -588,47 +578,38 @@ def get_fluid_goal(
     Osobno od dziennika, bo masa ciała i treningi dnia wymagają wczytania planu.
     """
     data = load_or_none(db)
-    before = meet_week_days_before(day, data.meet if data else None, LAST_DAYS)
-    if before is not None:
+    goal = fluid_goals(db, data, day, day, ZoneInfo(settings.default_timezone))[day]
+    if goal.meet_days_before is not None:
         texts = {d.days_before: d.texts for d in meet_template(db)}
-        planned = texts.get(before, {}).get("fluids")
+        planned = texts.get(goal.meet_days_before, {}).get("fluids")
         note = (
             f"Tydzień startowy: płyny według Twojego szablonu: {planned}."
             if planned
             else "Tydzień startowy: cel płynów wpisujesz w szablonie tygodnia startowego."
         )
         return FluidGoalOut(goal_ml=None, body_kg=None, note=note)
-    zone = ZoneInfo(settings.default_timezone)
-    weights = weights_for(db, data, day - dt.timedelta(days=WEIGHT_WINDOW_DAYS), day, zone)
-    rate = weight_rate({d: m.kg for d, m in weights.items()}, day)
-    if rate is not None:
-        kg, source = round(rate.trend_kg, 1), "trend z pomiarów"
-    else:
-        profile = db.get(UserProfile, PROFILE_ID)
-        if profile is None or profile.weight_kg is None:
-            return FluidGoalOut(
-                goal_ml=None,
-                body_kg=None,
-                note="Cel płynów liczy się z masy ciała: zważ się albo uzupełnij Profil.",
-            )
-        kg, source = profile.weight_kg, "z Profilu"
-    base = f"{num(GOAL_ML_PER_KG)} ml na kg masy ciała ({num(kg, 1)} kg, {source})"
-    # Trening dnia z przełożeniem; zapisany liczy się w dniu, w którym go zrobiono.
-    sessions = training_on(data.season, data.logs, day, zone) if data else []
-    extra = training_extra_ml(s.day.get("minutes") for s in sessions) if sessions else 0.0
-    if sessions:
+    if goal.body_kg is None:
+        return FluidGoalOut(
+            goal_ml=None,
+            body_kg=None,
+            note="Cel płynów liczy się z masy ciała: zważ się albo uzupełnij Profil.",
+        )
+    base = f"{num(GOAL_ML_PER_KG)} ml na kg masy ciała ({num(goal.body_kg, 1)} kg, {goal.source})"
+    if goal.sessions:
         what = ", ".join(
             f"{s.day['code']} ({s.day['minutes']}\u00a0min)"
             if s.day.get("minutes")
             else s.day["code"]
-            for s in sessions
+            for s in goal.sessions
         )
-        note = f"Dzień treningowy: {base} + {num(extra)} ml na trening {what}."
+        note = f"Dzień treningowy: {base} + {num(goal.training_ml)} ml na trening {what}."
     elif data:
         note = f"Dzień bez treningu: {base}."
     else:
         note = f"Cel: {base}."
-    return FluidGoalOut(goal_ml=fluid_goal_ml(kg, extra), body_kg=kg, note=note, training_ml=extra)
+    return FluidGoalOut(
+        goal_ml=goal.goal_ml, body_kg=goal.body_kg, note=note, training_ml=goal.training_ml
+    )
 
 
 @router.get("/{day}", response_model=DayOut)

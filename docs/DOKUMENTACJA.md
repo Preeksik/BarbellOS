@@ -1,6 +1,8 @@
-# BarbellOS — dokumentacja techniczna v0.44
+# BarbellOS — dokumentacja techniczna v0.45
 
 Stan: 26.11.2026.
+
+Zmiany w v0.45: Coach korzysta z płynów i kofeiny: płyny tygodnia wobec celu, osobno w dni treningowe i wolne, kofeina tygodnia i dnia oraz zbieżność kofeiny po 15:00 z krótszym snem następnej nocy (7.3).
 
 Zmiany w v0.44: rozwijana „Rozgrzewka” na karcie pierwszego ćwiczenia każdego boju w sesji: od gryfu do ok. 92% ciężaru z planu, z talerzami na stronę (5.4).
 
@@ -350,7 +352,7 @@ Kafelek pod Płynami (widok „Dzień”): suma kofeiny dnia w mg z paskiem do 4
 - **Tabletki** to osobna tabela `caffeine_dose` z godziną wzięcia, bo tabletka nie ma kalorii i nie jest produktem: `PUT /api/diary/caffeine/{uuid}` (UUID z telefonu, powtórka niczego nie psuje) i `DELETE` (usunięcie nieistniejącej też zwraca 204). Dawka od 0 do 1000 mg (granica literówki), godzina zawsze ze strefą. Formularz pamięta ostatnią dawkę na telefonie, ma przyciski 100 i 200 mg, godzinę domyślnie „teraz” i „Cofnij” po dodaniu. Zapisy są w kolejce offline (`caffeinePut`, `caffeineDelete`), z podglądem do czasu odpowiedzi (`web/src/lib/diary.ts`).
 - **Suma i ostatnia kofeina** liczy serwer (`core/caffeine.py`, `caffeine_day`), pole `caffeine` w `GET /api/diary/{dzień}`. Godzina wpisu to chwila jego dodania, więc liczy się tylko wtedy, gdy wpis dodano tego samego dnia (czas lokalny); kawa dopisana do wczoraj liczy się do sumy wczoraj, ale nie ustawia godziny.
 - **Granice EFSA** (opinia z 2015 r., zdrowi dorośli): do 400 mg dziennie i do 200 mg naraz; kafelek pokazuje przekroczenie na żółto. To informacja, nie zalecenie dawki: aplikacja nie podpowiada, ile wziąć.
-- Kofeina nie jest witaminą: nie ma jej w widoku tygodnia (4.11), w komentarzach Coacha ani w składzie suplementów (`repo.micro_nutrients` bierze tylko witaminy i minerały). W karcie produktu jest osobnym wierszem tabeli na 100 g.
+- Kofeina nie jest witaminą: nie ma jej w widoku tygodnia (4.11) ani w składzie suplementów (`repo.micro_nutrients` bierze tylko witaminy i minerały). W karcie produktu jest osobnym wierszem tabeli na 100 g. Coach ma ją w osobnych faktach (od 11.12.2026, 7.3).
 
 ### 4.11 Widok tygodnia
 
@@ -791,6 +793,11 @@ Zakładka „Coach” ma dwa zakresy: dzień i tydzień (7 dni do wybranej daty 
 - **Dieta:** liczba zapisanych dni, kcal i białko względem celów, błonnik, najniższe pokrycie norm. Dni bez wpisów nie zaniżają średnich. Przy mniej niż 4 zapisanych dniach kod nie ostrzega o jedzeniu, a witamina z dużą luką w danych nie jest niedoborem.
 - **Trening:** sesje z planu, RPE bojów względem zakresu z planu, najlepszy e1RM tygodnia względem 28 dni przed nim (zaokrąglony do 2,5 kg). Dniem treningu jest data zapisu sesji, jeśli jest w ciągu 6 dni od planu; późniejsza poprawka go nie przesuwa.
 - **Zależności:** kcal w dni treningowe i wolne; kcal dnia poprzedzającego sesje z RPE ponad plan i pozostałe (28 dni, co najmniej 3 sesje w grupie). Opisujemy zbieżność, nie przyczynę.
+- **Płyny i kofeina** (od 11.12.2026): liczy kod z tych samych danych co kafelki 4.13 i 4.14. Cel płynów każdego dnia liczy jedna funkcja dla kafelka i Coacha (`services/fluid_goal.py`).
+  - Płyny w tygodniu: średnia z dni z wpisanym napojem (co najmniej 4; dzień bez napoju to brak danych, nie zero) wobec średniego celu i w ilu dniach było co najmniej 90% celu. Dni treningowe (data zapisu sesji, jak wyżej) i wolne osobno, gdy w obu grupach są co najmniej 2 dni, a w którejś średnio brakuje 300 ml lub więcej: „W dni treningowe (3) pijesz średnio 0,7 l poniżej celu…”. W dniu: płyny wobec celu. W tygodniu startowym celu nie ma (zasada 9), więc nie ma też faktów o płynach.
+  - Kofeina: w tygodniu dni z kofeiną, średnia i najwięcej mg, ile razy po 15:00 i najpóźniejsza godzina, ile razy ponad 400 mg (EFSA, informacja). W dniu: suma i godzina ostatniej kofeiny; po 15:00 albo ponad 400 mg do sprawdzenia.
+  - Kofeina a sen (fakt zdrowotny, obszar „zależność”): z 28 dni średni sen nocy po dniach z ostatnią kofeiną od 15:00 wobec nocy po pozostałych dniach, co najmniej 3 noce w każdej grupie. Noc po dniu D to sen poranka D+1 (6.3). Dzień bez kofeiny liczy się tylko, gdy ma wpisy w dzienniku; kofeina bez godziny (kawa dopisana innego dnia) nie trafia do żadnej grupy. Różnica od 20 minut na niekorzyść to ostrzeżenie. Granica 15:00 to [ZAŁOŻENIE]: ok. 8 h przed snem o 23; w badaniu Drake i wsp. (J Clin Sleep Med 2013) 400 mg kofeiny 6 h przed snem skracało sen o ponad godzinę.
+  - Model nie podaje ilości płynów ani kofeiny i nie pisze o odwodnieniu (polecenie; słowo i tak odrzuca kontrola tekstu).
 - **Masa ciała:** pomiary z 7.4, tempo względem celu z profilu, zapotrzebowanie z 6.4, od 8 tygodni przed startem stan wagi na start (7.4), a w tygodniu startowym poranna waga wobec planu na dany dzień. Te fakty są oznaczone jako zdrowotne. Treści szablonu tygodnia startowego model nie dostaje.
 - **Zdrowie** (od 07.12.2026, obszar `health`): kroki z Apple Zdrowie (6.2) bez dzisiejszego dnia, który jeszcze trwa. Tydzień: średnia z dni z krokami (co najmniej 4) i porównanie z tygodniem wcześniej; zmiana o 20% i więcej jest oceniona (spadek do sprawdzenia, wzrost dobrze). Dzień: kroki wobec średniej z 28 dni przed nim. Regeneracja z 6.3: w dniu stan poranka z wartościami „ta noc (zwykle …)”, w tygodniu średni sen i ile poranków odbiegało od normy (od 3 ocenionych poranków). Wszystkie te fakty są zdrowotne: do modelu idą tylko za zgodą.
 - **Komentarz modelu** powstaje po stuknięciu (`POST` na ten sam adres). Jest jeden na datę i zakres, a nowy zastępuje poprzedni. Notatka pamięta fakty, z których powstała, więc ekran mówi, gdy dane się zmieniły. Wymaga sieci i nie trafia do kolejki offline; zgoda (`PUT /api/coach/settings`) trafia.
@@ -913,7 +920,7 @@ backend/
                   gemini.py, claude.py
     off/          client.py
     fdc/          client.py (USDA FoodData Central)
-    services/     micros_fill.py (automatyczne uzupełnianie witamin: sieć + baza), weights.py (pomiary masy ciała)
+    services/     micros_fill.py (automatyczne uzupełnianie witamin: sieć + baza), weights.py (pomiary masy ciała), fluid_goal.py (cel płynów dla kafelka i Coacha)
     db/           models.py, repo.py, session.py, migrations/
     tools/        seed.py, hash_password.py
     config.py, security.py, main.py

@@ -15,6 +15,7 @@ from dataclasses import dataclass, field
 from statistics import mean
 from typing import Literal
 
+from app.core.caffeine import DAILY_LIMIT_MG
 from app.core.energy import TdeeEstimate, weight_rate
 from app.core.health_daily import MIN_STEP_DAYS, STEPS_WINDOW_DAYS
 from app.core.meet_weight import DEFAULT_THRESHOLD, start_status
@@ -46,6 +47,12 @@ PACE_TOLERANCE = 0.2  # kg na tydzień
 MIN_STEP_WEEK_DAYS = 4  # mniej dni z krokami w tygodniu: średnia niewiele mówi
 STEPS_CHANGE_SHARE = 0.2  # zmiana średniej kroków tydzień do tygodnia, o której warto powiedzieć
 MIN_RECOVERY_MORNINGS = 3  # tyle poranków z oceną regeneracji w tygodniu, żeby je podsumować
+FLUID_OK_SHARE = 0.9  # dzień z płynami od 90% celu liczy się jako trafiony
+FLUID_GAP_ML = 300.0  # niedobór płynów w dni treningowe albo wolne, o którym warto powiedzieć
+# Kofeina „późno”: od 15:00, ok. 8 h przed snem o 23. W badaniu Drake i wsp. (J Clin Sleep Med
+# 2013;9(11):1195) 400 mg nawet 6 h przed snem skracało sen o ponad godzinę.
+CAFFEINE_LATE = dt.time(15, 0)
+SLEEP_GAP_MIN = 20.0  # różnica snu po dniach z późną kofeiną, o której warto ostrzec
 
 
 @dataclass(frozen=True)
@@ -98,6 +105,12 @@ class Meet:
 
 
 @dataclass(frozen=True)
+class CaffeineInput:
+    total_mg: float
+    last: dt.time | None  # godzina ostatniej kofeiny (czas lokalny); None = nieznana
+
+
+@dataclass(frozen=True)
 class CoachInput:
     """`days` to 28 dni kończące się `end`, także puste."""
 
@@ -118,6 +131,13 @@ class CoachInput:
     sleep: Mapping[dt.date, float] = field(default_factory=dict)
     hrv: Mapping[dt.date, float] = field(default_factory=dict)
     resting_hr: Mapping[dt.date, float] = field(default_factory=dict)
+    # Płyny z „Napojów” (ml) tylko w dni z wpisanym napojem: dzień bez wpisu to brak danych.
+    # Cel płynów (4.13) tylko w dni, które go mają: w tygodniu startowym go nie ma (zasada 9),
+    # więc nie ma też faktów o płynach.
+    fluids: Mapping[dt.date, float] = field(default_factory=dict)
+    fluid_goals: Mapping[dt.date, float] = field(default_factory=dict)
+    # Kofeina (4.14) tylko w dni, w których była.
+    caffeine: Mapping[dt.date, CaffeineInput] = field(default_factory=dict)
 
 
 # ---------------------------------------------------------------- pomocnicze
@@ -292,6 +312,178 @@ def _rpe_after_low_food(data: CoachInput) -> list[Fact]:
             f"Z ostatnich {HISTORY_DAYS} dni: przed sesjami z RPE ponad plan ({len(hard)}) jadłeś "
             f"dzień wcześniej średnio o {num(gap)} kcal mniej niż przed pozostałymi ({len(rest)}). "
             "To zbieżność, nie dowód przyczyny.",
+        )
+    ]
+
+
+# ---------------------------------------------------------------- płyny i kofeina
+
+
+def _liters(ml: float) -> str:
+    return f"{num(ml / 1000, 1)} l"
+
+
+def _vs_goal(diff_ml: float) -> str:
+    """„0,7 l poniżej celu”; różnica poniżej 50 ml to „tyle, ile cel”."""
+    if round(abs(diff_ml) / 1000, 1) == 0:
+        return "tyle, ile cel"
+    return f"{_liters(abs(diff_ml))} {'powyżej' if diff_ml > 0 else 'poniżej'} celu"
+
+
+def _gap_text(minutes: float) -> str:
+    """„45 min”, od godziny „1 h 05 min”."""
+    return f"{round(minutes)} min" if round(minutes) < 60 else duration_text(minutes)
+
+
+def _clock(at: dt.time) -> str:
+    return f"{at.hour}:{at.minute:02d}"
+
+
+def _times(n: int) -> str:
+    return "1 raz" if n == 1 else f"{n} razy"
+
+
+def _fluid_days(data: CoachInput, start: dt.date) -> list[dt.date]:
+    """Dni od `start` do `end` z wpisanym napojem i celem płynów."""
+    return sorted(
+        d
+        for d, ml in data.fluids.items()
+        if start <= d <= data.end and ml > 0 and data.fluid_goals.get(d)
+    )
+
+
+def _fluids_week(data: CoachInput, start: dt.date) -> list[Fact]:
+    days = _fluid_days(data, start)
+    if len(days) < MIN_LOGGED_DAYS:
+        return []
+    drunk = mean(data.fluids[d] for d in days)
+    goal = mean(data.fluid_goals[d] for d in days)
+    hit = sum(1 for d in days if data.fluids[d] >= FLUID_OK_SHARE * data.fluid_goals[d])
+    kind: Kind = "good" if hit == len(days) else "warn" if drunk < FLUID_OK_SHARE * goal else "info"
+    facts = [
+        Fact(
+            "diet.fluids",
+            "diet",
+            kind,
+            f"Płyny: średnio {_liters(drunk)} dziennie z {len(days)} dni z wpisanymi napojami, "
+            f"przy celu średnio {_liters(goal)}; cel osiągnięty w {hit} z {len(days)} dni.",
+        )
+    ]
+    trained = _training_days(data)
+    on = [data.fluids[d] - data.fluid_goals[d] for d in days if d in trained]
+    off = [data.fluids[d] - data.fluid_goals[d] for d in days if d not in trained]
+    if len(on) >= MIN_GROUP and len(off) >= MIN_GROUP and -min(mean(on), mean(off)) >= FLUID_GAP_ML:
+        facts.append(
+            Fact(
+                "link.fluids_training",
+                "link",
+                "warn" if -mean(on) >= FLUID_GAP_ML else "info",
+                f"W dni treningowe ({len(on)}) pijesz średnio {_vs_goal(mean(on))}, "
+                f"w dni wolne ({len(off)}) {_vs_goal(mean(off))}.",
+            )
+        )
+    return facts
+
+
+def _fluids_day(data: CoachInput) -> list[Fact]:
+    drunk, goal = data.fluids.get(data.end), data.fluid_goals.get(data.end)
+    if not drunk or not goal:
+        return []
+    return [
+        Fact(
+            "diet.fluids",
+            "diet",
+            "good" if drunk >= FLUID_OK_SHARE * goal else "warn",
+            f"Płyny: {_liters(drunk)} przy celu {_liters(goal)}.",
+        )
+    ]
+
+
+def _late(item: CaffeineInput) -> bool:
+    return item.last is not None and item.last >= CAFFEINE_LATE
+
+
+def _caffeine_week(data: CoachInput, start: dt.date) -> list[Fact]:
+    week = {d: c for d, c in data.caffeine.items() if start <= d <= data.end and c.total_mg > 0}
+    if not week:
+        return []
+    totals = [c.total_mg for c in week.values()]
+    text = (
+        f"Kofeina w {len(week)} z {WEEK_DAYS} dni: średnio {num(mean(totals))} mg w dniu "
+        f"z kofeiną, najwięcej {num(max(totals))} mg."
+    )
+    late = [c.last for c in week.values() if _late(c) and c.last is not None]
+    if late:
+        text += (
+            f" Po {_clock(CAFFEINE_LATE)}: {_times(len(late))}, najpóźniej o {_clock(max(late))}."
+        )
+    over = sum(1 for t in totals if t > DAILY_LIMIT_MG)
+    if over:
+        text += f" Powyżej {num(DAILY_LIMIT_MG)} mg: {_times(over)}."
+    return [Fact("diet.caffeine", "diet", "warn" if over else "info", text)]
+
+
+def _caffeine_day(data: CoachInput) -> list[Fact]:
+    item = data.caffeine.get(data.end)
+    if item is None or item.total_mg <= 0:
+        return []
+    text = f"Kofeina: {num(item.total_mg)} mg"
+    if item.last is not None:
+        text += f", ostatnia o {_clock(item.last)}"
+    over = item.total_mg > DAILY_LIMIT_MG
+    text += f", powyżej {num(DAILY_LIMIT_MG)} mg." if over else "."
+    return [Fact("diet.caffeine", "diet", "warn" if over or _late(item) else "info", text)]
+
+
+def _caffeine_sleep(data: CoachInput, start: dt.date) -> list[Fact]:
+    """Sen po dniach z kofeiną po 15:00 i po pozostałych dniach (ostatnie 28 dni).
+
+    Noc po dniu D to sen poranka D+1 (`core/recovery.py`). Dzień bez wpisów w dzienniku
+    i bez kofeiny to brak danych, a nie dzień bez kofeiny; kofeina bez godziny też odpada.
+    """
+    logged = {d.date for d in data.days if d.entries > 0}
+    late, rest = [], []
+    for i in range(HISTORY_DAYS):
+        day = data.end - dt.timedelta(days=i)
+        night = data.sleep.get(day + dt.timedelta(days=1))
+        if night is None:
+            continue
+        item = data.caffeine.get(day)
+        if item is not None and item.total_mg > 0:
+            if item.last is None:
+                continue
+            (late if _late(item) else rest).append(night)
+        elif day in logged:
+            rest.append(night)
+    if len(late) < MIN_LINK_GROUP or len(rest) < MIN_LINK_GROUP:
+        return []
+    week_late = sum(
+        1
+        for d, c in data.caffeine.items()
+        if start <= d <= data.end and c.total_mg > 0 and _late(c)
+    )
+    gap = mean(rest) - mean(late)
+    when = _clock(CAFFEINE_LATE)
+    if abs(gap) < SLEEP_GAP_MIN:
+        compared = "spałeś podobnie długo jak"
+    else:
+        side = "krócej" if gap > 0 else "dłużej"
+        compared = f"spałeś średnio o {_gap_text(abs(gap))} {side} niż"
+    week = (
+        f"W tym tygodniu kofeina po {when}: {_times(week_late)}."
+        if week_late
+        else f"W tym tygodniu bez kofeiny po {when}."
+    )
+    return [
+        Fact(
+            "link.caffeine_sleep",
+            "link",
+            "warn" if gap >= SLEEP_GAP_MIN else "info",
+            f"{week} Z ostatnich {HISTORY_DAYS} dni: w noce po dniach z kofeiną po {when} "
+            f"({len(late)}) {compared} po pozostałych ({len(rest)}): "
+            f"{duration_text(mean(late))} i {duration_text(mean(rest))}. "
+            "To zbieżność, nie dowód przyczyny.",
+            health=True,
         )
     ]
 
@@ -531,6 +723,9 @@ def week_facts(data: CoachInput) -> list[Fact]:
         *_training_week(data, start),
         *_training_vs_rest(data, week),
         *_rpe_after_low_food(data),
+        *_fluids_week(data, start),
+        *_caffeine_week(data, start),
+        *_caffeine_sleep(data, start),
         *_weight(data),
         *_steps_week(data, start),
         *_recovery_week(data, start),
@@ -596,6 +791,7 @@ def day_facts(data: CoachInput) -> list[Fact]:
             facts.append(
                 Fact("training.session", "training", "info", f"Sesja „{s.title}” bez wpisów.")
             )
+    facts += _fluids_day(data) + _caffeine_day(data)
     return facts + _meet_day(data) + _weight(data) + _recovery_day(data) + _steps_day(data)
 
 

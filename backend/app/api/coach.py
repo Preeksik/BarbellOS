@@ -25,7 +25,9 @@ from app.api.weight import meet_limit, template, threshold, weights_for
 from app.config import Settings, get_settings
 from app.core import coach as core
 from app.core import season
+from app.core.caffeine import caffeine_day, entry_caffeine
 from app.core.energy import adaptive_tdee, weight_trend
+from app.core.fluids import fluids_ml
 from app.core.meet_weight import Measurement, plan_days
 from app.core.nutrients import MACRO_KEYS
 from app.core.profile import Profile, plan_for
@@ -33,8 +35,9 @@ from app.core.supplements import supplement_daily
 from app.core.targets import active_version, rows_to_goals
 from app.core.week import day_totals, micro_week
 from app.db import repo
-from app.db.models import CoachNote, CoachSettings, UserProfile, utcnow
+from app.db.models import CoachNote, CoachSettings, MealEntry, UserProfile, utcnow
 from app.db.session import get_db
+from app.services.fluid_goal import fluid_goals
 from app.services.health_recovery import load_nights
 from app.services.health_steps import load_daily_steps
 
@@ -175,6 +178,55 @@ def _pace(db: Session, end: dt.date) -> float | None:
     return {"lose": -pace, "gain": pace}.get(row.goal, 0.0)
 
 
+def _fluids(
+    db: Session,
+    data: Loaded | None,
+    entries: list[MealEntry],
+    start: dt.date,
+    end: dt.date,
+    zone: ZoneInfo,
+) -> tuple[dict[dt.date, float], dict[dt.date, float]]:
+    """Płyny z „Napojów” w dni z wpisanym napojem i cel płynów dni, które go mają (4.13)."""
+    by_day: dict[dt.date, list[MealEntry]] = {}
+    for e in entries:
+        by_day.setdefault(e.date, []).append(e)
+    drunk = {
+        day: ml
+        for day, items in by_day.items()
+        if (ml := fluids_ml({"meal_slot": e.meal_slot, "amount": e.amount} for e in items)) > 0
+    }
+    goals = {
+        day: goal.goal_ml
+        for day, goal in fluid_goals(db, data, start, end, zone).items()
+        if goal.goal_ml is not None
+    }
+    return drunk, goals
+
+
+def _caffeine(
+    db: Session, entries: list[MealEntry], start: dt.date, end: dt.date, zone: ZoneInfo
+) -> dict[dt.date, core.CaffeineInput]:
+    """Kofeina dni, w których była, z godziną ostatniej w czasie lokalnym (4.14)."""
+    doses = repo.caffeine_doses_between(db, start, end)
+    out = {}
+    for i in range((end - start).days + 1):
+        day = start + dt.timedelta(days=i)
+        result = caffeine_day(
+            (
+                {"caffeine_mg": entry_caffeine(e.micros), "created_at": e.created_at}
+                for e in entries
+                if e.date == day
+            ),
+            ({"mg": d.mg, "taken_at": d.taken_at} for d in doses if d.date == day),
+            day,
+            zone,
+        )
+        if result.total_mg > 0:
+            last = result.last_at.astimezone(zone).time() if result.last_at else None
+            out[day] = core.CaffeineInput(result.total_mg, last)
+    return out
+
+
 def _today(zone: ZoneInfo) -> dt.date:
     return dt.datetime.now(zone).date()
 
@@ -187,7 +239,8 @@ def _facts(db: Session, scope: Scope, end: dt.date, zone: ZoneInfo) -> list[core
     steps = {  # dzisiejszy dzień jeszcze trwa: jego kroki zaniżyłyby wynik
         day: n for day, n in load_daily_steps(db, health_start, end, zone).items() if day < today
     }
-    sleep, hrv, resting = load_nights(db, health_start, end, zone)
+    # Noc po ostatnim dniu (sen poranka `end` + 1) jest do zależności kofeiny i snu.
+    sleep, hrv, resting = load_nights(db, health_start, end + dt.timedelta(days=1), zone)
     data = load_or_none(db)
     entries = repo.meal_entries_between(db, start, end)
     totals = day_totals(
@@ -207,6 +260,7 @@ def _facts(db: Session, scope: Scope, end: dt.date, zone: ZoneInfo) -> list[core
 
     measured = weights_for(db, data, end - dt.timedelta(days=WEIGHT_HISTORY_DAYS - 1), end, zone)
     weights = {day: m.kg for day, m in measured.items()}
+    fluids, fluid_goal = _fluids(db, data, entries, start, end, zone)
     built = core.CoachInput(
         end=end,
         days=[core.DayInput(d.date, d.entries, d.totals, goals(d.date)) for d in totals],
@@ -224,6 +278,9 @@ def _facts(db: Session, scope: Scope, end: dt.date, zone: ZoneInfo) -> list[core
         sleep=sleep,
         hrv=hrv,
         resting_hr=resting,
+        fluids=fluids,
+        fluid_goals=fluid_goal,
+        caffeine=_caffeine(db, entries, start, end, zone),
     )
     return core.day_facts(built) if scope == "day" else core.week_facts(built)
 

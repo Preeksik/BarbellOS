@@ -485,3 +485,176 @@ def test_coach_sees_steps_from_apple_health(logged_in, label_ai, db_factory, mon
     note = logged_in.post(HEALTH_WEEK).json()["note"]
     assert note["observations"][0]["area"] == "health"
     assert "[kroki i regeneracja] Kroki: średnio 5000" in label_ai.calls[-1]["prompt"]
+
+
+# ---------- płyny i kofeina (11.12.2026) ----------
+
+
+def trained(*days: int) -> list[SessionInput]:
+    return [SessionInput(f"D{n}", ago(n), ago(n), "done") for n in days]
+
+
+def test_fluids_of_the_week_and_training_days():
+    goals = {ago(n): 3500.0 if n in (1, 3, 5) else 3000.0 for n in range(7)}
+    fluids = {ago(n): 2800.0 if n in (1, 3, 5) else 2900.0 for n in range(7)}
+    facts = by_key(week_facts(build(fluids=fluids, fluid_goals=goals, sessions=trained(1, 3, 5))))
+    assert facts["diet.fluids"].text == (
+        "Płyny: średnio 2,9 l dziennie z 7 dni z wpisanymi napojami, przy celu średnio 3,2 l; "
+        "cel osiągnięty w 4 z 7 dni."
+    )
+    assert facts["diet.fluids"].kind == "warn" and facts["diet.fluids"].health is False
+    assert facts["link.fluids_training"].text == (
+        "W dni treningowe (3) pijesz średnio 0,7 l poniżej celu, "
+        "w dni wolne (4) 0,1 l poniżej celu."
+    )
+    assert facts["link.fluids_training"].kind == "warn"
+    # Te same dni bez treningów: porównania grup nie ma.
+    alone = by_key(week_facts(build(fluids=fluids, fluid_goals=goals)))
+    assert "link.fluids_training" not in alone
+    # Oba rodzaje dni blisko celu: nie ma o czym mówić.
+    near = {d: goals[d] - 100 for d in goals}
+    calm = by_key(week_facts(build(fluids=near, fluid_goals=goals, sessions=trained(1, 3, 5))))
+    assert calm["diet.fluids"].kind == "good" and "link.fluids_training" not in calm
+
+
+def test_fluids_need_drinks_and_a_goal():
+    goals = {ago(n): 3000.0 for n in range(7)}
+    three = {ago(n): 2000.0 for n in range(3)}
+    assert "diet.fluids" not in by_key(week_facts(build(fluids=three, fluid_goals=goals)))
+    # Tydzień startowy: dni bez celu (zasada 9) nie dają faktów o płynach.
+    week = {ago(n): 2000.0 for n in range(7)}
+    meet = {d: g for d, g in goals.items() if d < ago(3)}
+    assert "diet.fluids" not in by_key(week_facts(build(fluids=week, fluid_goals=meet)))
+    assert "diet.fluids" not in by_key(day_facts(build(fluids=week, fluid_goals=meet)))
+
+
+def test_fluids_and_caffeine_of_one_day():
+    data = build(
+        fluids={END: 1800.0},
+        fluid_goals={END: 2900.0},
+        caffeine={END: coach.CaffeineInput(260, dt.time(16, 10))},
+    )
+    facts = by_key(day_facts(data))
+    assert facts["diet.fluids"].text == "Płyny: 1,8 l przy celu 2,9 l."
+    assert facts["diet.fluids"].kind == "warn"
+    assert facts["diet.caffeine"].text == "Kofeina: 260 mg, ostatnia o 16:10."
+    assert facts["diet.caffeine"].kind == "warn"  # po 15:00
+    early = by_key(day_facts(build(caffeine={END: coach.CaffeineInput(120, dt.time(8, 5))})))
+    assert early["diet.caffeine"].text == "Kofeina: 120 mg, ostatnia o 8:05."
+    assert early["diet.caffeine"].kind == "info"
+    over = by_key(day_facts(build(caffeine={END: coach.CaffeineInput(450, None)})))
+    assert over["diet.caffeine"].text == "Kofeina: 450 mg, powyżej 400 mg."
+
+
+def test_caffeine_of_the_week():
+    caffeine = {
+        ago(0): coach.CaffeineInput(200, dt.time(9, 0)),
+        ago(1): coach.CaffeineInput(450, dt.time(18, 30)),
+        ago(2): coach.CaffeineInput(160, dt.time(15, 0)),
+        ago(9): coach.CaffeineInput(500, dt.time(22, 0)),  # tydzień wcześniej
+    }
+    fact = by_key(week_facts(build(caffeine=caffeine)))["diet.caffeine"]
+    assert fact.text == (
+        "Kofeina w 3 z 7 dni: średnio 270 mg w dniu z kofeiną, najwięcej 450 mg. "
+        "Po 15:00: 2 razy, najpóźniej o 18:30. Powyżej 400 mg: 1 raz."
+    )
+    assert fact.kind == "warn"
+
+
+def late_and_early(late_sleep: float, early_sleep: float, late_days=(1, 3, 5), early=(2, 4, 6)):
+    """Kofeina o 17:30 albo o 9:00 i sen nocy po tym dniu (poranek dzień później)."""
+    caffeine = {ago(n): coach.CaffeineInput(150, dt.time(17, 30)) for n in late_days}
+    caffeine |= {ago(n): coach.CaffeineInput(150, dt.time(9, 0)) for n in early}
+    sleep = {ago(n - 1): late_sleep for n in late_days} | {ago(n - 1): early_sleep for n in early}
+    return caffeine, sleep
+
+
+def test_late_caffeine_and_shorter_sleep():
+    caffeine, sleep = late_and_early(375, 420)
+    fact = by_key(week_facts(build(caffeine=caffeine, sleep=sleep)))["link.caffeine_sleep"]
+    assert fact.text == (
+        "W tym tygodniu kofeina po 15:00: 3 razy. Z ostatnich 28 dni: w noce po dniach "
+        "z kofeiną po 15:00 (3) spałeś średnio o 45 min krócej niż po pozostałych (3): "
+        "6 h 15 min i 7 h 00 min. To zbieżność, nie dowód przyczyny."
+    )
+    assert fact.kind == "warn" and fact.health is True
+    # Sen ten sam: informacja bez ostrzeżenia.
+    caffeine, sleep = late_and_early(420, 430)
+    calm = by_key(week_facts(build(caffeine=caffeine, sleep=sleep)))["link.caffeine_sleep"]
+    assert "spałeś podobnie długo jak po pozostałych" in calm.text and calm.kind == "info"
+    # Późna kofeina tylko w starszych tygodniach.
+    caffeine, sleep = late_and_early(375, 420, late_days=(8, 10, 12))
+    old = by_key(week_facts(build(caffeine=caffeine, sleep=sleep)))["link.caffeine_sleep"]
+    assert old.text.startswith("W tym tygodniu bez kofeiny po 15:00. Z ostatnich 28 dni")
+
+
+def test_caffeine_and_sleep_need_known_days():
+    caffeine, sleep = late_and_early(375, 420, early=(2, 4))
+    # Dwa dni bez kofeiny: za mało w grupie...
+    assert "link.caffeine_sleep" not in by_key(week_facts(build(caffeine=caffeine, sleep=sleep)))
+    # ...a dzień bez kofeiny liczy się dopiero, gdy jest w dzienniku.
+    sleep[ago(5)] = 420.0  # noc po dniu ago(6)
+    assert "link.caffeine_sleep" not in by_key(week_facts(build(caffeine=caffeine, sleep=sleep)))
+    logged = build([day(6)], caffeine=caffeine, sleep=sleep)
+    assert (
+        "(3) spałeś średnio o 45 min krócej"
+        in by_key(week_facts(logged))["link.caffeine_sleep"].text
+    )
+    # Kofeina bez godziny (kawa dopisana później) nie trafia do żadnej grupy.
+    caffeine[ago(6)] = coach.CaffeineInput(100, None)
+    unknown = build([day(6)], caffeine=caffeine, sleep=sleep)
+    assert "link.caffeine_sleep" not in by_key(week_facts(unknown))
+
+
+FLUIDS_WEEK = "/api/coach/week/2026-11-20"
+
+
+def test_coach_sees_fluids_and_caffeine(logged_in, db_factory):
+    drink = {"name": "Sok", "unit": "ml", "per_100": {"kcal": 40, "carbs_g": 10}}
+    food = logged_in.put(f"/api/foods/custom/{uuid.uuid4()}", json=drink).json()
+    for day_ in ("2026-11-14", "2026-11-17"):
+        assert logged_in.put(f"/api/weight/{day_}", json={"kg": 75}).status_code == 204
+    for n in range(17, 21):
+        body = {
+            "date": f"2026-11-{n}",
+            "meal_slot": "drinks",
+            "food_id": food["id"],
+            "amount": 2000,
+        }
+        assert logged_in.put(f"/api/diary/entries/{uuid.uuid4()}", json=body).status_code == 200
+    with db_factory() as db:
+        for n in range(14, 20):
+            late = n < 17
+            body = {
+                "date": f"2026-11-{n}",
+                "taken_at": f"2026-11-{n}T{'17:30' if late else '09:00'}:00+01:00",
+                "mg": 150,
+            }
+            assert (
+                logged_in.put(f"/api/diary/caffeine/{uuid.uuid4()}", json=body).status_code == 200
+            )
+            start = dt.datetime(2026, 11, n, 22, tzinfo=dt.UTC)  # 23:00 w Warszawie
+            minutes = 360 if late else 450
+            db.add(
+                HealthSample(
+                    type="sleep",
+                    starts_at=start,
+                    ends_at=start + dt.timedelta(minutes=minutes),
+                    source="Zepp",
+                    label="asleep",
+                )
+            )
+        db.commit()
+    facts = {f["key"]: f for f in logged_in.get(FLUIDS_WEEK).json()["facts"]}
+    assert facts["diet.fluids"]["text"] == (
+        "Płyny: średnio 2 l dziennie z 4 dni z wpisanymi napojami, przy celu średnio 2,6 l; "
+        "cel osiągnięty w 0 z 4 dni."
+    )
+    assert facts["diet.caffeine"]["text"].startswith("Kofeina w 6 z 7 dni: średnio 150 mg")
+    assert facts["link.caffeine_sleep"]["text"].startswith(
+        "W tym tygodniu kofeina po 15:00: 3 razy. Z ostatnich 28 dni: w noce po dniach "
+        "z kofeiną po 15:00 (3) spałeś średnio o 1 h 30 min krócej niż po pozostałych (3)"
+    )
+    assert facts["link.caffeine_sleep"]["health"] is True
+    day_ = {f["key"]: f["text"] for f in logged_in.get("/api/coach/day/2026-11-16").json()["facts"]}
+    assert day_["diet.caffeine"] == "Kofeina: 150 mg, ostatnia o 17:30."
