@@ -494,6 +494,17 @@ def foods_by_ids(db: Session, ids: list[int]) -> list[Food]:
     return [found[food_id] for food_id in ids if food_id in found]
 
 
+def eaten_brands(db: Session) -> list[str]:
+    """Marki produktów z dziennika i ulubionych: te idą najwyżej w dużej bazie (4.8)."""
+    used = select(MealEntry.food_id).where(MealEntry.food_id.is_not(None))
+    rows = db.scalars(
+        select(Food.brand)
+        .where(Food.brand.is_not(None), (Food.id.in_(used)) | (Food.favorite_at.is_not(None)))
+        .distinct()
+    )
+    return [brand for brand in rows if brand and brand.strip()]
+
+
 def search_candidates(db: Session) -> list[Candidate]:
     """Wszystkie produkty z liczbą użyć w dzienniku: materiał dla `core.search.rank`."""
     uses = dict(

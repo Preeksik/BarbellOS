@@ -5,7 +5,7 @@ import pytest
 from app.ai.provider import ProviderUnavailable
 from app.api.deps import get_fdc_client
 from app.core.micros import generic_candidates
-from app.core.search import order_hits
+from app.core.search import Hit, order_hits
 from app.fdc.client import FdcError, FdcFood, parse_food
 from app.services import generic_search
 
@@ -15,16 +15,16 @@ from app.services import generic_search
 def test_order_hits_keeps_popularity_order():
     # Baza oddaje wyniki od najczęściej skanowanych w Polsce: tę kolejność zostawiamy.
     hits = [
-        ("Tost Pszenny", "Pano", 243),  # „tost" pasuje do „tostowy"
-        ("Chleb tostowy", "Carrefour", 254),
-        ("Bułki maślane", "Lidl", 330),  # żadnego słowa z zapytania w nazwie: na koniec
-        ("Chleb tostowy pszenny z masłem", "Lidl", None),  # brak kcal nie przesuwa
+        Hit("Tost Pszenny", ("Pano",)),  # „tost" pasuje do „tostowy"
+        Hit("Chleb tostowy", ("Carrefour",)),
+        Hit("Bułki maślane", ("Lidl",)),  # żadnego słowa z zapytania w nazwie: na koniec
+        Hit("Chleb tostowy pszenny z masłem", ("Lidl",)),
     ]
     assert order_hits("chleb tostowy", hits) == [0, 1, 3, 2]
 
 
 def test_order_hits_never_drops_results():
-    hits = [("Masło extra", "Mlekovita", None), ("Ziemniaczki smak masło z solą", "Lorenz", 535)]
+    hits = [Hit("Masło extra", ("Mlekovita",)), Hit("Ziemniaczki smak masło z solą", ("Lorenz",))]
     assert order_hits("masło", hits) == [0, 1]
     assert order_hits("  ", hits) == [0, 1]
 

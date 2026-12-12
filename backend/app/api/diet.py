@@ -29,7 +29,8 @@ from app.core.fluids import recent_drinks
 from app.core.label import image_mime, label_draft
 from app.core.micros import MICRO_LIMITS, rank_fdc
 from app.core.nutrients import MACRO_KEYS, macro_errors, macro_warnings
-from app.core.search import order_hits, rank
+from app.core.search import Hit, order_hits, rank
+from app.core.stores import brand_variants, split_query, store_of
 from app.db import repo
 from app.db.models import Food
 from app.db.session import get_db
@@ -38,6 +39,7 @@ from app.off.client import parse_search, search_limiter
 from app.services import generic_search, micros_fill
 
 OFF_RESULTS = 20  # tyle wyników z dużej bazy dostaje telefon, po odsianiu
+BRAND_FEW = 5  # mniej wyników z marką i nazwą: dopytujemy o samą markę
 
 router = APIRouter(prefix="/api/foods", tags=["diet"], dependencies=[Depends(require_user)])
 log = logging.getLogger(__name__)
@@ -336,6 +338,7 @@ class OffHitOut(BaseModel):
     brand: str | None
     kcal: float | None  # na 100 g lub 100 ml
     unit: Literal["g", "ml"]
+    store: str | None = None  # duża sieć, z której jest produkt (12.12.2026)
 
 
 class RecentOut(BaseModel):
@@ -361,19 +364,53 @@ def search(q: str = Query(max_length=100), db: Session = Depends(get_db)) -> Sea
 def search_off(
     q: str = Query(min_length=2, max_length=100),
     searcher: OffSearcher = Depends(get_off_searcher),
+    db: Session = Depends(get_db),
 ) -> list[OffHitOut]:
-    """Wyszukiwanie w Open Food Facts. Produkt zapisuje się dopiero po wybraniu (po kodzie)."""
+    """Wyszukiwanie w Open Food Facts. Produkt zapisuje się dopiero po wybraniu (po kodzie).
+
+    Marka w zapytaniu („chleb tostowy pano”) idzie do filtra marki, bo baza szuka słów
+    tylko w nazwie. Gdy z nazwą jest mało (Pano nazywa chleb „Tost”), drugie zapytanie
+    pyta o samą markę, o ile pozwala limit (`core/stores.py`, dokumentacja 4.8).
+    """
     if not search_limiter.allow(time.monotonic()):
         raise HTTPException(
             429, "Open Food Facts pozwala na kilka wyszukiwań na minutę. Spróbuj za chwilę."
         )
+    eaten = repo.eaten_brands(db)
+    split = split_query(q.strip(), eaten)
+    brands = split.brands or ((split.store,) if split.store and not split.text else ())
+    variants = tuple(v for brand in brands for v in brand_variants(brand))
     try:
-        payload = searcher(q.strip())
+        payload = searcher(split.text if brands or split.text else q.strip(), variants)
+        hits = parse_search(payload, is_valid_ean)
+        few = len(hits) < BRAND_FEW and variants and split.text
+        if few and search_limiter.allow(time.monotonic()):
+            seen = {hit.barcode for hit in hits}
+            more = parse_search(searcher("", variants), is_valid_ean)
+            hits += [hit for hit in more if hit.barcode not in seen]
     except httpx.HTTPError as exc:
         raise HTTPException(502, "Open Food Facts nie odpowiada. Spróbuj ponownie.") from exc
-    hits = parse_search(payload, is_valid_ean)
-    order = order_hits(q, [(hit.name, hit.brand, hit.kcal) for hit in hits])
-    return [OffHitOut(**vars(hits[index])) for index in order[:OFF_RESULTS]]
+    stores = [store_of(hit.brands, hit.stores) for hit in hits]
+    order = order_hits(
+        split.text or q,
+        [
+            Hit(hit.name, hit.brands, store, hit.polish)
+            for hit, store in zip(hits, stores, strict=True)
+        ],
+        eaten,
+        split.store,
+    )
+    return [
+        OffHitOut(
+            barcode=hits[i].barcode,
+            name=hits[i].name,
+            brand=hits[i].brand,
+            kcal=hits[i].kcal,
+            unit=hits[i].unit,
+            store=stores[i],
+        )
+        for i in order[:OFF_RESULTS]
+    ]
 
 
 class GenericHitOut(BaseModel):

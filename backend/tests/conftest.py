@@ -124,14 +124,17 @@ class FakeOffSearch:
 
     def __init__(self) -> None:
         self.queries: list[str] = []
+        self.brands: list[tuple[str, ...]] = []  # filtr marki każdego zapytania
         self.payload: dict = {"hits": []}
+        self.payloads: list[dict] = []  # kolejne odpowiedzi; po nich `payload`
         self.error: Exception | None = None
 
-    def search(self, query: str) -> dict:
+    def search(self, query: str, brands: tuple[str, ...] = ()) -> dict:
         self.queries.append(query)
+        self.brands.append(brands)
         if self.error:
             raise self.error
-        return self.payload
+        return self.payloads.pop(0) if self.payloads else self.payload
 
 
 @pytest.fixture

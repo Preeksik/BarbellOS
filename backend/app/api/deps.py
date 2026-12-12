@@ -37,7 +37,8 @@ def get_off_fetcher(settings: Settings = Depends(get_settings)) -> OffFetcher:
     return lambda barcode: fetch_product(barcode, settings.off_base_url, settings.off_user_agent)
 
 
-OffSearcher = Callable[[str], dict]
+# Zapytanie i zapisy marek do filtra (pusta krotka = bez filtra marki).
+OffSearcher = Callable[[str, tuple[str, ...]], dict]
 
 
 @lru_cache
@@ -52,14 +53,15 @@ def get_fdc_client(settings: Settings = Depends(get_settings)) -> FdcClient:
 
 
 def get_off_searcher(settings: Settings = Depends(get_settings)) -> OffSearcher:
-    # 50 zamiast 20: wyniki bez kalorii i nietrafione odpadają (`core.search.order_hits`),
-    # a liczba zapytań do bazy (limit na minutę) się nie zmienia.
-    return lambda query: search_products(
+    # 50 zamiast 20: serwer układa wyniki po swojemu (`core.search.order_hits`), a liczba
+    # zapytań do bazy (limit na minutę) się nie zmienia.
+    return lambda query, brands=(): search_products(
         query,
         settings.off_search_url,
         settings.off_user_agent,
         page_size=50,
         country=settings.off_search_country or None,
+        brands=brands,
     )
 
 

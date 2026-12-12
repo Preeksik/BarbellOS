@@ -80,20 +80,52 @@ def _word_match(query_word: str, name_words: list[str]) -> bool:
     )
 
 
-def order_hits(query: str, hits: Iterable[tuple[str, str | None, float | None]]) -> list[int]:
-    """Kolejność wyników z dużej bazy produktów: indeksy od najlepszego (24.11.2026).
+# Kolejność dużej bazy (12.12.2026): punkty dodają się, remis rozstrzyga popularność.
+EATEN_BRAND = 4.0  # marka, którą już jadłeś (dziennik albo ulubione)
+WANTED_STORE = 5.0  # sieć wpisana w zapytanie („jogurt lidl”)
+POLISH = 2.0  # polska nazwa albo polski kod kreskowy: obca nazwa nic nie mówi na liście
+CHAIN = 1.5  # produkt z dużej sieci (dyskonty i supermarkety, `core/stores.py`)
 
-    Baza oddaje wyniki od najczęściej skanowanych w Polsce i ta kolejność jest dobra
-    („masło" -> Masło extra, „chleb tostowy" -> Pano, Carrefour). Przesuwamy w dół tylko
-    wyniki bez żadnego słowa zapytania w nazwie (baza dopasowała je po czymś innym).
-    Brak kalorii nie przesuwa: karta produktu pobiera pełne dane po kodzie kreskowym.
-    Niczego nie odrzucamy.
+
+@dataclass(frozen=True)
+class Hit:
+    """Wynik z dużej bazy do ułożenia."""
+
+    name: str
+    brands: tuple[str, ...] = ()
+    store: str | None = None  # sieć, z której jest produkt
+    polish: bool = True
+
+
+def order_hits(
+    query: str,
+    hits: Iterable[Hit],
+    eaten_brands: Iterable[str] = (),
+    wanted_store: str | None = None,
+) -> list[int]:
+    """Kolejność wyników z dużej bazy produktów: indeksy od najlepszego.
+
+    Baza oddaje wyniki od najczęściej skanowanych w Polsce (24.11.2026) i ta kolejność
+    rozstrzyga remisy. Na sam dół idą wyniki bez żadnego słowa zapytania w nazwie (baza
+    dopasowała je po czymś innym). Wyżej (12.12.2026) są marki, które już jadłeś, sieć
+    wpisana w zapytanie, polskie produkty i produkty z dużych sieci. Niczego nie odrzucamy;
+    brak kalorii nie przesuwa, bo karta produktu pobiera pełne dane po kodzie kreskowym.
     """
     query_words = words(query)
+    eaten = {" ".join(words(b)) for b in eaten_brands} - {""}
     scored = []
-    for index, (name, _brand, _kcal) in enumerate(hits):
-        name_words = words(name)
+    for index, hit in enumerate(hits):
+        name_words = words(hit.name)
         matched = any(_word_match(q, name_words) for q in query_words)
-        scored.append((bool(query_words) and not matched, index))
+        score = 0.0
+        if eaten & {" ".join(words(b)) for b in hit.brands}:
+            score += EATEN_BRAND
+        if wanted_store and hit.store == wanted_store:
+            score += WANTED_STORE
+        if hit.polish:
+            score += POLISH
+        if hit.store:
+            score += CHAIN
+        scored.append((bool(query_words) and not matched, -score, index))
     scored.sort()
-    return [index for _, index in scored]
+    return [index for _, _, index in scored]

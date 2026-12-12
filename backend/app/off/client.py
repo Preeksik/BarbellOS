@@ -8,6 +8,7 @@ identyfikujący aplikację, a wynik zapisujemy we własnej bazie.
 """
 
 import re
+from collections.abc import Sequence
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 
@@ -147,14 +148,18 @@ class SearchHit:
     brand: str | None
     kcal: float | None  # na 100 g lub 100 ml, tylko do podglądu na liście
     unit: str
+    brands: tuple[str, ...] = ()  # wszystkie marki (pierwsza to `brand`)
+    stores: tuple[str, ...] = ()  # sklepy wpisane w bazie (często puste)
+    polish: bool = True  # polska nazwa albo polski kod kreskowy (590)
 
 
 # `nutriments` search-a-licious przestał zwracać (sprawdzone 24.11.2026); kalorie są też
 # w `nutriscore_data` (energia w kJ), więc pobieramy oba.
 SEARCH_FIELDS = (
     "code,product_name,product_name_pl,brands,quantity,product_quantity_unit,nutriments,"
-    "nutriscore_data"
+    "nutriscore_data,stores,lang"
 )
+POLISH_PREFIX = "590"  # kody GS1 Polska
 _LANG_PREFIX = re.compile(r"^[a-z]{2}:")
 
 
@@ -166,6 +171,17 @@ def _first_text(value) -> str | None:
         return None
     # search-a-licious podaje marki z przedrostkiem języka („xx:Pano"): bez niego.
     return _LANG_PREFIX.sub("", value.split(",")[0].strip()).strip() or None
+
+
+def _texts(value) -> tuple[str, ...]:
+    """Wszystkie marki albo sklepy: lista albo tekst po przecinkach, bez przedrostka języka."""
+    items = value if isinstance(value, list) else str(value or "").split(",")
+    out = []
+    for item in items:
+        text = _LANG_PREFIX.sub("", str(item).strip()).strip()
+        if text and text not in out:
+            out.append(text)
+    return tuple(out)
 
 
 def _nutriscore_kcal(product: dict) -> float | None:
@@ -183,9 +199,8 @@ def parse_search(payload: dict, is_valid_barcode) -> list[SearchHit]:
     hits = []
     for product in payload.get("hits") or []:
         code = str(product.get("code") or "")
-        name = _first_text(product.get("product_name_pl")) or _first_text(
-            product.get("product_name")
-        )
+        name_pl = _first_text(product.get("product_name_pl"))
+        name = name_pl or _first_text(product.get("product_name"))
         if not name or not is_valid_barcode(code):
             continue
         nutriments = product.get("nutriments") or {}
@@ -201,15 +216,29 @@ def parse_search(payload: dict, is_valid_barcode) -> list[SearchHit]:
                 brand=_first_text(product.get("brands")),
                 kcal=kcal,
                 unit=_detect_unit(product),
+                brands=_texts(product.get("brands")),
+                stores=_texts(product.get("stores")),
+                polish=bool(name_pl)
+                or product.get("lang") == "pl"
+                or code.startswith(POLISH_PREFIX),
             )
         )
     return hits
 
 
-def search_query(query: str, country: str | None) -> str:
-    """Zapytanie search-a-licious z filtrem kraju sprzedaży (np. „en:poland")."""
-    query = query.replace('"', " ").strip()
-    return f'{query} countries:"{country}"' if country else query
+def search_query(query: str, country: str | None, brands: Sequence[str] = ()) -> str:
+    """Zapytanie search-a-licious z filtrem kraju sprzedaży (np. „en:poland") i marki.
+
+    Marki są w bazie z przedrostkiem języka i w różnej wielkości liter („xx:Pano”,
+    „xx:PANO”), więc filtr wymienia wszystkie zapisy (`core/stores.py`, `brand_variants`).
+    """
+    parts = [query.replace('"', " ").strip()]
+    if brands:
+        names = " OR ".join(f'"xx:{b.replace(chr(34), "")}"' for b in brands)
+        parts.append(f"brands:({names})")
+    if country:
+        parts.append(f'countries:"{country}"')
+    return " ".join(p for p in parts if p)
 
 
 def search_products(
@@ -219,6 +248,7 @@ def search_products(
     page_size: int = 20,
     country: str | None = None,
     timeout: float = 10.0,
+    brands: Sequence[str] = (),
 ) -> dict:
     """Wyszukiwanie pełnotekstowe przez search-a-licious (https://search.openfoodfacts.org).
 
@@ -230,7 +260,7 @@ def search_products(
     response = httpx.get(
         f"{base_url}/search",
         params=[
-            ("q", search_query(query, country)),
+            ("q", search_query(query, country, brands)),
             ("sort_by", "-popularity_key"),
             ("langs", "pl"),
             ("langs", "en"),

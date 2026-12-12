@@ -258,6 +258,8 @@ export interface OffHit {
   brand: string | null;
   kcal: number | null;
   unit: "g" | "ml";
+  /** Duża sieć, z której jest produkt (od 12.12.2026; starsze wyniki w pamięci go nie mają). */
+  store?: string | null;
 }
 
 /** Produkt podstawowy z tabel USDA w wyszukiwarce (polska nazwa nadana przez AI). */

@@ -171,6 +171,7 @@ export function SearchResults({
                 <span className="name">
                   {hit.name}
                   {hit.brand && <em> · {hit.brand}</em>}
+                  {hit.store && <span className="store">{hit.store}</span>}
                 </span>
                 <span className="kcal">
                   {hit.kcal == null ? "–" : formatKcal(hit.kcal)} kcal/100 {hit.unit}

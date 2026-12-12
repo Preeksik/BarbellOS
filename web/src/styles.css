@@ -1621,6 +1621,20 @@ button.food {
   font-style: normal;
 }
 
+/* Sieć sklepów przy wyniku z dużej bazy (Biedronka, Lidl…). */
+.food .name .store {
+  display: inline-block;
+  margin-left: 6px;
+  padding: 0 6px;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  color: var(--muted);
+  font-size: 0.72rem;
+  line-height: 1.5;
+  vertical-align: 1px;
+  white-space: nowrap;
+}
+
 .food .kcal {
   align-self: center;
   color: var(--muted);
