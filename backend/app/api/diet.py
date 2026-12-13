@@ -8,6 +8,7 @@ from typing import Literal
 
 import httpx
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
+from fastapi.concurrency import run_in_threadpool
 from pydantic import BaseModel, Field, field_validator
 from sqlalchemy.orm import Session
 
@@ -37,6 +38,7 @@ from app.db.session import get_db
 from app.fdc.client import FdcClient, FdcError, FdcRateLimited
 from app.off.client import parse_search, search_limiter
 from app.services import generic_search, micros_fill
+from app.services.ai_calls import run_logged
 
 OFF_RESULTS = 20  # tyle wyników z dużej bazy dostaje telefon, po odsianiu
 BRAND_FEW = 5  # mniej wyników z marką i nazwą: dopytujemy o samą markę
@@ -257,7 +259,7 @@ async def _label_image(request: Request) -> bytes:
 
 
 @router.post("/label", response_model=LabelDraftOut)
-def read_label(
+async def read_label(
     image: bytes = Depends(_label_image),
     db: Session = Depends(get_db),
     ai: AiRouter = Depends(get_ai_router),
@@ -268,18 +270,14 @@ def read_label(
     """
     if image_mime(image) is None:
         raise HTTPException(415, "To nie jest zdjęcie (JPEG, PNG, WebP albo HEIC).")
-    task = Task.LABEL_TO_FOOD
     try:
-        result = ai.run(task, LABEL_PROMPT, LabelExtract, images=[image])
+        result, _ = await run_logged(
+            db, ai, Task.LABEL_TO_FOOD, LABEL_PROMPT, LabelExtract, [image]
+        )
     except AllProvidersFailed as exc:
         log.warning("Odczyt etykiety nieudany: %s", exc)
-        for failure in exc.called:
-            repo.log_ai_run(db, task, failure.provider, "", failure.kind)
         status, message = AI_FAILURES[exc.kind]
         raise HTTPException(status, message) from exc
-    repo.log_ai_run(
-        db, task, result.provider, result.model, "ok", result.input_tokens, result.output_tokens
-    )
 
     draft = label_draft(result.data.model_dump())
     if draft.found == 0:
@@ -428,7 +426,7 @@ class GenericIn(BaseModel):
 
 
 @router.get("/search/generic", response_model=list[GenericHitOut])
-def search_generic(
+async def search_generic(
     q: str = Query(min_length=3, max_length=100),
     db: Session = Depends(get_db),
     fdc: FdcClient = Depends(get_fdc_client),
@@ -436,7 +434,7 @@ def search_generic(
 ) -> list[GenericHitOut]:
     """Produkty podstawowe (warzywa, mięso, kasze) z tabel USDA, z polskimi nazwami."""
     try:
-        hits = generic_search.search(db, q.strip(), fdc, ai)
+        hits = await generic_search.search(db, q.strip(), fdc, ai)
     except generic_search.TranslationUnavailable as exc:
         raise HTTPException(
             503, "Wyszukiwanie produktów podstawowych chwilowo nie działa."
@@ -613,9 +611,9 @@ FDC_LIMIT_MESSAGE = (
 SUGGEST_THRESHOLD = 0.5  # od tej oceny kandydat jest podpowiadany
 
 
-def _fdc_query(db: Session, food: Food, ai: AiRouter) -> str:
+async def _fdc_query(db: Session, food: Food, ai: AiRouter) -> str:
     try:
-        return micros_fill.query_for(db, food, ai)
+        return await micros_fill.query_for(db, food, ai)
     except micros_fill.QueryUnavailable as exc:
         raise HTTPException(
             503, "Nie udało się przetłumaczyć nazwy. Wpisz zapytanie po angielsku."
@@ -623,7 +621,7 @@ def _fdc_query(db: Session, food: Food, ai: AiRouter) -> str:
 
 
 @router.get("/{food_id}/fdc", response_model=FdcSearchOut)
-def fdc_candidates(
+async def fdc_candidates(
     food_id: int,
     q: str | None = Query(default=None, max_length=120),
     db: Session = Depends(get_db),
@@ -631,10 +629,10 @@ def fdc_candidates(
     ai: AiRouter = Depends(get_ai_router),
 ) -> FdcSearchOut:
     """Kandydaci z tabeli USDA dla produktu. Nic nie zapisuje."""
-    food = _get_food(db, food_id)
-    query = (q or "").strip() or _fdc_query(db, food, ai)
+    food = await run_in_threadpool(_get_food, db, food_id)
+    query = (q or "").strip() or await _fdc_query(db, food, ai)
     try:
-        found = fdc.search(query)
+        found = await run_in_threadpool(fdc.search, query)
     except FdcRateLimited as exc:
         raise HTTPException(429, FDC_LIMIT_MESSAGE) from exc
     except FdcError as exc:

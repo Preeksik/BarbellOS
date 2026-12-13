@@ -1,3 +1,5 @@
+import asyncio
+
 import pytest
 from pydantic import BaseModel
 
@@ -99,7 +101,7 @@ class FakeProvider:
     def supports(self, tier):
         return tier in self.tiers
 
-    def generate(self, tier, prompt, schema, images=None):
+    async def generate(self, tier, prompt, schema, images=None):
         self.calls += 1
         if self.limited:
             raise RateLimited
@@ -112,27 +114,29 @@ ALL = {Tier.CHEAP, Tier.MID, Tier.STRONG}
 def test_router_uses_primary_provider():
     gemini, claude = FakeProvider("gemini", ALL), FakeProvider("claude", ALL)
     router = AiRouter({"gemini": gemini, "claude": claude})
-    assert router.run(Task.MEAL_PHOTO, "p", Out).provider == "gemini"
-    assert router.run(Task.WEEK_REVIEW, "p", Out).model == "claude-strong"
+    assert asyncio.run(router.run(Task.MEAL_PHOTO, "p", Out)).provider == "gemini"
+    assert asyncio.run(router.run(Task.WEEK_REVIEW, "p", Out)).model == "claude-strong"
 
 
 def test_router_falls_back_on_rate_limit():
     gemini, claude = FakeProvider("gemini", ALL, limited=True), FakeProvider("claude", ALL)
-    result = AiRouter({"gemini": gemini, "claude": claude}).run(Task.MEAL_PHOTO, "p", Out)
+    result = asyncio.run(
+        AiRouter({"gemini": gemini, "claude": claude}).run(Task.MEAL_PHOTO, "p", Out)
+    )
     # Najpierw oba modele Gemini (każdy ma osobny limit), potem Claude.
     assert (result.provider, gemini.calls, claude.calls) == ("claude", 2, 1)
 
 
 def test_router_falls_back_to_the_other_gemini_model():
     class FirstModelBusy(FakeProvider):
-        def generate(self, tier, prompt, schema, images=None):
+        async def generate(self, tier, prompt, schema, images=None):
             self.calls += 1
             if tier == Tier.CHEAP:
                 raise RateLimited
             return AiResult(data=schema(), provider=self.name, model=f"{self.name}-{tier}")
 
     gemini = FirstModelBusy("gemini", ALL)
-    result = AiRouter({"gemini": gemini}).run(Task.TEXT_TO_ITEMS, "p", Out)
+    result = asyncio.run(AiRouter({"gemini": gemini}).run(Task.TEXT_TO_ITEMS, "p", Out))
     assert (result.model, gemini.calls) == ("gemini-mid", 2)
 
 
@@ -140,13 +144,13 @@ def test_router_with_gemini_only_handles_every_task():
     """Stan na start: jest tylko darmowy klucz Gemini (bez poziomu `strong`)."""
     router = AiRouter({"gemini": FakeProvider("gemini", {Tier.CHEAP, Tier.MID})})
     for task in Task:
-        assert router.run(task, "p", Out).provider == "gemini"
+        assert asyncio.run(router.run(task, "p", Out)).provider == "gemini"
 
 
 def test_router_reports_when_everything_fails():
     router = AiRouter({"gemini": FakeProvider("gemini", ALL, limited=True)})
     with pytest.raises(AllProvidersFailed, match="gemini: limit; claude: niedostępny"):
-        router.run(Task.MEAL_PHOTO, "p", Out)
+        asyncio.run(router.run(Task.MEAL_PHOTO, "p", Out))
 
 
 def test_meal_contract_has_no_database_ids():

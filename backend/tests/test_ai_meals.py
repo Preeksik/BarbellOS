@@ -1,5 +1,6 @@
 """Etap 2: szkic posiłku ze zdjęcia i opisu, dopasowanie do bazy, wpisy z szacunkiem, koszty."""
 
+import asyncio
 import uuid
 
 import pytest
@@ -13,6 +14,7 @@ from app.core.ai_cost import call_cost, usage_summary
 from app.core.meal_draft import clean_item, clean_items, match_item, match_score
 from app.core.search import Candidate
 from app.db.models import AiRun
+from tests.conftest import no_wait
 
 JPEG = b"\xff\xd8\xff\xe0" + b"\x00" * 64
 EAN = "5900000000015"  # serek wiejski z conftest: 97 kcal na 100 g
@@ -204,7 +206,7 @@ class Flaky:
     def supports(self, tier):
         return True
 
-    def generate(self, tier, prompt, schema, images=None):
+    async def generate(self, tier, prompt, schema, images=None):
         self.calls += 1
         if self.failures:
             raise self.failures.pop(0)
@@ -214,9 +216,13 @@ class Flaky:
 
 def test_router_retries_once_after_overload():
     waits = []
+
+    async def wait(seconds):
+        waits.append(seconds)
+
     provider = Flaky([Overloaded("HTTP 503")])
-    result = AiRouter({"gemini": provider}, sleep=waits.append).run(
-        Task.MEAL_PHOTO, "p", MealEstimate
+    result = asyncio.run(
+        AiRouter({"gemini": provider}, sleep=wait).run(Task.MEAL_PHOTO, "p", MealEstimate)
     )
     assert result.provider == "gemini"
     assert provider.calls == 2 and waits == [3.0]
@@ -226,14 +232,16 @@ def test_router_gives_up_after_second_overload():
     # Dwie próby na model (ponowienie po przeciążeniu), dwa modele Gemini.
     provider = Flaky([Overloaded(str(i)) for i in range(4)])
     with pytest.raises(AllProvidersFailed):
-        AiRouter({"gemini": provider}, sleep=lambda _: None).run(Task.MEAL_PHOTO, "p", MealEstimate)
+        asyncio.run(
+            AiRouter({"gemini": provider}, sleep=no_wait).run(Task.MEAL_PHOTO, "p", MealEstimate)
+        )
     assert provider.calls == 4
 
 
 def test_router_uses_the_other_model_when_one_stays_overloaded():
     provider = Flaky([Overloaded("1"), Overloaded("2")])
-    result = AiRouter({"gemini": provider}, sleep=lambda _: None).run(
-        Task.MEAL_PHOTO, "p", MealEstimate
+    result = asyncio.run(
+        AiRouter({"gemini": provider}, sleep=no_wait).run(Task.MEAL_PHOTO, "p", MealEstimate)
     )
     assert result.provider == "gemini" and provider.calls == 3
 
@@ -421,3 +429,59 @@ def test_usage_for_month(logged_in, label_ai, db_factory):
     assert current["runs"] == 1
     assert current["unpriced_runs"] == 1  # model testowy spoza cennika
     assert logged_in.get("/api/ai/usage", params={"month": "2026-13"}).status_code == 422
+
+
+# ====================================================================== wydajność (13.12.2026)
+
+
+class Gate:
+    """Model, który odpowiada dopiero na sygnał: udaje długie czekanie na dostawcę."""
+
+    name = "gemini"
+
+    def __init__(self) -> None:
+        self.started = asyncio.Event()
+        self.answer = asyncio.Event()
+
+    def supports(self, tier):
+        return True
+
+    async def generate(self, tier, prompt, schema, images=None):
+        self.started.set()
+        await self.answer.wait()
+        return AiResult(data=schema.model_validate(estimate(item("jajko"))), provider="gemini",
+                        model="m")  # fmt: skip
+
+
+def test_waiting_for_the_model_does_not_hold_a_worker_thread(logged_in):
+    """Przy jednym wątku w puli zwykłe żądanie przechodzi, gdy model jeszcze myśli.
+
+    Wcześniej wywołanie modelu trzymało wątek przez cały czas czekania, więc kilkadziesiąt
+    równoległych wywołań blokowało całą pulę (ok. 40 wątków) i np. dziennik.
+    """
+    import anyio
+    import httpx
+
+    from app.api.deps import get_ai_router
+
+    async def scenario():
+        anyio.to_thread.current_default_thread_limiter().total_tokens = 1
+        gate = Gate()
+        logged_in.app.dependency_overrides[get_ai_router] = lambda: AiRouter(
+            {"gemini": gate}, sleep=no_wait
+        )
+        transport = httpx.ASGITransport(app=logged_in.app)
+        async with httpx.AsyncClient(
+            transport=transport,
+            base_url="https://testserver",
+            cookies=dict(logged_in.cookies.items()),
+        ) as client:
+            meal = asyncio.create_task(client.post("/api/ai/meal/text", json={"text": "jajko"}))
+            await asyncio.wait_for(gate.started.wait(), 5)
+            diary = await asyncio.wait_for(client.get("/api/diary/2026-12-01"), 5)
+            assert diary.status_code == 200
+            gate.answer.set()
+            response = await asyncio.wait_for(meal, 5)
+            assert response.status_code == 200, response.text
+
+    asyncio.run(scenario())

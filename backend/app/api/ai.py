@@ -11,6 +11,7 @@ from typing import Literal
 from zoneinfo import ZoneInfo
 
 from fastapi import APIRouter, Depends, HTTPException, Query
+from fastapi.concurrency import run_in_threadpool
 from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
 
@@ -29,6 +30,7 @@ from app.core.nutrients import MACRO_KEYS
 from app.core.supplements import MAX_AMOUNT, label_items
 from app.db import repo
 from app.db.session import get_db
+from app.services.ai_calls import run_logged
 
 router = APIRouter(prefix="/api/ai", tags=["ai"], dependencies=[Depends(require_user)])
 log = logging.getLogger(__name__)
@@ -79,7 +81,7 @@ class TextIn(BaseModel):
     text: str = Field(min_length=3, max_length=1000)
 
 
-def _run(
+async def _run(
     db: Session,
     ai: AiRouter,
     task: Task,
@@ -89,17 +91,11 @@ def _run(
     failures: dict[FailureKind, tuple[int, str]] = AI_FAILURES,
 ):
     try:
-        result = ai.run(task, prompt, schema, images=images)
+        return await run_logged(db, ai, task, prompt, schema, images)
     except AllProvidersFailed as exc:
         log.warning("Szkic AI nieudany: %s", exc)
-        for failure in exc.called:
-            repo.log_ai_run(db, task, failure.provider, "", failure.kind)
         status, message = failures[exc.kind]
         raise HTTPException(status, message) from exc
-    run = repo.log_ai_run(
-        db, task, result.provider, result.model, "ok", result.input_tokens, result.output_tokens
-    )
-    return result, run.id
 
 
 def _draft(db: Session, result: AiResult, run_id: int, source: str) -> MealDraftOut:
@@ -150,7 +146,7 @@ def _draft(db: Session, result: AiResult, run_id: int, source: str) -> MealDraft
 
 
 @router.post("/meal/photo", response_model=MealDraftOut)
-def meal_from_photo(
+async def meal_from_photo(
     image: bytes = Depends(_label_image),
     description: str | None = Query(default=None, max_length=500),
     db: Session = Depends(get_db),
@@ -160,18 +156,18 @@ def meal_from_photo(
     if image_mime(image) is None:
         raise HTTPException(415, "To nie jest zdjęcie (JPEG, PNG, WebP albo HEIC).")
     prompt = with_description(MEAL_PHOTO_PROMPT, description)
-    result, run_id = _run(db, ai, Task.MEAL_PHOTO, prompt, [image])
-    return _draft(db, result, run_id, "photo")
+    result, run_id = await _run(db, ai, Task.MEAL_PHOTO, prompt, [image])
+    return await run_in_threadpool(_draft, db, result, run_id, "photo")
 
 
 @router.post("/meal/text", response_model=MealDraftOut)
-def meal_from_text(
+async def meal_from_text(
     body: TextIn, db: Session = Depends(get_db), ai: AiRouter = Depends(get_ai_router)
 ) -> MealDraftOut:
     """Opis słowami („2 jajka sadzone, 2 kromki chleba") -> szkic składników z gramaturą."""
     prompt = with_description(MEAL_TEXT_PROMPT, body.text)
-    result, run_id = _run(db, ai, Task.TEXT_TO_ITEMS, prompt, None)
-    return _draft(db, result, run_id, "text")
+    result, run_id = await _run(db, ai, Task.TEXT_TO_ITEMS, prompt, None)
+    return await run_in_threadpool(_draft, db, result, run_id, "text")
 
 
 # ---------- etykieta suplementu (30.11.2026) ----------
@@ -206,14 +202,14 @@ class SupplementLabelOut(BaseModel):
 
 
 @router.post("/supplement/label", response_model=SupplementLabelOut)
-def supplement_from_label(
+async def supplement_from_label(
     image: bytes = Depends(_label_image),
     db: Session = Depends(get_db),
     ai: AiRouter = Depends(get_ai_router),
 ) -> SupplementLabelOut:
     if image_mime(image) is None:
         raise HTTPException(415, "To nie jest zdjęcie (JPEG, PNG, WebP albo HEIC).")
-    result, _ = _run(
+    result, _ = await _run(
         db,
         ai,
         Task.SUPPLEMENT_LABEL,

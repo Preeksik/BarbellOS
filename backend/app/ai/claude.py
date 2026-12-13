@@ -14,7 +14,7 @@ class ClaudeProvider:
     def supports(self, tier: Tier) -> bool:
         return bool(self.api_key) and tier in self.models
 
-    def generate(
+    async def generate(
         self,
         tier: Tier,
         prompt: str,

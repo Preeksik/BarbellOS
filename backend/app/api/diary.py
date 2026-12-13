@@ -7,6 +7,7 @@ from typing import Literal
 from zoneinfo import ZoneInfo
 
 from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Response
+from fastapi.concurrency import run_in_threadpool
 from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session, sessionmaker
 
@@ -290,15 +291,15 @@ def put_entry(
     return _entry_out(entry)
 
 
-def _autofill_in_background(
+async def _autofill_in_background(
     sessions: sessionmaker, food_id: int, fdc: FdcClient, ai: AiRouter
 ) -> None:
     """Uzupełnianie po odpowiedzi. Błąd nie może zepsuć dziennika: tylko trafia do logu."""
     try:
         with sessions() as db:
-            food = db.get(Food, food_id)
+            food = await run_in_threadpool(db.get, Food, food_id)
             if food is not None:
-                micros_fill.auto_fill(db, food, fdc, ai)
+                await micros_fill.auto_fill(db, food, fdc, ai)
     except Exception:  # noqa: BLE001 - zadanie w tle: zapis wpisu już się udał
         log.exception("Uzupełnianie witamin w tle nieudane (produkt %s)", food_id)
 
@@ -452,7 +453,7 @@ class AutofillOut(BaseModel):
 
 
 @router.post("/week/{end}/autofill", response_model=AutofillOut)
-def autofill_week(
+async def autofill_week(
     end: dt.date,
     db: Session = Depends(get_db),
     fdc: FdcClient = Depends(get_fdc_client),
@@ -463,7 +464,7 @@ def autofill_week(
     Idempotentne: produkt sprawdzony bez wyniku nie jest wyszukiwany ponownie.
     """
     start = end - dt.timedelta(days=WEEK_DAYS - 1)
-    entries = repo.meal_entries_between(db, start, end)
+    entries = await run_in_threadpool(repo.meal_entries_between, db, start, end)
     gaps, _ = micro_gaps(
         {"food_id": e.food_id, "kcal": e.kcal, "micros": e.micros} for e in entries
     )
@@ -475,15 +476,15 @@ def autofill_week(
         micros_fill.Outcome.ERROR: out.postponed,
     }
     for gap in gaps:
-        food = db.get(Food, gap.food_id)
+        food = await run_in_threadpool(db.get, Food, gap.food_id)
         if food is None:
             continue
         name = food.name
         try:
-            outcome = micros_fill.auto_fill(db, food, fdc, ai)
+            outcome = await micros_fill.auto_fill(db, food, fdc, ai)
         except Exception:  # noqa: BLE001 - np. równoległe uzupełnianie w tle tego samego produktu
             log.exception("Uzupełnianie witamin nieudane (produkt %s)", gap.food_id)
-            db.rollback()
+            await run_in_threadpool(db.rollback)
             outcome = micros_fill.Outcome.ERROR  # spróbujemy przy następnym otwarciu
         buckets[outcome].append(name)
     return out

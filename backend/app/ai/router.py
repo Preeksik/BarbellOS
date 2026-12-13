@@ -1,7 +1,7 @@
 """Wybór dostawcy i poziomu modelu dla zadania, z przejściem na zapasowego przy limicie."""
 
-import time
-from collections.abc import Callable
+import asyncio
+from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
 from enum import StrEnum
 
@@ -89,11 +89,12 @@ class AiRouter:
     def __init__(
         self,
         providers: dict[str, AiProvider],
-        sleep: Callable[[float], None] = time.sleep,  # w testach bez czekania
+        # Przerwa przed ponowieniem nie blokuje serwera; w testach bez czekania.
+        sleep: Callable[[float], Awaitable[None]] = asyncio.sleep,
     ) -> None:
         self.providers, self.sleep = providers, sleep
 
-    def run(
+    async def run(
         self,
         task: Task,
         prompt: str,
@@ -107,7 +108,7 @@ class AiRouter:
                 failures.append(Failure(name, FailureKind.NOT_CONFIGURED, "niedostępny"))
                 continue
             try:
-                return self._call(provider, tier, prompt, schema, images)
+                return await self._call(provider, tier, prompt, schema, images)
             except RateLimited:
                 failures.append(Failure(name, FailureKind.RATE_LIMITED, "limit"))
             except InvalidResponse as exc:
@@ -116,7 +117,7 @@ class AiRouter:
                 failures.append(Failure(name, FailureKind.ERROR, str(exc)))
         raise AllProvidersFailed(task, failures)
 
-    def _call(
+    async def _call(
         self,
         provider: AiProvider,
         tier: Tier,
@@ -125,13 +126,13 @@ class AiRouter:
         images: list[bytes] | None,
     ) -> AiResult:
         try:
-            return self._call_with_schema_retry(provider, tier, prompt, schema, images)
+            return await self._call_with_schema_retry(provider, tier, prompt, schema, images)
         except Overloaded:
-            self.sleep(OVERLOAD_RETRY_DELAY_S)
-            return self._call_with_schema_retry(provider, tier, prompt, schema, images)
+            await self.sleep(OVERLOAD_RETRY_DELAY_S)
+            return await self._call_with_schema_retry(provider, tier, prompt, schema, images)
 
     @staticmethod
-    def _call_with_schema_retry(
+    async def _call_with_schema_retry(
         provider: AiProvider,
         tier: Tier,
         prompt: str,
@@ -140,7 +141,7 @@ class AiRouter:
     ) -> AiResult:
         for _ in range(ATTEMPTS_ON_INVALID - 1):
             try:
-                return provider.generate(tier, prompt, schema, images)
+                return await provider.generate(tier, prompt, schema, images)
             except InvalidResponse:
                 continue
-        return provider.generate(tier, prompt, schema, images)
+        return await provider.generate(tier, prompt, schema, images)

@@ -1,6 +1,8 @@
-# BarbellOS — dokumentacja techniczna v0.47
+# BarbellOS — dokumentacja techniczna v0.48
 
 Stan: 26.11.2026.
+
+Zmiany w v0.48: wywołania modeli AI są asynchroniczne: czekanie na model (do minuty) nie zajmuje wątku serwera, więc równoległe wywołania nie blokują zwykłych zapytań; przerwa przed ponowieniem przy przeciążeniu też nie blokuje (7).
 
 Zmiany w v0.47: wyszukiwarka dużej bazy stawia wyżej produkty z dużych sieci (Biedronka, Lidl, Kaufland i inne, także marki własne jak Pano czy Pilos), polskie nazwy i marki, które już jadłeś; marka wpisana w zapytanie („chleb tostowy pano”) zawęża wyniki do niej, a sieć („jogurt lidl”) podnosi jej produkty; przy wyniku widać sieć (4.8).
 
@@ -727,6 +729,8 @@ Ekran nie ma własnego endpointu: używa tych samych zapytań co pozostałe zak�
 ## 7. Warstwa AI
 
 Klucze i wywołania są na serwerze. Jeden interfejs `AiProvider`, dwie implementacje, router po typie zadania; przy błędzie limitu (429) przejście na dostawcę zapasowego.
+
+**Wywołania bez blokowania** (od 13.12.2026): endpointy FastAPI są zwykle synchroniczne i serwer wykonuje je w puli wątków (ok. 40). To dobre dla krótkiej pracy z bazą, ale model odpowiada sekundami, a z ponowieniem dłużej, więc kilkadziesiąt równoległych wywołań zajmowało całą pulę i np. dziennik czekał. Dlatego dostawcy (`httpx.AsyncClient`) i router (`asyncio.sleep` przed ponowieniem) są asynchroniczne, a endpointy z modelem to `async def`: etykieta, szkic posiłku ze zdjęcia i z opisu, etykieta suplementu, komentarz Coacha, produkty podstawowe z tabel, kandydaci USDA i uzupełnianie witamin (także w tle). Praca z bazą w tych endpointach idzie przez pulę wątków (`run_in_threadpool`), bo sesja SQLAlchemy jest synchroniczna; synchroniczny klient USDA też. Przed czekaniem na model transakcja się kończy (`services/ai_calls.py`, `release`), żeby nie trzymać połączenia z puli bazy. Wywołanie z zapisem w liczniku kosztów jest w jednym miejscu (`run_logged`). Pozostałe endpointy zostały synchroniczne: przepisanie ich na `async def` z synchroniczną bazą blokowałoby serwer zamiast go odciążać. Test `test_waiting_for_the_model_does_not_hold_a_worker_thread` sprawdza, że przy jednym wątku w puli dziennik odpowiada, gdy model jeszcze myśli.
 
 | Zadanie | Poziom | Domyślnie | Zapasowo |
 |---|---|---|---|

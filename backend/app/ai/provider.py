@@ -1,4 +1,8 @@
-"""Wspólny interfejs dostawców modeli."""
+"""Wspólny interfejs dostawców modeli.
+
+Wywołanie modelu trwa sekundy (do minuty), więc jest asynchroniczne: w czasie czekania
+na odpowiedź serwer obsługuje inne żądania, zamiast trzymać wątek z puli (13.12.2026).
+"""
 
 from dataclasses import dataclass
 from enum import StrEnum
@@ -43,7 +47,7 @@ class AiProvider(Protocol):
 
     def supports(self, tier: Tier) -> bool: ...
 
-    def generate(
+    async def generate(
         self,
         tier: Tier,
         prompt: str,

@@ -89,7 +89,7 @@ class FakeLabelAi:
     def supports(self, tier) -> bool:
         return True
 
-    def generate(self, tier, prompt, schema, images=None) -> AiResult:
+    async def generate(self, tier, prompt, schema, images=None) -> AiResult:
         self.calls.append({"tier": tier, "prompt": prompt, "images": images})
         outcome = self.outcomes.pop(0) if self.outcomes else LABEL_EXTRACT
         if isinstance(outcome, Exception):
@@ -101,6 +101,10 @@ class FakeLabelAi:
             input_tokens=1500,
             output_tokens=120,
         )
+
+
+async def no_wait(_seconds: float) -> None:
+    """Przerwa routera przed ponowieniem, w testach bez czekania."""
 
 
 @pytest.fixture
@@ -186,9 +190,7 @@ def client(settings, db_factory, off_calls, label_ai, off_search):
     app.dependency_overrides[get_settings] = lambda: settings
     app.dependency_overrides[get_db] = override_db
     app.dependency_overrides[get_off_fetcher] = lambda: fake_fetch
-    app.dependency_overrides[get_ai_router] = lambda: AiRouter(
-        {"gemini": label_ai}, sleep=lambda _: None
-    )
+    app.dependency_overrides[get_ai_router] = lambda: AiRouter({"gemini": label_ai}, sleep=no_wait)
     app.dependency_overrides[get_off_searcher] = lambda: off_search.search
     app.dependency_overrides[get_session_factory] = lambda: db_factory
     app.dependency_overrides[get_fdc_client] = lambda: OfflineFdc()

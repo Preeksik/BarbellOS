@@ -13,6 +13,7 @@ import logging
 from datetime import UTC, datetime
 from enum import StrEnum
 
+from fastapi.concurrency import run_in_threadpool
 from sqlalchemy.orm import Session
 
 from app.ai.prompts import FOOD_QUERY_PROMPT
@@ -29,6 +30,7 @@ from app.core.micros import (
 from app.db import repo
 from app.db.models import Food
 from app.fdc.client import FdcClient, FdcError, FdcFood
+from app.services.ai_calls import release, run_logged
 
 log = logging.getLogger(__name__)
 
@@ -44,24 +46,24 @@ class Outcome(StrEnum):
     ERROR = "error"  # sieć albo limit: spróbujemy następnym razem
 
 
-def query_for(db: Session, food: Food, ai: AiRouter) -> str:
-    """Zapytanie po angielsku: zapamiętana nazwa angielska albo tłumaczenie przez AI."""
+async def query_for(db: Session, food: Food, ai: AiRouter) -> str:
+    """Zapytanie po angielsku: zapamiętana nazwa angielska albo tłumaczenie przez AI.
+
+    Model jest wołany bez trzymania wątku, zapis nazwy idzie przez pulę wątków.
+    """
     if food.name_en:
         return food.name_en
-    task = Task.FOOD_QUERY
+    await run_in_threadpool(release, db)  # połączenie wraca do puli na czas czekania
     try:
-        result = ai.run(task, FOOD_QUERY_PROMPT.format(name=food.name), FoodQuery)
+        result, _ = await run_logged(
+            db, ai, Task.FOOD_QUERY, FOOD_QUERY_PROMPT.format(name=food.name), FoodQuery
+        )
     except AllProvidersFailed as exc:
-        for failure in exc.called:
-            repo.log_ai_run(db, task, failure.provider, "", failure.kind)
         raise QueryUnavailable from exc
-    repo.log_ai_run(
-        db, task, result.provider, result.model, "ok", result.input_tokens, result.output_tokens
-    )
     query = " ".join(result.data.query_en.split())[:120]
     if query:
         food.name_en = query  # następnym razem bez wywołania modelu
-        db.commit()
+        await run_in_threadpool(db.commit)
     return query or food.name
 
 
@@ -97,19 +99,34 @@ def backfill_entries(db: Session, food: Food) -> int:
     return updated
 
 
-def auto_fill(db: Session, food: Food, fdc: FdcClient, ai: AiRouter) -> Outcome:
-    """Dopasowuje produkt do tabeli USDA bez pytania i uzupełnia jego wpisy."""
+def _settled(db: Session, food: Food) -> Outcome | None:
+    """Wynik bez sieci, gdy produkt ma dane albo był już sprawdzany; inaczej None."""
     if len(repo.food_micros(db, food.id)) >= MIN_MICROS:
         backfill_entries(db, food)
         return Outcome.ALREADY
     if food.fdc_checked_at is not None:
         return Outcome.NO_MATCH  # już sprawdzany bez wyniku albo dopasowanie usunięte ręcznie
+    return None
+
+
+async def auto_fill(db: Session, food: Food, fdc: FdcClient, ai: AiRouter) -> Outcome:
+    """Dopasowuje produkt do tabeli USDA bez pytania i uzupełnia jego wpisy.
+
+    Baza i synchroniczny klient USDA idą przez pulę wątków, model jest wołany bez niej.
+    """
+    settled = await run_in_threadpool(_settled, db, food)
+    if settled is not None:
+        return settled
     try:
-        query = query_for(db, food, ai)
-        candidates = fdc.search(query)
+        query = await query_for(db, food, ai)
+        candidates = await run_in_threadpool(fdc.search, query)
     except (QueryUnavailable, FdcError) as exc:
         log.info("Uzupełnianie witamin dla %s odłożone: %s", food.id, exc)
         return Outcome.ERROR
+    return await run_in_threadpool(_apply_match, db, food, query, candidates)
+
+
+def _apply_match(db: Session, food: Food, query: str, candidates: list[FdcFood]) -> Outcome:
     chosen = auto_match(query, food.kcal, [(c.fdc_id, c.description, c.kcal) for c in candidates])
     if chosen is None:
         food.fdc_checked_at = datetime.now(UTC)

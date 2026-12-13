@@ -37,7 +37,7 @@ class GeminiProvider:
         api_key: str,
         models: dict[Tier, str],
         base_url: str = DEFAULT_BASE_URL,
-        transport: httpx.BaseTransport | None = None,  # podmieniany w testach
+        transport: httpx.AsyncBaseTransport | None = None,  # podmieniany w testach
     ) -> None:
         self.api_key, self.models = api_key, models
         self.base_url, self.transport = base_url.rstrip("/"), transport
@@ -45,7 +45,7 @@ class GeminiProvider:
     def supports(self, tier: Tier) -> bool:
         return bool(self.api_key) and tier in self.models
 
-    def generate(
+    async def generate(
         self,
         tier: Tier,
         prompt: str,
@@ -55,7 +55,7 @@ class GeminiProvider:
         if not self.supports(tier):
             raise ProviderUnavailable("brak klucza GEMINI_API_KEY lub modelu dla poziomu")
         model = self.models[tier]
-        payload = self._post(self._request_body(model, prompt, schema, images or []))
+        payload = await self._post(self._request_body(model, prompt, schema, images or []))
 
         if payload.get("status") == "failed":
             raise ProviderUnavailable("model zakończył wywołanie błędem")
@@ -101,10 +101,10 @@ class GeminiProvider:
             "store": False,
         }
 
-    def _post(self, body: dict) -> dict:
+    async def _post(self, body: dict) -> dict:
         try:
-            with httpx.Client(transport=self.transport, timeout=TIMEOUT_S) as client:
-                response = client.post(
+            async with httpx.AsyncClient(transport=self.transport, timeout=TIMEOUT_S) as client:
+                response = await client.post(
                     f"{self.base_url}/v1beta/interactions",
                     json=body,
                     headers={"x-goog-api-key": self.api_key, "Api-Revision": API_REVISION},

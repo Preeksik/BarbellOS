@@ -1,5 +1,6 @@
 """Etap 1, krok 3: zdjęcie etykiety i własny produkt dla kodu spoza Open Food Facts."""
 
+import asyncio
 import base64
 import json
 
@@ -204,7 +205,9 @@ def test_gemini_sends_image_and_schema_and_reads_the_answer():
         seen.append(request)
         return httpx.Response(200, json=_interaction(json.dumps(LABEL_EXTRACT)))
 
-    result = _gemini(handler).generate(Tier.CHEAP, LABEL_PROMPT, LabelExtract, images=[JPEG])
+    result = asyncio.run(
+        _gemini(handler).generate(Tier.CHEAP, LABEL_PROMPT, LabelExtract, images=[JPEG])
+    )
 
     assert result.data.kcal == 97
     assert result.data.fiber_g is None
@@ -247,7 +250,9 @@ def test_gemini_sends_image_and_schema_and_reads_the_answer():
 )
 def test_gemini_maps_failures(response, error):
     with pytest.raises(error):
-        _gemini(lambda request: response).generate(Tier.CHEAP, "p", LabelExtract, images=[JPEG])
+        asyncio.run(
+            _gemini(lambda request: response).generate(Tier.CHEAP, "p", LabelExtract, images=[JPEG])
+        )
 
 
 def test_gemini_network_error_and_missing_key():
@@ -255,19 +260,19 @@ def test_gemini_network_error_and_missing_key():
         raise httpx.ConnectTimeout("brak sieci", request=request)
 
     with pytest.raises(ProviderUnavailable, match="ConnectTimeout"):
-        _gemini(no_network).generate(Tier.CHEAP, "p", LabelExtract)
+        asyncio.run(_gemini(no_network).generate(Tier.CHEAP, "p", LabelExtract))
 
     without_key = GeminiProvider("", {Tier.CHEAP: "gemini-test-lite"})
     assert not without_key.supports(Tier.CHEAP)
     assert not _gemini(no_network).supports(Tier.STRONG)
     with pytest.raises(ProviderUnavailable):
-        without_key.generate(Tier.CHEAP, "p", LabelExtract)
+        asyncio.run(without_key.generate(Tier.CHEAP, "p", LabelExtract))
 
 
 def test_gemini_error_never_contains_the_key():
     response = httpx.Response(400, json={"error": {"message": "API key not valid"}})
     with pytest.raises(ProviderUnavailable) as caught:
-        _gemini(lambda request: response).generate(Tier.CHEAP, "p", LabelExtract)
+        asyncio.run(_gemini(lambda request: response).generate(Tier.CHEAP, "p", LabelExtract))
     assert "klucz-testowy" not in str(caught.value)
     assert "HTTP 400" in str(caught.value)
 
@@ -277,7 +282,7 @@ def test_gemini_error_never_contains_the_key():
 
 def test_router_retries_once_on_invalid_response(label_ai):
     label_ai.outcomes = [InvalidResponse("zły JSON")]
-    result = AiRouter({"gemini": label_ai}).run(Task.LABEL_TO_FOOD, "p", LabelExtract)
+    result = asyncio.run(AiRouter({"gemini": label_ai}).run(Task.LABEL_TO_FOOD, "p", LabelExtract))
     assert result.data.kcal == 97
     assert len(label_ai.calls) == 2
 
@@ -286,7 +291,7 @@ def test_router_gives_up_after_second_invalid_response(label_ai):
     # Dwie próby na model (ponowienie przy złej odpowiedzi), dwa modele Gemini.
     label_ai.outcomes = [InvalidResponse(str(i)) for i in range(4)]
     with pytest.raises(AllProvidersFailed) as caught:
-        AiRouter({"gemini": label_ai}).run(Task.LABEL_TO_FOOD, "p", LabelExtract)
+        asyncio.run(AiRouter({"gemini": label_ai}).run(Task.LABEL_TO_FOOD, "p", LabelExtract))
     assert [call["tier"] for call in label_ai.calls] == [Tier.CHEAP] * 2 + [Tier.MID] * 2
     assert caught.value.kind == FailureKind.INVALID
     assert [f.provider for f in caught.value.called] == ["gemini", "gemini"]
@@ -294,7 +299,7 @@ def test_router_gives_up_after_second_invalid_response(label_ai):
 
 def test_router_without_any_key_reports_not_configured():
     with pytest.raises(AllProvidersFailed) as caught:
-        AiRouter({}).run(Task.LABEL_TO_FOOD, "p", LabelExtract)
+        asyncio.run(AiRouter({}).run(Task.LABEL_TO_FOOD, "p", LabelExtract))
     assert caught.value.kind == FailureKind.NOT_CONFIGURED
     assert caught.value.called == []
 
@@ -309,7 +314,7 @@ def test_router_from_settings_uses_configured_models():
     # Klucz Claude dodany przed etapem 2 nie wywraca żądania: router idzie dalej.
     claude = get_ai_router(Settings(_env_file=None, anthropic_api_key="k")).providers["claude"]
     with pytest.raises(ProviderUnavailable):
-        claude.generate(Tier.CHEAP, "p", LabelExtract)
+        asyncio.run(claude.generate(Tier.CHEAP, "p", LabelExtract))
 
 
 # ---------- POST /api/foods/label ----------

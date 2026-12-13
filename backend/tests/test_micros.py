@@ -596,7 +596,7 @@ def test_week_autofill_survives_a_failing_product(logged_in, fake_fdc, monkeypat
     body = {"date": "2026-11-18", "meal_slot": "lunch", "food_id": oats["id"], "amount": 100}
     logged_in.put(f"/api/diary/entries/{uuid.uuid4()}", json=body)
 
-    def broken(db, food, fdc, ai):
+    async def broken(db, food, fdc, ai):
         raise RuntimeError("konflikt zapisu")
 
     monkeypatch.setattr(fill, "auto_fill", broken)

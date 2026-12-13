@@ -16,6 +16,7 @@ import logging
 from collections import OrderedDict
 from dataclasses import dataclass
 
+from fastapi.concurrency import run_in_threadpool
 from sqlalchemy.orm import Session
 
 from app.ai.prompts import FOOD_QUERY_PROMPT, GENERIC_NAMES_PROMPT
@@ -23,8 +24,8 @@ from app.ai.router import AiRouter, AllProvidersFailed, Task
 from app.ai.schemas import FoodQuery, GenericNames
 from app.core.micros import generic_candidates
 from app.core.search import words
-from app.db import repo
 from app.fdc.client import FdcClient, FdcFood
+from app.services.ai_calls import run_logged
 
 log = logging.getLogger(__name__)
 
@@ -53,23 +54,15 @@ def _key(query: str) -> str:
     return " ".join(words(query))
 
 
-def _run(db: Session, ai: AiRouter, task: Task, prompt: str, schema):
-    try:
-        result = ai.run(task, prompt, schema)
-    except AllProvidersFailed as exc:
-        for failure in exc.called:
-            repo.log_ai_run(db, task, failure.provider, "", failure.kind)
-        raise
-    repo.log_ai_run(
-        db, task, result.provider, result.model, "ok", result.input_tokens, result.output_tokens
-    )
+async def _run(db: Session, ai: AiRouter, task: Task, prompt: str, schema):
+    result, _ = await run_logged(db, ai, task, prompt, schema)
     return result.data
 
 
-def _polish_names(db: Session, ai: AiRouter, query: str, records: list[FdcFood]) -> list[str]:
+async def _polish_names(db: Session, ai: AiRouter, query: str, records: list[FdcFood]) -> list[str]:
     fallback = [r.description for r in records]
     try:
-        data = _run(
+        data = await _run(
             db,
             ai,
             Task.GENERIC_NAMES,
@@ -87,18 +80,23 @@ def _polish_names(db: Session, ai: AiRouter, query: str, records: list[FdcFood])
     return names
 
 
-def search(db: Session, query: str, fdc: FdcClient, ai: AiRouter) -> list[GenericHit]:
-    """Produkty podstawowe dla zapytania po polsku. Błędy USDA (`FdcError`) idą wyżej."""
+async def search(db: Session, query: str, fdc: FdcClient, ai: AiRouter) -> list[GenericHit]:
+    """Produkty podstawowe dla zapytania po polsku. Błędy USDA (`FdcError`) idą wyżej.
+
+    Modele są wołane bez trzymania wątku, a synchroniczny klient USDA idzie przez pulę.
+    """
     key = _key(query)
     if key in _cache:
         _cache.move_to_end(key)
         return _cache[key]
     try:
-        translated = _run(db, ai, Task.FOOD_QUERY, FOOD_QUERY_PROMPT.format(name=query), FoodQuery)
+        translated = await _run(
+            db, ai, Task.FOOD_QUERY, FOOD_QUERY_PROMPT.format(name=query), FoodQuery
+        )
     except AllProvidersFailed as exc:
         raise TranslationUnavailable from exc
     query_en = " ".join(translated.query_en.split())[:120] or query
-    found = fdc.search(query_en, page_size=PAGE_SIZE)
+    found = await run_in_threadpool(fdc.search, query_en, page_size=PAGE_SIZE)
     by_id = {record.fdc_id: record for record in found}
     chosen = [
         by_id[fdc_id]
@@ -106,7 +104,7 @@ def search(db: Session, query: str, fdc: FdcClient, ai: AiRouter) -> list[Generi
             query_en, [(r.fdc_id, r.description, r.kcal) for r in found]
         )
     ]
-    names = _polish_names(db, ai, query, chosen) if chosen else []
+    names = await _polish_names(db, ai, query, chosen) if chosen else []
     hits: list[GenericHit] = []
     seen: set[str] = set()
     for record, name in zip(chosen, names, strict=True):

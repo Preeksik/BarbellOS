@@ -11,6 +11,7 @@ from typing import Literal
 from zoneinfo import ZoneInfo
 
 from fastapi import APIRouter, Depends, HTTPException
+from fastapi.concurrency import run_in_threadpool
 from pydantic import BaseModel
 from sqlalchemy import select
 from sqlalchemy.orm import Session
@@ -37,6 +38,7 @@ from app.core.week import day_totals, micro_week
 from app.db import repo
 from app.db.models import CoachNote, CoachSettings, MealEntry, UserProfile, utcnow
 from app.db.session import get_db
+from app.services.ai_calls import log_failures, release
 from app.services.fluid_goal import fluid_goals
 from app.services.health_recovery import load_nights
 from app.services.health_steps import load_daily_steps
@@ -355,29 +357,67 @@ def _clean(result: AiResult) -> CoachComment:
     )
 
 
+def _prepare(
+    db: Session, scope: Scope, date: dt.date, zone: ZoneInfo
+) -> tuple[list[core.Fact], list[core.Fact]]:
+    """Fakty i to, co idzie do modelu. Kończy transakcję: połączenie wraca do puli przed
+    czekaniem na model (`services/ai_calls.py`)."""
+    facts = _facts(db, scope, date, zone)
+    sent = core.facts_for_model(facts, _share_health(db))
+    release(db)
+    return facts, sent
+
+
+def _save(
+    db: Session,
+    scope: Scope,
+    date: dt.date,
+    facts: list[core.Fact],
+    sent: list[core.Fact],
+    note: CoachComment,
+    run_id: int,
+) -> CoachOut:
+    row = _note(db, scope, date)
+    if row is None:
+        row = CoachNote(date=date, scope=scope)
+        db.add(row)
+    row.text = note.headline
+    row.body = {
+        "observations": [
+            {"area": CoachArea(o.area).value, "text": o.text} for o in note.observations
+        ],
+        "next_steps": note.next_steps,
+    }
+    row.facts = [f.text for f in sent]
+    row.created_at = utcnow()
+    row.ai_run_id = run_id
+    db.commit()
+    return _out(db, scope, date, facts)
+
+
 @router.post("/{scope}/{date}", response_model=CoachOut)
-def comment(
+async def comment(
     scope: Scope,
     date: dt.date,
     db: Session = Depends(get_db),
     ai: AiRouter = Depends(get_ai_router),
     zone: ZoneInfo = Depends(_zone),
 ) -> CoachOut:
-    """Nowy komentarz modelu do faktów; zastępuje poprzedni dla tego dnia i zakresu."""
-    facts = _facts(db, scope, date, zone)
-    share = _share_health(db)
-    sent = core.facts_for_model(facts, share)
+    """Nowy komentarz modelu do faktów; zastępuje poprzedni dla tego dnia i zakresu.
+
+    Asynchroniczny: czekanie na model nie trzyma wątku, a praca z bazą idzie przez pulę.
+    """
+    facts, sent = await run_in_threadpool(_prepare, db, scope, date, zone)
     if not sent:
         raise HTTPException(422, "Za mało danych: nie ma czego skomentować.")
     task = Task.DAY_SUMMARY if scope == "day" else Task.WEEK_REVIEW
     problems: list[str] = []
     for _ in range(ATTEMPTS):
         try:
-            result = ai.run(task, coach_prompt(scope, sent, problems), CoachComment)
+            result = await ai.run(task, coach_prompt(scope, sent, problems), CoachComment)
         except AllProvidersFailed as exc:
             log.warning("Komentarz Coacha nieudany: %s", exc)
-            for failure in exc.called:
-                repo.log_ai_run(db, task, failure.provider, "", failure.kind)
+            await run_in_threadpool(log_failures, db, task, exc)
             status, message = AI_FAILURES[exc.kind]
             raise HTTPException(status, message) from exc
         note = _clean(result)
@@ -385,7 +425,8 @@ def comment(
         problems = core.text_problems(texts, sent)
         if not note.headline:
             problems.append("pusta odpowiedź")
-        run = repo.log_ai_run(
+        run = await run_in_threadpool(
+            repo.log_ai_run,
             db,
             task,
             result.provider,
@@ -401,19 +442,4 @@ def comment(
         raise HTTPException(
             502, "Model użył liczb albo tematów spoza faktów, więc odrzuciłem jego komentarz."
         )
-    row = _note(db, scope, date)
-    if row is None:
-        row = CoachNote(date=date, scope=scope)
-        db.add(row)
-    row.text = note.headline
-    row.body = {
-        "observations": [
-            {"area": CoachArea(o.area).value, "text": o.text} for o in note.observations
-        ],
-        "next_steps": note.next_steps,
-    }
-    row.facts = [f.text for f in sent]
-    row.created_at = utcnow()
-    row.ai_run_id = run.id
-    db.commit()
-    return _out(db, scope, date, facts)
+    return await run_in_threadpool(_save, db, scope, date, facts, sent, note, run.id)
