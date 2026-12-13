@@ -460,22 +460,6 @@ class MeetWeekCheck(Base):
     field: Mapped[str] = mapped_column(String(16), primary_key=True)
 
 
-class HealthDaily(Base):
-    __tablename__ = "health_daily"
-
-    date: Mapped[date] = mapped_column(Date, primary_key=True)
-    sleep_min: Mapped[float | None]
-    sleep_deep_min: Mapped[float | None]
-    sleep_rem_min: Mapped[float | None]
-    hrv_ms: Mapped[float | None]
-    resting_hr: Mapped[float | None]
-    weight_kg: Mapped[float | None]
-    steps: Mapped[float | None]
-    active_kcal: Mapped[float | None]
-    readiness: Mapped[str | None] = mapped_column(String(16))
-    factors: Mapped[list | None] = mapped_column(JsonType)
-
-
 # ---------- AI ----------
 
 
@@ -521,19 +505,3 @@ class CoachNote(Base):
     facts: Mapped[list | None] = mapped_column(JsonType)  # fakty, które dostał model
     created_at: Mapped[datetime | None] = mapped_column(TZDateTime, default=utcnow)
     ai_run_id: Mapped[int | None] = mapped_column(ForeignKey("ai_run.id"))
-
-
-# ---------- Etap 0 ----------
-
-
-class OfflineProbe(Base):
-    """Próba D: zapis wykonany offline, który ma przetrwać zamknięcie aplikacji."""
-
-    __tablename__ = "offline_probe"
-
-    id: Mapped[uuid.UUID] = mapped_column(Uuid, primary_key=True)
-    client_created_at: Mapped[datetime] = mapped_column(TZDateTime)
-    note: Mapped[str | None] = mapped_column(String(128))
-    received_at: Mapped[datetime] = mapped_column(
-        TZDateTime, default=utcnow, server_default=func.now()
-    )

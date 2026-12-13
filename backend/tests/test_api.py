@@ -1,5 +1,3 @@
-import uuid
-
 import pytest
 
 from app.config import Settings
@@ -89,19 +87,6 @@ def test_unknown_and_invalid_barcodes(logged_in, off_calls):
     assert logged_in.get("/api/foods/barcode/4006381333931").status_code == 404
     assert logged_in.get("/api/foods/barcode/5900000000016").status_code == 422
     assert off_calls == ["4006381333931"]  # błędny kod nie wychodzi do sieci
-
-
-# ---------- próba D ----------
-
-
-def test_offline_probe_is_idempotent(logged_in):
-    probe_id = str(uuid.uuid4())
-    body = {"client_created_at": "2026-11-14T18:00:00+01:00", "note": "siłownia"}
-    first = logged_in.put(f"/api/probe/{probe_id}", json=body)
-    second = logged_in.put(f"/api/probe/{probe_id}", json=body)
-    assert first.status_code == second.status_code == 200
-    assert first.json()["received_at"] == second.json()["received_at"]
-    assert len(logged_in.get("/api/probe").json()) == 1
 
 
 # ---------- poprawianie i weryfikacja produktu ----------

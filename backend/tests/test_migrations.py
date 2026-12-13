@@ -60,12 +60,6 @@ def test_migrations_create_every_table_and_column_from_models(migrated):
 def test_writes_work_on_a_migrated_sqlite_database(migrated):
     client, factory, _ = migrated
 
-    probe = client.put(
-        f"/api/probe/{uuid.uuid4()}", json={"client_created_at": "2026-11-16T10:00:00+01:00"}
-    )
-    assert probe.status_code == 200
-    assert probe.json()["received_at"] is not None
-
     ingest = client.post(
         "/api/health/ingest",
         headers={"Authorization": f"Bearer {INGEST_TOKEN}"},

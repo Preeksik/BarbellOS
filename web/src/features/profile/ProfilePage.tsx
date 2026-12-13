@@ -29,8 +29,8 @@ import { GOAL_ROWS, KIND_HINT } from "../../lib/targets";
 import { THEME_CHOICES, setTheme, useTheme } from "../../lib/theme";
 import { tdeeSource, usedValues } from "../../lib/steps";
 import { formatKcal } from "../diet/macros";
-import { HomePage } from "../home/HomePage";
 import { PlanImport } from "../training/PlanImport";
+import { Diagnostics } from "./Diagnostics";
 
 /**
  * Tryb życia BEZ chodzenia i treningów (te liczą się osobno). Procent przemiany
@@ -135,8 +135,8 @@ export function ProfilePage() {
       <ThemeCard />
 
       <details className="card diagnostics">
-        <summary>Diagnostyka: serwer, instalacja, próba offline</summary>
-        <HomePage />
+        <summary>Diagnostyka: serwer i instalacja</summary>
+        <Diagnostics />
       </details>
     </>
   );

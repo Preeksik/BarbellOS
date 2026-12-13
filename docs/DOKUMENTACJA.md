@@ -1,6 +1,8 @@
-# BarbellOS — dokumentacja techniczna v0.48
+# BarbellOS — dokumentacja techniczna v0.49
 
 Stan: 26.11.2026.
+
+Zmiany w v0.49: usunięte nieużywane tabele `health_daily` (dane dnia liczy kod z `health_sample`) i `offline_probe` z próbą D etapu 0 (migracja `0023`); diagnostyka w Profilu pokazuje tylko serwer i instalację (8); README opisuje obecny stan aplikacji, zrzuty na danych demonstracyjnych; lista `services/` w strukturze repozytorium uzupełniona (9).
 
 Zmiany w v0.48: wywołania modeli AI są asynchroniczne: czekanie na model (do minuty) nie zajmuje wątku serwera, więc równoległe wywołania nie blokują zwykłych zapytań; przerwa przed ponowieniem przy przeciążeniu też nie blokuje (7).
 
@@ -896,9 +898,8 @@ technique_result(id UUID PK, plan_id, session_key, ex_index, lift, analyzed_at, 
                                                  -- i miniatury JPEG, bez wideo
 
 health_sample(type, starts_at, ends_at NULL, value, unit, source, received_at,
-              PRIMARY KEY(type, starts_at, source))   -- surowe z ingestu
-health_daily(date PK, sleep_min, sleep_deep_min, sleep_rem_min, hrv_ms,
-             resting_hr, weight_kg, steps, active_kcal, readiness, factors JSONB)
+              PRIMARY KEY(type, starts_at, source))   -- surowe z ingestu; kroki, sen, HRV
+                                                      -- i tętno dnia liczy z nich kod (6.2, 6.3)
 
 ai_run(id PK, task, provider, model, input_tokens, output_tokens, cost_usd, status, created_at)
 coach_note(id PK, date, scope, text, body JSONB, facts JSONB, created_at, ai_run_id,
@@ -921,7 +922,7 @@ caffeine_dose(id UUID PK, date, taken_at, mg, name, created_at)   -- tabletki z 
 backend/
   app/
     api/          auth.py, health.py, diet.py, diary.py, targets.py, meals.py, supplements.py, training.py,
-                  profile.py, ai.py, coach.py, weight.py, technique.py, probe.py, deps.py
+                  profile.py, ai.py, coach.py, weight.py, technique.py, deps.py
     core/         training.py, season.py, nutrients.py, diary.py, label.py, targets.py, search.py, meals.py, profile.py,
                   meal_draft.py, ai_cost.py, micros.py, week.py, coach.py, meet_weight.py, text_pl.py,
                   energy.py, readiness.py, recovery.py, technique.py,
@@ -931,14 +932,16 @@ backend/
                   gemini.py, claude.py
     off/          client.py
     fdc/          client.py (USDA FoodData Central)
-    services/     micros_fill.py (automatyczne uzupełnianie witamin: sieć + baza), weights.py (pomiary masy ciała), fluid_goal.py (cel płynów dla kafelka i Coacha)
+    services/     micros_fill.py (automatyczne uzupełnianie witamin: sieć + baza), weights.py (pomiary masy ciała), fluid_goal.py (cel płynów dla kafelka i Coacha),
+                  ai_calls.py (wywołania modelu z licznikiem kosztów), generic_search.py (produkty podstawowe w wyszukiwarce),
+                  health_recovery.py, health_steps.py (dane dnia z Apple Health)
     db/           models.py, repo.py, session.py, migrations/
     tools/        seed.py, hash_password.py
     config.py, security.py, main.py
   tests/          w tym fixtures/training_reference.json (wartości z oryginalnego planu)
 web/
   src/
-    features/     diet/ diary/ health/ profile/ home/ (diagnostyka), training/ coach/ (kolejne etapy)
+    features/     today/ diet/ diary/ training/ coach/ health/ profile/ (z diagnostyką), home/ (logowanie)
     lib/          api.ts, offline.ts, connectivity.ts, scanner.ts, ean.ts, diary.ts, label.ts,
                   number.ts, targets.ts, meals.ts, aiDraft.ts, appUpdate.ts
   public/         ikony

@@ -16,7 +16,6 @@ from app.api import (
     diet,
     health,
     meals,
-    probe,
     profile,
     supplements,
     targets,
@@ -67,7 +66,6 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         ai,
         coach,
         technique,
-        probe,
     ):
         app.include_router(module.router)
 

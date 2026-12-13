@@ -326,13 +326,6 @@ export interface HealthTypeSummary {
   last_received_at: string | null;
 }
 
-export interface Probe {
-  id: string;
-  client_created_at: string;
-  received_at: string;
-  note: string | null;
-}
-
 // ---------- profil ----------
 
 export type Sex = "male" | "female";

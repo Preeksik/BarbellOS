@@ -34,7 +34,6 @@ import {
   type MeetWeek,
   NetworkError,
   type Per100,
-  type Probe,
   type Profile,
   type ProfileResponse,
   type RecentFood,
@@ -128,7 +127,6 @@ export async function resumeAfterRestore(): Promise<void> {
 // ---------- rejestr zapisów, które mogą trafić do kolejki ----------
 
 export const mutationKeys = {
-  probe: ["probe"] as const,
   foodUpdate: ["food", "update"] as const,
   foodVerify: ["food", "verify"] as const,
   foodCreate: ["food", "create"] as const,
@@ -161,17 +159,6 @@ export const mutationKeys = {
   meetWeekPut: ["meet-week", "put"] as const,
   meetWeekCheck: ["meet-week", "check"] as const,
 };
-
-export interface ProbeInput {
-  id: string;
-  client_created_at: string;
-  note: string;
-}
-
-queryClient.setMutationDefaults(mutationKeys.probe, {
-  mutationFn: ({ id, ...body }: ProbeInput) => api.put<Probe>(`/api/probe/${id}`, body),
-  onSuccess: () => queryClient.invalidateQueries({ queryKey: ["probes"] }),
-});
 
 // ---------- produkty ----------
 
