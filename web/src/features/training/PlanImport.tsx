@@ -1,21 +1,32 @@
-import { useMutation, useQueryClient } from "@tanstack/react-query";
+import { useIsMutating, useMutation, useQueryClient } from "@tanstack/react-query";
 import { type ChangeEvent, useState } from "react";
 import { type TrainingImportResult, api } from "../../lib/api";
+import { PLAN_WRITES_FILTER, resetAfterPlanChange } from "../../lib/offline";
+
+/** Komunikat, gdy w kolejce offline czekają zapisy do aktywnego planu. */
+export const PLAN_WRITES_WAITING =
+  "Czekają niewysłane zapisy treningu albo analizy wideo. Plan zmienisz po ich wysłaniu: trafiają do aktywnego planu.";
 
 /**
  * Wgranie planu z pliku JSON: sam plan albo plan z dziennikiem ze starego pliku HTML
  * (`{ plan, settings, logs }`). Wymaga sieci; sesje z pliku zastępują te same w bazie.
+ * Wgrany plan staje się aktywny (etap 7), więc import czeka, aż kolejka zapisów planu
+ * dotrze na serwer, a po nim odświeżają się zakładki czytające aktywny plan.
  */
 export function PlanImport({
   first = false,
   inline = false,
+  onImported,
 }: {
   first?: boolean;
   /** W Profilu: bez własnej karty i od razu otwarte. */
   inline?: boolean;
+  /** Po udanym imporcie: np. powrót Treningu do sesji i zamknięcie listy planów. */
+  onImported?: () => void;
 }) {
   const queryClient = useQueryClient();
   const [open, setOpen] = useState(first || inline);
+  const pending = useIsMutating(PLAN_WRITES_FILTER);
   const upload = useMutation<TrainingImportResult, Error, File>({
     mutationFn: async (file) => {
       let parsed: unknown;
@@ -28,7 +39,10 @@ export function PlanImport({
         parsed && typeof parsed === "object" && "plan" in parsed ? parsed : { plan: parsed };
       return api.put<TrainingImportResult>("/api/training/plan", body);
     },
-    onSuccess: () => queryClient.invalidateQueries({ queryKey: ["training"] }),
+    onSuccess: async () => {
+      await resetAfterPlanChange(queryClient);
+      onImported?.();
+    },
   });
 
   function pick(event: ChangeEvent<HTMLInputElement>) {
@@ -52,10 +66,16 @@ export function PlanImport({
         Plik JSON z planem albo z planem i dziennikiem ze starego pliku. Sesje z pliku zastąpią
         te same sesje w aplikacji, pozostałe zostaną.
       </p>
-      <label className={upload.isPending ? "file busy" : "file"}>
+      <label className={upload.isPending || pending > 0 ? "file busy" : "file"} aria-disabled={pending > 0}>
         {upload.isPending ? "Wgrywam…" : "Wybierz plik"}
-        <input type="file" accept="application/json,.json" onChange={pick} />
+        <input
+          type="file"
+          accept="application/json,.json"
+          disabled={upload.isPending || pending > 0}
+          onChange={pick}
+        />
       </label>
+      {pending > 0 && <p className="muted">{PLAN_WRITES_WAITING}</p>}
       {upload.error && <p className="error">{upload.error.message}</p>}
       {upload.data && (
         <p className="status ok">

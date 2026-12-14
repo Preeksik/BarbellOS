@@ -922,3 +922,36 @@ export function dismissDiaryErrors(): void {
     cache.remove(mutation);
   }
 }
+
+// ---------- zmiana aktywnego planu treningowego (etap 7) ----------
+
+/**
+ * Zapisy, które serwer przypisuje do aktywnego planu: wpisy, sesje, przełożenia, TM, sprzęt
+ * (`training`) i analizy wideo przy ćwiczeniu (`technique`). Zmiana planu czeka, aż dotrą.
+ */
+export function isPlanWrite(mutationKey: readonly unknown[] | undefined): boolean {
+  return mutationKey?.[0] === "training" || mutationKey?.[0] === "technique";
+}
+
+export const PLAN_WRITES_FILTER = {
+  predicate: (mutation: Mutation) =>
+    isPlanWrite(mutation.options.mutationKey),
+};
+
+/** Liczba niewysłanych zapisów do aktywnego planu (także wstrzymanych bez sieci). */
+export function pendingPlanWrites(client: QueryClient = queryClient): number {
+  return client.isMutating(PLAN_WRITES_FILTER);
+}
+
+/**
+ * Po zmianie, imporcie albo archiwizacji planu: Trening wczytuje się od nowa (indeksy
+ * tygodni w pamięci należą do poprzedniego planu), a zakładki, które czytają aktywny plan
+ * (Coach, Waga na start, tydzień startowy, cel płynów, historia analiz wideo), odświeżają się.
+ */
+export async function resetAfterPlanChange(client: QueryClient = queryClient): Promise<void> {
+  const dependent = [["coach"], WEIGHT_KEY, MEET_WEEK_KEY, ["fluid-goal"], TECHNIQUE_RESULTS_KEY];
+  await Promise.all([
+    client.resetQueries({ queryKey: ["training"] }),
+    ...dependent.map((queryKey) => client.invalidateQueries({ queryKey })),
+  ]);
+}

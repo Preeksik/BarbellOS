@@ -1,8 +1,14 @@
+import { QueryClient } from "@tanstack/react-query";
 import { describe, expect, it } from "vitest";
 import type { TechniqueResult, TrainingWeek } from "./api";
 import {
   GC_TIME_MS,
+  MEET_WEEK_KEY,
   TECHNIQUE_RESULTS_KEY,
+  WEIGHT_KEY,
+  isPlanWrite,
+  pendingPlanWrites,
+  resetAfterPlanChange,
   type TrainingMoveInput,
   mutationKeys,
   queryClient,
@@ -60,5 +66,59 @@ describe("kolejka zapisów offline", () => {
     const left = queryClient.getQueryData<TechniqueResult[]>(TECHNIQUE_RESULTS_KEY)!;
     expect(left.map((r) => r.id)).toEqual(["b"]);
     queryClient.removeQueries({ queryKey: TECHNIQUE_RESULTS_KEY });
+  });
+});
+
+describe("zmiana aktywnego planu (etap 7)", () => {
+  it("odświeża Trening i zakładki, które czytają aktywny plan", async () => {
+    const client = new QueryClient();
+    const keys = {
+      week: ["training", "week", 8],
+      season: ["training", "season", "2026-12-14"],
+      coach: ["coach", "day", "2026-12-14"],
+      weight: [...WEIGHT_KEY],
+      meetWeek: [...MEET_WEEK_KEY],
+      fluid: ["fluid-goal", "2026-12-14"],
+      videos: [...TECHNIQUE_RESULTS_KEY, "squat"],
+      diary: ["diary", "2026-12-14"],
+    };
+    for (const key of Object.values(keys)) client.setQueryData(key, { stary: "plan" });
+
+    await resetAfterPlanChange(client);
+
+    // Trening od nowa: tydzień 8 poprzedniego planu nie zostaje w pamięci.
+    expect(client.getQueryData(keys.week)).toBeUndefined();
+    expect(client.getQueryData(keys.season)).toBeUndefined();
+    for (const name of ["coach", "weight", "meetWeek", "fluid", "videos"] as const) {
+      expect(client.getQueryState(keys[name])?.isInvalidated, name).toBe(true);
+    }
+    // Dziennik jedzenia nie zależy od planu.
+    expect(client.getQueryState(keys.diary)?.isInvalidated).toBe(false);
+  });
+
+  it("zapisy treningu i analiz wideo blokują zmianę planu, inne nie", () => {
+    expect(isPlanWrite(mutationKeys.trainingEntry)).toBe(true);
+    expect(isPlanWrite(mutationKeys.trainingMove)).toBe(true);
+    expect(isPlanWrite(mutationKeys.trainingEquipment)).toBe(true);
+    expect(isPlanWrite(mutationKeys.techniquePut)).toBe(true);
+    expect(isPlanWrite(mutationKeys.techniqueDelete)).toBe(true);
+    expect(isPlanWrite(mutationKeys.coachSettings)).toBe(false);
+    expect(isPlanWrite(undefined)).toBe(false);
+  });
+
+  it("liczy niewysłane zapisy do aktywnego planu", () => {
+    const client = new QueryClient();
+    const start = (mutationKey: readonly string[]) =>
+      void client
+        .getMutationCache()
+        .build(client, { mutationKey, mutationFn: () => new Promise<void>(() => undefined) })
+        .execute(undefined)
+        .catch(() => undefined);
+    expect(pendingPlanWrites(client)).toBe(0);
+    start(["coach", "settings"]);
+    expect(pendingPlanWrites(client)).toBe(0);
+    start(mutationKeys.techniquePut);
+    start(mutationKeys.trainingEntry);
+    expect(pendingPlanWrites(client)).toBe(2);
   });
 });

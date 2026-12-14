@@ -1,9 +1,9 @@
 import { useIsMutating, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import { type TrainingPlanSummary, api } from "../../lib/api";
-import { TRAINING_PLANS_KEY } from "../../lib/offline";
+import { PLAN_WRITES_FILTER, TRAINING_PLANS_KEY, resetAfterPlanChange } from "../../lib/offline";
 import { planSummaryText } from "../../lib/training";
-import { PlanImport } from "./PlanImport";
+import { PLAN_WRITES_WAITING, PlanImport } from "./PlanImport";
 
 /**
  * Pigułka z nazwą aktywnego planu u góry Treningu (etap 7): lista zapisanych planów,
@@ -18,19 +18,18 @@ export function PlanSwitcher({ name, onSwitched }: { name: string; onSwitched: (
     queryFn: () => api.get<{ plans: TrainingPlanSummary[] }>("/api/training/plans"),
     enabled: open,
   });
-  // Wpisy w kolejce trafiają do aktywnego planu: przełączenie czeka, aż dotrą na serwer.
-  const pending = useIsMutating({ mutationKey: ["training"] });
+  // Wpisy treningu i analizy wideo w kolejce trafiają do aktywnego planu: zmiana planu
+  // (przełączenie, archiwum, import) czeka, aż dotrą na serwer.
+  const pending = useIsMutating(PLAN_WRITES_FILTER);
+  // Wspólne zakończenie zmiany planu: lista się zamyka, pamięć odświeża, Trening wraca do sesji.
   const after = async () => {
-    // Indeksy tygodni w pamięci należą do poprzedniego planu: wczytujemy wszystko od nowa.
-    await queryClient.resetQueries({ queryKey: ["training"] });
+    setOpen(false);
+    await resetAfterPlanChange(queryClient);
     onSwitched();
   };
   const activate = useMutation<void, Error, number>({
     mutationFn: (id) => api.put<void>(`/api/training/plans/${id}/activate`),
-    onSuccess: async () => {
-      setOpen(false);
-      await after();
-    },
+    onSuccess: after,
   });
   const archive = useMutation<void, Error, number>({
     mutationFn: (id) => api.delete(`/api/training/plans/${id}`),
@@ -94,10 +93,10 @@ export function PlanSwitcher({ name, onSwitched }: { name: string; onSwitched: (
               ))}
             </ul>
           )}
-          {pending > 0 && <p className="muted">Czekają zapisy treningu. Plan przełączysz po ich wysłaniu.</p>}
+          {pending > 0 && <p className="muted">{PLAN_WRITES_WAITING}</p>}
           {error && <p className="error">{error.message}</p>}
           {/* Krok 2 etapu 7: tu dojdzie „+ Nowy plan" (kwestionariusz i gotowe plany). */}
-          <PlanImport />
+          <PlanImport onImported={after} />
         </div>
       )}
     </div>

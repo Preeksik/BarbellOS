@@ -15,6 +15,7 @@ import {
   planSummaryText,
   platesText,
   prescription,
+  safeWeekIndex,
   volumeShare,
   repsPlaceholder,
   rpeText,
@@ -221,5 +222,16 @@ describe("plan ogólny (etap 7)", () => {
     expect(volumeShare(8, 6)).toBe(1);
     expect(volumeShare(0, 0)).toBe(0);
     expect(volumeShare(2, 0)).toBe(1);
+  });
+});
+
+describe("tydzień po zmianie planu", () => {
+  it("wybór z dłuższego planu nie wychodzi poza krótszy", () => {
+    // Tydzień 9 planu AMP (indeks 8), potem plan dwutygodniowy.
+    expect(safeWeekIndex(8, 2)).toBe(1);
+    expect(safeWeekIndex(8, 29)).toBe(8);
+    expect(safeWeekIndex(-1, 3)).toBe(0);
+    expect(safeWeekIndex(undefined, 3)).toBe(0);
+    expect(safeWeekIndex(null, 0)).toBe(0);
   });
 });

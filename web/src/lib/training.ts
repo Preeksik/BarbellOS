@@ -174,6 +174,15 @@ export function planSummaryText(plan: TrainingPlanSummary): string {
   return `${MODE_LABELS[plan.mode]} · ${weeks} · ${plan.done}/${plan.sessions} sesji`;
 }
 
+/**
+ * Indeks tygodnia do pokazania: wybrany albo podpowiedziany, ale zawsze w planie. Po zmianie
+ * na krótszy plan wybór z poprzedniego (np. tydzień 9) wskazywałby tydzień, którego nie ma.
+ */
+export function safeWeekIndex(week: number | null | undefined, count: number): number {
+  const last = Math.max(count - 1, 0);
+  return Math.min(Math.max(week ?? 0, 0), last);
+}
+
 /** Wypełnienie paska objętości partii: zrobione serie z zaplanowanych, najwyżej pełny. */
 export function volumeShare(done: number, planned: number): number {
   if (planned <= 0) return done > 0 ? 1 : 0;

@@ -39,6 +39,7 @@ import {
   repsPlaceholder,
   rpeText,
   rangeText,
+  safeWeekIndex,
   shortDay,
   thirdHintText,
   toggledDone,
@@ -114,7 +115,8 @@ export function TrainingPage() {
   const [moreView, setMoreView] = useState<MoreView>("rules");
   const data = season.data;
   const position = picked ?? (data?.position ? { week: data.position.week, day: data.position.day } : null);
-  const weekIndex = position?.week ?? 0;
+  // Zawsze tydzień tego planu, także zaraz po zmianie na krótszy (zanim wybór się wyczyści).
+  const weekIndex = safeWeekIndex(position?.week, data?.weeks.length ?? 0);
 
   const week = useQuery({
     queryKey: trainingWeekKey(weekIndex),
@@ -152,6 +154,11 @@ export function TrainingPage() {
   // Po zmianie planu widok spoza jego zestawu wraca do sesji.
   const shown: View = views.some((v) => v.id === view) ? view : "session";
   const atSuggested = !picked || (data.position && picked.week === data.position.week && picked.day === data.position.day);
+  // Po zmianie, imporcie albo archiwizacji planu: wybór tygodnia z poprzedniego planu znika.
+  const resetView = () => {
+    setPicked(null);
+    setView("session");
+  };
   const goWeek = (i: number) => {
     setPicked({ week: i, day: 0 });
     setView("session");
@@ -159,13 +166,7 @@ export function TrainingPage() {
 
   return (
     <>
-      <PlanSwitcher
-        name={data.plan_name}
-        onSwitched={() => {
-          setPicked(null);
-          setView("session");
-        }}
-      />
+      <PlanSwitcher name={data.plan_name} onSwitched={resetView} />
       <Segments name="training-view" label="Widok treningu" options={views} value={shown} onChange={setView} />
 
       {shown === "session" &&
@@ -211,7 +212,7 @@ export function TrainingPage() {
             </p>
           </section>
           <SeasonList season={data} onOpen={goWeek} />
-          <PlanImport />
+          <PlanImport onImported={resetView} />
         </>
       )}
 
