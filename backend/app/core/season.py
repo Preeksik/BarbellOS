@@ -24,6 +24,8 @@ NEXT_SESSION_WINDOW_DAYS = 6
 MAX_MOVE_DAYS = 6  # przełożenie treningu najwyżej o tyle dni od daty z planu
 LIFTS = ("S", "B", "D")
 SESSION_KEY_MAX = 16  # długość kolumny session_log.session_key
+# Tryb planu (etap 7): trójbój z testem, zawodami i TM albo plan ogólny bez nich.
+MODES = ("powerlifting", "general")
 
 Logs = Mapping[str, Mapping]
 
@@ -64,9 +66,19 @@ def week_keys(template_ids: Sequence[str], adj: Mapping | None) -> list[str]:
     return keys
 
 
-def build_season(plan: Mapping, meet_date: dt.date, adj: Mapping | None) -> list[WeekSlot]:
+def plan_mode(plan: Mapping) -> str:
+    """Tryb planu z pliku (`meta.mode`); brak to plan trójbojowy jak AMP 2027."""
+    mode = (plan.get("meta") or {}).get("mode")
+    return mode if mode in MODES else "powerlifting"
+
+
+def build_season(plan: Mapping, meet_date: dt.date | None, adj: Mapping | None) -> list[WeekSlot]:
     """Tygodnie sezonu z datami (`buildSeq`). Tydzień n zaczyna się start + 7·(n−1),
-    a dni z `days_before_meet` liczą się wstecz od daty zawodów."""
+    a dni z `days_before_meet` liczą się wstecz od daty zawodów.
+
+    Plan ogólny (etap 7) nie ma zawodów: `meet_date` może być None, tygodnie nie muszą mieć
+    fazy (domyślnie 1), a dni liczą się tylko od poniedziałku (`day_offset`).
+    """
     templates = {w["id"]: w for w in plan["weeks"]}
     start = dt.date.fromisoformat(plan["meta"]["start_date"])
     keys = week_keys([w["id"] for w in plan["weeks"]], adj)
@@ -74,7 +86,9 @@ def build_season(plan: Mapping, meet_date: dt.date, adj: Mapping | None) -> list
     for i, key in enumerate(keys):
         template = templates[key.removesuffix("b")]
         monday = start + dt.timedelta(days=7 * i)
-        relative = any(d.get("days_before_meet") is not None for d in template["days"])
+        relative = meet_date is not None and any(
+            d.get("days_before_meet") is not None for d in template["days"]
+        )
         sessions = tuple(
             SessionSlot(
                 key=f"{key}-{d['code']}",
@@ -82,7 +96,7 @@ def build_season(plan: Mapping, meet_date: dt.date, adj: Mapping | None) -> list
                 day_index=j,
                 date=(
                     meet_date - dt.timedelta(days=d["days_before_meet"])
-                    if d.get("days_before_meet") is not None
+                    if d.get("days_before_meet") is not None and meet_date is not None
                     else monday + dt.timedelta(days=d.get("day_offset") or 0)
                 ),
                 day=d,
@@ -98,7 +112,7 @@ def build_season(plan: Mapping, meet_date: dt.date, adj: Mapping | None) -> list
                 repeat_of=keys.index(key[:-1]) + 1 if repeat else None,
                 start=sessions[0].date if relative else monday,
                 end=sessions[-1].date if relative else monday + dt.timedelta(days=6),
-                phase=template["phase"],
+                phase=int(template.get("phase") or 1),
                 sessions=sessions,
             )
         )
@@ -206,9 +220,14 @@ def plan_errors(plan: object) -> list[str]:
     meta = plan.get("meta")
     if not isinstance(meta, Mapping) or not _is_iso_date(meta.get("start_date")):
         errors.append("Brak daty startu planu (meta.start_date).")
+    mode = meta.get("mode") if isinstance(meta, Mapping) else None
+    if mode is not None and mode not in MODES:
+        errors.append("Nieznany tryb planu (meta.mode): dozwolone powerlifting albo general.")
+    general = mode == "general"
     tm = plan.get("training_max")
-    if not isinstance(tm, Mapping) or not all(
-        isinstance((tm.get("phase_1") or {}).get(lift), int | float) for lift in LIFTS
+    if not general and (
+        not isinstance(tm, Mapping)
+        or not all(isinstance((tm.get("phase_1") or {}).get(lift), int | float) for lift in LIFTS)
     ):
         errors.append("Brak maksów treningowych fazy 1 (training_max.phase_1).")
     weeks = plan.get("weeks")
@@ -229,6 +248,11 @@ def plan_errors(plan: object) -> list[str]:
                 errors.append(f"Tydzień {week['id']}: za długi kod dnia {day['code']}.")
             elif not isinstance(day.get("exercises"), list):
                 errors.append(f"Tydzień {week['id']}, dzień {day['code']}: brak ćwiczeń.")
+            elif general and day.get("days_before_meet") is not None:
+                errors.append(
+                    f"Tydzień {week['id']}, dzień {day['code']}: plan ogólny nie ma zawodów, "
+                    "dzień ustaw przez day_offset."
+                )
     return errors[:10]
 
 

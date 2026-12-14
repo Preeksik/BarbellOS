@@ -1796,3 +1796,304 @@ button.suggest.all {
   padding-left: 18px;
   line-height: 1.4;
 }
+
+/* ---------- Etap 7: wiele planów i plan ogólny (14.12.2026) ---------- */
+
+/* Pigułka z nazwą aktywnego planu: dyskretna, nad przełącznikiem widoków. */
+.planswitch {
+  margin-bottom: 10px;
+}
+
+button.planpill {
+  gap: 6px;
+  max-width: 100%;
+  min-height: 40px;
+  padding: 0 12px 0 14px;
+  border-radius: 999px;
+  background: var(--surface);
+  font-size: 0.9rem;
+  font-weight: 600;
+}
+
+button.planpill[aria-expanded="true"] {
+  background: var(--segment);
+}
+
+.planpillname {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.planlist {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin-top: 8px;
+  padding: 6px 6px 10px;
+  border-radius: var(--radius-card);
+  background: var(--surface);
+}
+
+.planlist ul {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.planlist li {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.planlist li + li {
+  border-top: 1px solid var(--line);
+}
+
+.planlist > p {
+  margin: 4px 10px;
+  font-size: 0.85rem;
+}
+
+.planlist > button.link {
+  align-self: flex-start;
+  margin: 2px 4px 0;
+}
+
+button.planrow {
+  flex: 1;
+  justify-content: flex-start;
+  gap: 12px;
+  min-width: 0;
+  min-height: 56px;
+  padding: 8px 10px;
+  background: none;
+  text-align: left;
+}
+
+/* Aktywny plan jest zablokowany do kliknięcia, ale nie wyblakły. */
+.planlist li.on button.planrow:disabled {
+  opacity: 1;
+  cursor: default;
+}
+
+.planmark {
+  flex: 0 0 10px;
+  height: 10px;
+  border-radius: 50%;
+  background: var(--surface-2);
+}
+
+.planlist li.on .planmark {
+  background: var(--green);
+  box-shadow: 0 0 var(--glow) color-mix(in srgb, var(--green) 70%, transparent);
+}
+
+.plantext {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.plantitle {
+  overflow: hidden;
+  font-weight: 600;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.planmeta {
+  color: var(--muted);
+  font-size: 0.8rem;
+}
+
+button.planarch {
+  flex: 0 0 auto;
+  align-self: center;
+  padding: 0 10px;
+  font-size: 0.85rem;
+}
+
+/* Oś tygodni planu ogólnego: numer i cienki świecący pasek zrobionych sesji. */
+.weekaxis {
+  display: flex;
+  gap: 4px;
+  margin: 8px 0 2px;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+
+.weekaxis button {
+  flex: 1 0 34px;
+  flex-direction: column;
+  gap: 7px;
+  min-height: 52px;
+  padding: 8px 4px;
+  background: none;
+  color: var(--muted);
+}
+
+.weekaxis button[aria-pressed="true"] {
+  background: var(--segment);
+  color: var(--text);
+}
+
+.weekaxis button.now {
+  color: var(--text);
+}
+
+.wan {
+  font-family: var(--font-display);
+  font-size: 1.05rem;
+  font-weight: 600;
+  line-height: 1;
+  font-variant-numeric: tabular-nums;
+}
+
+.weekaxis button.now .wan::after {
+  content: "";
+  display: block;
+  width: 4px;
+  height: 4px;
+  margin: 3px auto 0;
+  border-radius: 50%;
+  background: currentColor;
+}
+
+.wabar {
+  display: block;
+  width: 100%;
+}
+
+.wabar > span {
+  display: block;
+  height: 100%;
+  border-radius: 2px;
+  background: var(--green);
+  box-shadow: 0 0 var(--glow) color-mix(in srgb, var(--green) 70%, transparent);
+}
+
+/* Lista tygodni planu ogólnego: znacznik bez koloru talerza, zielony po zrobionym tygodniu. */
+.weekrow .swatch.weekmark {
+  background: var(--surface-2);
+}
+
+.weekrow .swatch.weekmark.full {
+  background: var(--green);
+}
+
+/* Postęp: serie na partię. Biały pasek w trakcie, zielony, gdy plan tygodnia zrobiony. */
+.volume .daynav {
+  margin-bottom: 4px;
+}
+
+.volrows,
+.recrows {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.volrows li {
+  display: grid;
+  grid-template-columns: minmax(5.5rem, 7.5rem) 1fr 3.2rem;
+  align-items: center;
+  gap: 12px;
+  padding: 7px 0;
+}
+
+.volname {
+  overflow: hidden;
+  font-size: 0.95rem;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.volbar > div {
+  --bar-color: var(--text);
+}
+
+.volrows li.full .volbar > div {
+  --bar-color: var(--green);
+}
+
+.volnum {
+  font-family: var(--font-display);
+  font-size: 1.15rem;
+  font-weight: 600;
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+
+.volnum small,
+.recval small {
+  color: var(--muted);
+  font-family: var(--font-body);
+  font-size: 0.8rem;
+  font-weight: 500;
+}
+
+.recrows li {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 10px 0;
+}
+
+.recrows li + li {
+  border-top: 1px solid var(--line);
+}
+
+.recrows li > div {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.recname {
+  font-weight: 600;
+}
+
+.recmeta {
+  color: var(--muted);
+  font-size: 0.8rem;
+}
+
+.recval {
+  flex: 0 0 auto;
+  font-family: var(--font-display);
+  font-size: 1.5rem;
+  font-weight: 600;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+
+/* Podpowiedź progresji na karcie ćwiczenia: jedna pigułka, kolor wg rodzaju. */
+.hintchip {
+  align-self: flex-start;
+  max-width: 100%;
+  margin: 0;
+  padding: 6px 12px;
+  border-radius: 999px;
+  background: var(--surface-2);
+  font-size: 0.85rem;
+  font-weight: 600;
+  line-height: 1.3;
+}
+
+.hintchip.hint-add {
+  background: color-mix(in srgb, var(--green) 16%, transparent);
+  color: var(--green);
+}
+
+.hintchip.hint-hold {
+  color: var(--muted);
+}
+
+.hintchip.hint-reduce {
+  background: color-mix(in srgb, var(--warn) 16%, transparent);
+  color: var(--warn);
+}

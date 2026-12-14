@@ -302,11 +302,23 @@ class MealTemplateItem(Base):
 
 
 class Plan(Base):
+    """Plan treningowy. Od etapu 7 (14.12.2026) może być ich kilka, a jeden jest aktywny.
+
+    `mode`: `powerlifting` (test, zawody, TM, podejścia) albo `general` (bez zawodów i TM).
+    `source`: skąd plan pochodzi (`import` z pliku, `preset` z gotowców, `ai`, `manual`).
+    Zarchiwizowany plan (`archived_at`) nie jest na liście, ale jego dziennik zostaje.
+    """
+
     __tablename__ = "plan"
 
     id: Mapped[int] = mapped_column(primary_key=True)
     name: Mapped[str] = mapped_column(String(128))
-    data: Mapped[dict] = mapped_column(JsonType)  # zawartość seed/plan_amp_2027.json
+    data: Mapped[dict] = mapped_column(JsonType)  # zawartość pliku planu (np. plan_amp_2027.json)
+    mode: Mapped[str] = mapped_column(String(16), default="powerlifting")
+    source: Mapped[str] = mapped_column(String(16), default="import")
+    is_active: Mapped[bool] = mapped_column(default=False)
+    created_at: Mapped[datetime] = mapped_column(TZDateTime, default=utcnow)
+    archived_at: Mapped[datetime | None] = mapped_column(TZDateTime)
 
 
 class PlanSettings(Base):

@@ -200,3 +200,50 @@ PLAN = {
         },
     ],
 }
+
+
+def make_general_plan() -> dict:
+    return copy.deepcopy(GENERAL_PLAN)
+
+
+def _day(code: str, title: str, offset: int, exercises: list[dict]) -> dict:
+    return {
+        "code": code,
+        "title": title,
+        "minutes": 60,
+        "day_offset": offset,
+        "exercises": exercises,
+    }
+
+
+_UPPER = [
+    {"name": "Wyciskanie hantli", "kind": "acc", "sets": 3, "reps": "8-10", "rpe": "7-8"},
+    {"name": "Wiosłowanie", "kind": "acc", "sets": 3, "reps": "10-12", "rpe": "8"},
+    {"name": "Uginanie", "kind": "acc", "sets": 2, "reps": "12-15", "muscle_group": "biceps"},
+]
+_LOWER = [
+    {"name": "Przysiad goblet", "kind": "acc", "sets": 4, "reps": "8-10", "rpe": "7-8"},
+    {"name": "Martwy rumuński", "kind": "acc", "sets": 3, "reps": "8-10"},
+    {"name": "Plank", "kind": "acc", "sets": 2, "reps": "30-45 s"},
+]
+
+# Plan ogólny (etap 7): bez zawodów, testu, podejść i TM; partie w katalogu ćwiczeń.
+GENERAL_PLAN = {
+    "meta": {"name": "Góra / dół", "mode": "general", "start_date": "2026-11-30"},
+    "blocks": {"base": {"name": "Baza", "focus": "Technika i powtórzenia."}},
+    "exercises": {
+        "Wyciskanie hantli": {"muscle_group": "chest", "cue": "Łopatki ściągnięte."},
+        "Wiosłowanie": {"muscle_group": "back"},
+        "Przysiad goblet": {"muscle_group": "quads"},
+        "Martwy rumuński": {"muscle_group": "hamstrings"},
+    },
+    "notes": {"rules": [{"title": "Progresja", "blocks": [{"type": "p", "text": "Zakres."}]}]},
+    "weeks": [
+        {
+            "id": f"g{n:02d}",
+            "block": "base",
+            "days": [_day("A", "Góra", 0, _UPPER), _day("B", "Dół", 3, _LOWER)],
+        }
+        for n in (1, 2, 3)
+    ],
+}

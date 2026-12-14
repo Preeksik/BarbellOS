@@ -24,7 +24,11 @@ from app.tools.copy_db import _url, copy
 
 from .conftest import PASSWORD
 from .test_copy_db import source as source  # noqa: F401 - fixture z danymi w SQLite
-from .test_migrations import BACKEND, check_old_ai_entries_become_products
+from .test_migrations import (
+    BACKEND,
+    check_existing_plan_becomes_active,
+    check_old_ai_entries_become_products,
+)
 
 URL = os.environ.get("POSTGRES_TEST_URL")
 pytestmark = pytest.mark.skipif(not URL, reason="brak POSTGRES_TEST_URL (test tylko w CI)")
@@ -128,3 +132,13 @@ def test_old_ai_entries_become_products_on_postgres():
             connection.execute(text("drop schema public cascade; create schema public"))
 
     check_old_ai_entries_become_products(_url(URL), prepare=clean)
+
+
+def test_existing_plan_becomes_active_on_postgres():
+    """Migracja 0024 na Postgresie (boolean, timestamptz): tak jak przy wdrożeniu na Neon."""
+
+    def clean(engine):
+        with engine.begin() as connection:
+            connection.execute(text("drop schema public cascade; create schema public"))
+
+    check_existing_plan_becomes_active(_url(URL), prepare=clean)

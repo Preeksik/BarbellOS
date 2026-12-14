@@ -157,13 +157,13 @@ def _micros(db: Session, end: dt.date) -> list[core.Micro]:
 
 def _meet(db: Session, data: Loaded | None) -> core.Meet | None:
     limit = meet_limit(data)
-    return core.Meet(data.meet, limit, threshold(db)) if limit else None
+    return core.Meet(data.meet, limit, threshold(db)) if limit and data.meet else None
 
 
 def _meet_day(
     db: Session, data: Loaded | None, end: dt.date, weights: dict[dt.date, Measurement]
 ) -> tuple[float, float] | None:
-    if data is None:
+    if data is None or data.meet is None:  # plan ogólny nie ma zawodów
         return None
     for day in plan_days(template(db), data.meet, weights, []):
         if day.date == end and day.weight_kg and day.target_kg is not None:

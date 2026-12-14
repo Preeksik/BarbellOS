@@ -32,7 +32,9 @@ def seed_plan(db: Session, seed_dir: Path) -> str:
     name = data["meta"]["name"]
     if db.scalars(select(Plan).where(Plan.name == name)).first():
         return "już jest w bazie"
-    plan = Plan(name=name, data=data)
+    # Aktywny tylko wtedy, gdy żaden inny plan nie jest aktywny (etap 7: planów bywa kilka).
+    active = db.scalars(select(Plan.id).where(Plan.is_active.is_(True))).first() is not None
+    plan = Plan(name=name, data=data, source="import", is_active=not active)
     db.add(plan)
     db.flush()
     db.add(PlanSettings(plan_id=plan.id, tm={}, adj={}))

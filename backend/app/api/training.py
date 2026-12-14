@@ -18,7 +18,7 @@ from sqlalchemy import delete, select
 from sqlalchemy.orm import Session
 
 from app.api.deps import require_user
-from app.core import meet
+from app.core import meet, progression
 from app.core import season as core
 from app.core.technique import result_headline
 from app.core.training import attempts_for, round_to_step
@@ -105,6 +105,15 @@ class WarmupOut(BaseModel):
     plates: list[float]  # na stronę; pusty = pusta sztanga
 
 
+class HintOut(BaseModel):
+    """Podwójna progresja: add | reps | hold | reduce (`core.progression`)."""
+
+    kind: Literal["add", "reps", "hold", "reduce"]
+    kg: float
+    reps: int
+    text: str
+
+
 class ExerciseOut(BaseModel):
     index: int
     name: str
@@ -126,6 +135,10 @@ class ExerciseOut(BaseModel):
     video: VideoBrief | None = None  # boje: ostatnia zapisana analiza wideo
     # Rozgrzewka pod ciężar z planu: pierwsze ćwiczenie boju w sesji (09.12.2026).
     warmup: list[WarmupOut] | None = None
+    # Plan ogólny (etap 7): partia mięśniowa i podpowiedź progresji z ostatniego wyniku.
+    muscle_group: str | None = None
+    muscle_label: str | None = None
+    progression: HintOut | None = None
 
 
 class ThirdHint(BaseModel):
@@ -241,6 +254,8 @@ class SeasonGroup(BaseModel):
 
 class SeasonOut(BaseModel):
     plan_name: str | None  # None: planu jeszcze nie wgrano
+    plan_id: int | None = None
+    mode: Literal["powerlifting", "general"] = "powerlifting"
     headline: str | None
     countdowns: list[Countdown]
     position: Position | None
@@ -263,26 +278,102 @@ class ImportOut(BaseModel):
     sessions: int
     imported_sessions: int
     skipped: list[str]
+    plan_id: int | None = None
+    created: bool = False  # nowy plan obok poprzednich (inna nazwa niż wgrane plany)
+
+
+class PlanSummary(BaseModel):
+    """Plan na liście w przełączniku (etap 7)."""
+
+    id: int
+    name: str
+    mode: Literal["powerlifting", "general"]
+    source: Literal["import", "preset", "ai", "manual"]
+    is_active: bool
+    created_at: dt.datetime
+    weeks: int
+    sessions: int
+    done: int  # sesje zrobione w całości
+    start: dt.date | None
+    end: dt.date | None
+
+
+class PlansOut(BaseModel):
+    plans: list[PlanSummary]
+
+
+class GroupVolumeOut(BaseModel):
+    group: str
+    label: str
+    done: int
+    planned: int
+
+
+class WeekVolumeOut(BaseModel):
+    index: int
+    n: int
+    key: str
+    start: dt.date
+    end: dt.date
+    groups: list[GroupVolumeOut]
+
+
+class RecordOut(BaseModel):
+    name: str
+    group: str | None
+    label: str | None
+    kg: float
+    reps: int | None
+    date: dt.date
+
+
+class ProgressOut(BaseModel):
+    """Postęp w planie: serie na partię w tygodniach i rekordy ćwiczeń (etap 7)."""
+
+    current_week: int | None
+    weeks: list[WeekVolumeOut]
+    records: list[RecordOut]
 
 
 # ---------------------------------------------------------------- dane
 
 
-class Loaded:
-    """Plan, ustawienia i dziennik w kształcie, którego używa `app.core.season`."""
+def active_plan(db: Session) -> Plan | None:
+    """Aktywny plan (etap 7). Bez znacznika aktywności: najstarszy niezarchiwizowany."""
+    return db.scalars(
+        select(Plan)
+        .where(Plan.archived_at.is_(None))
+        .order_by(Plan.is_active.desc(), Plan.id)
+        .limit(1)
+    ).first()
 
-    def __init__(self, db: Session):
+
+class Loaded:
+    """Plan, ustawienia i dziennik w kształcie, którego używa `app.core.season`.
+
+    Domyślnie aktywny plan; inne plany i ich dzienniki zostają w bazie nietknięte.
+    """
+
+    def __init__(self, db: Session, plan: Plan | None = None):
         self._db = db
-        plan = db.scalars(select(Plan).order_by(Plan.id)).first()
+        plan = plan or active_plan(db)
         if plan is None:
             raise HTTPException(404, "Plan treningowy nie jest jeszcze wgrany.")
         self.plan_row = plan
         self.plan: Mapping = plan.data
+        self.mode = core.plan_mode(self.plan)
         self.settings = db.get(PlanSettings, plan.id) or PlanSettings(
             plan_id=plan.id, tm={}, adj={}, collars=False
         )
         meta = self.plan["meta"]
-        self.meet = self.settings.meet_date or dt.date.fromisoformat(meta["default_meet_date"])
+        default_meet = meta.get("default_meet_date")
+        # Plan ogólny nie ma zawodów: bez daty nie ma odliczania, tygodnia startowego ani limitu.
+        self.meet: dt.date | None = (
+            None
+            if self.mode == "general"
+            else self.settings.meet_date
+            or (dt.date.fromisoformat(default_meet) if default_meet else None)
+        )
         # Kalendarz z planu (do sprawdzania przełożeń) i z przełożeniami (wszystko inne).
         self.planned_season = core.build_season(self.plan, self.meet, self.settings.adj)
         self.moves = {
@@ -351,7 +442,14 @@ class Loaded:
         return value, from_singles, phase
 
     def tm(self, phase: int, lift: str) -> float:
+        """TM fazy; plan bez maksów (ogólny) ma 0, więc ciężar z procentu się nie liczy."""
+        if not isinstance(self.plan.get("training_max"), Mapping):
+            return 0.0
         return core.tm_value(self.plan, self.settings.tm, phase, lift)
+
+    @property
+    def general(self) -> bool:
+        return self.mode == "general"
 
     def slot(self, key: str) -> core.SessionSlot:
         for slot in core.all_sessions(self.season):
@@ -362,9 +460,8 @@ class Loaded:
 
 def load_or_none(db: Session) -> Loaded | None:
     """Jak `Loaded`, ale bez błędu, gdy planu jeszcze nie wgrano."""
-    if db.scalars(select(Plan.id)).first() is None:
-        return None
-    return Loaded(db)
+    plan = active_plan(db)
+    return Loaded(db, plan) if plan is not None else None
 
 
 def _entry_dict(row: SetLog) -> dict:
@@ -401,9 +498,11 @@ def _exercise_out(
     entry = entries.get(i) or {}
     lift = ex.get("lift")
     load = core.planned_load(ex, data.tm(week.phase, lift) if lift else 0.0)
+    if load is not None and load <= 0:  # procent TM w planie bez maksów
+        load = None
     e1 = core.entry_e1rm(ex, entry)
-    last = None
-    if ex.get("kind") == "acc":
+    last = hint = None
+    if ex.get("kind") == "acc" or data.general:
         gym = (data.logs.get(slot.key) or {}).get("gym") or (data.gyms[0] if data.gyms else "")
         found = core.last_result(data.season, data.logs, ex["name"], gym, slot)
         if found:
@@ -414,6 +513,9 @@ def _exercise_out(
                 date=found["shown"],
                 gym=found["gym"],
             )
+        if data.general and (h := progression.progression_hint(ex, found)):
+            hint = HintOut(kind=h.kind, kg=h.kg, reps=h.reps, text=h.text)
+    group = progression.muscle_group(ex, data.plan)
     cue = ((data.plan.get("exercises") or {}).get(ex["name"]) or {}).get("cue")
     largest = 25 if data.settings.plates_25 is not False else 20
     warmup = (
@@ -453,6 +555,9 @@ def _exercise_out(
         "last": last,
         "video": data.videos.get((slot.key, i)) if lift else None,
         "warmup": warmup or None,
+        "muscle_group": group,
+        "muscle_label": progression.group_label(group),
+        "progression": hint,
     }
 
 
@@ -527,11 +632,17 @@ def _sheet(data: Loaded, slot: core.SessionSlot) -> SheetOut:
     )
 
 
-def _block_name(plan: Mapping, block: str) -> str:
-    return ((plan.get("blocks") or {}).get(block) or {}).get("name") or block
+def _block_name(plan: Mapping, template: Mapping) -> str:
+    """Nazwa bloku tygodnia; plan ogólny może nie mieć bloków (wtedy pusto)."""
+    block = template.get("block")
+    if not block:
+        return ""
+    return ((plan.get("blocks") or {}).get(block) or {}).get("name") or str(block)
 
 
 def _banner(data: Loaded, index: int) -> BannerOut | None:
+    if data.general:
+        return None
     week = data.season[index]
     first = next(i for i, w in enumerate(data.season) if w.phase == week.phase)
     if week.phase <= 1 or first != index:
@@ -561,15 +672,15 @@ def _header(data: Loaded, today: dt.date) -> tuple[str, list[Countdown]]:
         line = f"Start {_short_date(season[0].start)}"
     elif current is not None:
         week = season[current]
-        line = (
-            f"Tydzień {week.n} z {len(season)} · {_block_name(data.plan, week.template['block'])}"
-        )
+        line = f"Tydzień {week.n} z {len(season)} · {_block_name(data.plan, week.template)}"
     elif today > season[-1].end:
         line = "Sezon zakończony"
     else:
         line = "Przerwa między blokami"
-    countdowns = []
+    countdowns: list[Countdown] = []
     meta = data.plan["meta"]
+    if data.general or data.meet is None:
+        return line, countdowns
     if meta.get("test_date"):
         test = dt.date.fromisoformat(meta["test_date"])
         days = (test - today).days
@@ -614,6 +725,8 @@ def get_season(today: dt.date, db: Session = Depends(get_db)) -> SeasonOut:
     headline, countdowns = _header(data, today)
     return SeasonOut(
         plan_name=data.plan_row.name,
+        plan_id=data.plan_row.id,
+        mode=data.mode,
         headline=headline,
         countdowns=countdowns,
         position=Position(week=week, day=day, rest=rest),
@@ -623,7 +736,7 @@ def get_season(today: dt.date, db: Session = Depends(get_db)) -> SeasonOut:
                 index=i,
                 n=w.n,
                 key=w.key,
-                block_name=_block_name(data.plan, w.template["block"]),
+                block_name=_block_name(data.plan, w.template),
                 plate=w.template.get("intensity_plate_kg"),
                 label=w.template.get("label"),
                 start=w.start,
@@ -660,18 +773,18 @@ def get_week(index: int, db: Session = Depends(get_db)) -> WeekOut:
     if not 0 <= index < len(data.season):
         raise HTTPException(404, "Nie ma takiego tygodnia.")
     week = data.season[index]
-    block = (data.plan.get("blocks") or {}).get(week.template["block"]) or {}
+    block = (data.plan.get("blocks") or {}).get(week.template.get("block")) or {}
     return WeekOut(
         index=index,
         n=week.n,
         key=week.key,
-        block_name=_block_name(data.plan, week.template["block"]),
+        block_name=_block_name(data.plan, week.template),
         focus=week.template.get("note") or block.get("focus"),
         start=week.start,
         end=week.end,
         repeat_of=week.repeat_of,
         phase=week.phase,
-        tm={lift: data.tm(week.phase, lift) for lift in core.LIFTS},
+        tm={} if data.general else {lift: data.tm(week.phase, lift) for lift in core.LIFTS},
         banner=_banner(data, index),
         sessions=[_session_out(data, week, slot) for slot in week.sessions],
         gyms=data.gyms,
@@ -754,7 +867,7 @@ def put_session_date(key: str, body: MoveIn, db: Session = Depends(get_db)) -> R
 
 @router.get("/equipment", response_model=EquipmentOut)
 def get_equipment(db: Session = Depends(get_db)) -> EquipmentOut:
-    plan = db.scalars(select(Plan).order_by(Plan.id)).first()
+    plan = active_plan(db)
     settings = db.get(PlanSettings, plan.id) if plan else None
     return EquipmentOut(
         has_plan=plan is not None,
@@ -766,8 +879,8 @@ def get_equipment(db: Session = Depends(get_db)) -> EquipmentOut:
 
 @router.put("/equipment", status_code=204)
 def put_equipment(body: EquipmentIn, db: Session = Depends(get_db)) -> Response:
-    """Talerze 25 kg i zaciski w całości. Powtórka niczego nie zmienia."""
-    plan = db.scalars(select(Plan).order_by(Plan.id)).first()
+    """Talerze 25 kg i zaciski aktywnego planu w całości. Powtórka niczego nie zmienia."""
+    plan = active_plan(db)
     if plan is None:
         raise HTTPException(404, "Najpierw wgraj plan treningowy.")
     settings = db.get(PlanSettings, plan.id)
@@ -809,21 +922,29 @@ def _old_time(value: object) -> dt.datetime | None:
 
 @router.put("/plan", response_model=ImportOut)
 def put_plan(body: ImportIn, db: Session = Depends(get_db)) -> ImportOut:
-    """Wgrywa plan (zastępuje obecny) i opcjonalnie dziennik ze starego pliku HTML.
+    """Wgrywa plan i opcjonalnie dziennik ze starego pliku HTML; wgrany plan staje się aktywny.
 
+    Plan o tej samej nazwie co wgrany wcześniej (niezarchiwizowany) jest aktualizowany
+    w miejscu: zostają jego dziennik, TM, przełożenia i analizy wideo (tak działał import
+    AMP 2027). Inna nazwa to nowy plan obok poprzednich (etap 7): nic nie jest kasowane.
     Sesje z pliku zastępują te same sesje w bazie; pozostałe zostają. Wymaga sieci,
     więc nie idzie przez kolejkę offline.
     """
     if errors := core.plan_errors(body.plan):
         raise HTTPException(422, " ".join(errors))
     name = str((body.plan.get("meta") or {}).get("name") or "Plan treningowy")[:128]
-    plan = db.scalars(select(Plan).order_by(Plan.id)).first()
+    plan = db.scalars(
+        select(Plan).where(Plan.name == name, Plan.archived_at.is_(None)).order_by(Plan.id)
+    ).first()
+    created = plan is None
     if plan is None:
-        plan = Plan(name=name, data=body.plan)
+        plan = Plan(name=name, data=body.plan, source="import")
         db.add(plan)
-        db.flush()
     else:
-        plan.name, plan.data = name, body.plan
+        plan.data = body.plan
+    plan.mode = core.plan_mode(body.plan)
+    _activate(db, plan)
+    db.flush()
     settings = db.get(PlanSettings, plan.id)
     if settings is None:
         settings = PlanSettings(plan_id=plan.id, tm={}, adj={}, collars=False)
@@ -855,7 +976,7 @@ def put_plan(body: ImportIn, db: Session = Depends(get_db)) -> ImportOut:
         settings.collars = old["collars"]
     db.flush()
 
-    data = Loaded(db)
+    data = Loaded(db, plan)
     slots = {s.key: s for s in core.all_sessions(data.season)}
     imported, skipped = 0, []
     for key, raw in (body.logs or {}).items():
@@ -887,4 +1008,125 @@ def put_plan(body: ImportIn, db: Session = Depends(get_db)) -> ImportOut:
         sessions=len(slots),
         imported_sessions=imported,
         skipped=skipped,
+        plan_id=plan.id,
+        created=created,
+    )
+
+
+# ---------------------------------------------------------------- wiele planów (etap 7)
+
+
+def _activate(db: Session, plan: Plan) -> None:
+    """Jeden aktywny plan: ten; pozostałe tracą znacznik (ich dane zostają)."""
+    for other in db.scalars(select(Plan).where(Plan.is_active.is_(True))):
+        if other is not plan:
+            other.is_active = False
+    plan.is_active, plan.archived_at = True, None
+
+
+def _plan_row(db: Session, plan_id: int) -> Plan:
+    plan = db.get(Plan, plan_id)
+    if plan is None or plan.archived_at is not None:
+        raise HTTPException(404, "Nie ma takiego planu.")
+    return plan
+
+
+def _summary(db: Session, plan: Plan, active_id: int | None) -> PlanSummary:
+    data = Loaded(db, plan)
+    sessions = core.all_sessions(data.season)
+    done = sum(
+        core.session_status(
+            s.day.get("exercises") or [], (data.logs.get(s.key) or {}).get("entries") or {}
+        )
+        == "done"
+        for s in sessions
+    )
+    return PlanSummary(
+        id=plan.id,
+        name=plan.name,
+        mode=data.mode,
+        source=plan.source if plan.source in ("import", "preset", "ai", "manual") else "import",
+        is_active=plan.id == active_id,
+        created_at=plan.created_at,
+        weeks=len(data.season),
+        sessions=len(sessions),
+        done=done,
+        start=data.season[0].start if data.season else None,
+        end=data.season[-1].end if data.season else None,
+    )
+
+
+@router.get("/plans", response_model=PlansOut)
+def get_plans(db: Session = Depends(get_db)) -> PlansOut:
+    """Zapisane plany (bez zarchiwizowanych) z postępem; aktywny pierwszy."""
+    active = active_plan(db)
+    active_id = active.id if active else None
+    rows = db.scalars(select(Plan).where(Plan.archived_at.is_(None)).order_by(Plan.id))
+    plans = [_summary(db, row, active_id) for row in rows]
+    plans.sort(key=lambda p: (not p.is_active, -p.id))
+    return PlansOut(plans=plans)
+
+
+@router.put("/plans/{plan_id}/activate", status_code=204)
+def activate_plan(plan_id: int, db: Session = Depends(get_db)) -> Response:
+    """Przełącza aktywny plan. Dzienniki wszystkich planów zostają. Powtórka nic nie zmienia."""
+    _activate(db, _plan_row(db, plan_id))
+    db.commit()
+    return Response(status_code=204)
+
+
+@router.delete("/plans/{plan_id}", status_code=204)
+def archive_plan(plan_id: int, db: Session = Depends(get_db)) -> Response:
+    """Archiwizuje plan: znika z listy, ale dziennik, TM i analizy wideo zostają w bazie.
+
+    Gdy był aktywny, aktywny staje się najnowszy z pozostałych. Ponowny import pliku o tej
+    nazwie tworzy nowy plan (archiwum się nie zmienia).
+    """
+    plan = db.get(Plan, plan_id)
+    if plan is None:
+        raise HTTPException(404, "Nie ma takiego planu.")
+    if plan.archived_at is None:
+        was_active = active_plan(db) is plan
+        plan.archived_at, plan.is_active = utcnow(), False
+        db.flush()
+        if was_active:
+            successor = db.scalars(
+                select(Plan).where(Plan.archived_at.is_(None)).order_by(Plan.id.desc()).limit(1)
+            ).first()
+            if successor is not None:
+                successor.is_active = True
+        db.commit()
+    return Response(status_code=204)
+
+
+@router.get("/progress", response_model=ProgressOut)
+def get_progress(today: dt.date, db: Session = Depends(get_db)) -> ProgressOut:
+    """Serie na partię w każdym tygodniu i najlepsze wyniki ćwiczeń aktywnego planu."""
+    data = Loaded(db)
+    volume = progression.weekly_volume(data.season, data.logs, data.plan)
+    records = progression.exercise_records(data.season, data.logs, data.plan)
+    return ProgressOut(
+        current_week=core.current_week(data.season, today),
+        weeks=[
+            WeekVolumeOut(
+                index=i,
+                n=w.n,
+                key=w.key,
+                start=w.start,
+                end=w.end,
+                groups=[GroupVolumeOut(**vars(g)) for g in w.groups],
+            )
+            for i, w in enumerate(volume)
+        ],
+        records=[
+            RecordOut(
+                name=r.name,
+                group=r.group,
+                label=progression.group_label(r.group),
+                kg=r.kg,
+                reps=r.reps,
+                date=r.date,
+            )
+            for r in records
+        ],
     )

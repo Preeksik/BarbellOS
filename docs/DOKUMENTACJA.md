@@ -1,6 +1,8 @@
-# BarbellOS — dokumentacja techniczna v0.50
+# BarbellOS — dokumentacja techniczna v0.51
 
 Stan: 26.11.2026.
+
+Zmiany w v0.51: etap 7, krok 1B: wiele planów treningowych (aktywny, zapisane, archiwum) i tryb ogólny planu bez zawodów, testu, podejść i TM; podwójna progresja na karcie ćwiczenia, serie tygodnia na partię i rekordy ćwiczeń w widoku „Postęp”, pigułka przełącznika planu nad widokami Treningu (5.4, 5.8). Tabela `plan` ma `mode`, `source`, `is_active`, `created_at`, `archived_at` (migracja `0024`, 8); nowy moduł `core/progression.py` (9). Kroki: `docs/etap-7.md`.
 
 Zmiany w v0.50: wygląd OLED, część 4: Trening ma cztery widoki (Sesja, Plan, Wyniki, Więcej) zamiast sześciu podzakładek, zwarty nagłówek tygodnia z paskiem postępu, siłownię i przełożenie jako małe przyciski, kartę ćwiczenia z ciężarem i talerzami po prawej, wskazówką w jednej linijce i narzędziami w jednym rzędzie; style Treningu w osobnym pliku `web/src/styles/training.css` (2.1, 5.4, 5.6). Kontrakty API bez zmian.
 
@@ -597,7 +599,7 @@ Część 1: codzienne logowanie. Od 14.12.2026 to widok „Sesja” (wygląd w 2
 - **Przełożenie treningu** (od 08.12.2026): pod datą sesji „Przełóż trening” → „Na dziś”, „Na jutro” albo inny dzień, najwyżej 6 dni od daty z planu. Zapisuje się tylko ta decyzja (`session_move`); kalendarz układa resztę (`core/season.py`, `apply_moves`): trening po przełożonym, który wypadłby tego samego dnia albo wcześniej, przesuwa się na dzień po nim, i tak dalej, aż któryś ma wolny dzień. Przy planie pn/wt/czw/pt/sob D1 przełożony na wtorek spycha D2 na środę, a D3 zostaje w czwartek. Kolejność z planu zostaje (trening musi wypaść po poprzednim), a test i zawody mają stałą datę: nie da się ich przełożyć ani zepchnąć. Sesja pokazuje „Przełożony z pon 7.12” z „Wróć do dnia z planu” albo „Przesunięty z …, bo wcześniejszy trening przełożono”; cofnięcie przełożenia cofa też przesunięcia. Przełożyć można tylko niezaczęty trening (zaczęty ma już dzień zapisu). Kalendarz z przełożeniami widzą wszystkie widoki: oś i dni tygodnia, „Dziś”, Coach, masa ciała z sesji i cel płynów (4.13). Ramy tygodnia (pn–nd) się nie zmieniają.
 - **Sprzęt** (Profil → „Trening”, od 25.11.2026): największy talerz na siłowni, 25 kg (domyślnie) albo 20 kg (np. siłownia bez dwudziestek piątek), i zaciski 2 × 2,5 kg. Talerze na stronę liczy serwer z tych ustawień (`GET/PUT /api/training/equipment`, zapis przez kolejkę offline). Import planu ich nie zmienia.
 - **Pierwszy tydzień fazy**: karta z obecnymi TM i podpowiedzią z dziennika (zaliczone podejścia, a bez nich single z RPE ≥ 7 z poprzedniej fazy, w dół do 2,5 kg). „Zastosuj” wpisuje podpowiedź jako TM fazy.
-- Bez planu w bazie zakładka prosi o plik. Z planem wgranie nowej wersji jest w Profilu → „Trening” → „Plan treningowy” (od 26.11.2026, z nazwą wgranego planu) i jako „Wczytaj plan z pliku” na dole widoku „Plan” w Treningu (do 13.12.2026 na dole sesji). Import przyjmuje sam plan albo `{ plan, settings, logs }` (dziennik i ustawienia w formacie starego pliku). Sesje z pliku zastępują te same sesje w bazie, pozostałe zostają, więc import można powtórzyć. Plik z planem i dziennikiem jest osobisty i nie trafia do repo.
+- Bez planu w bazie zakładka prosi o plik. Z planem wgranie nowej wersji jest w Profilu → „Trening” → „Plan treningowy” (od 26.11.2026, z nazwą wgranego planu), jako „Wczytaj plan z pliku” na dole widoku „Plan” w Treningu (do 13.12.2026 na dole sesji) i od 14.12.2026 na liście planów pod pigułką planu (5.8). Import przyjmuje sam plan albo `{ plan, settings, logs }` (dziennik i ustawienia w formacie starego pliku). Sesje z pliku zastępują te same sesje w bazie, pozostałe zostają, więc import można powtórzyć. Od 14.12.2026 plik z nazwą (`meta.name`) wgranego, niezarchiwizowanego planu aktualizuje ten plan w miejscu, a plik z inną nazwą tworzy nowy plan obok poprzednich; wgrany plan staje się aktywny (5.8). Plik z planem i dziennikiem jest osobisty i nie trafia do repo.
 
 API (`backend/app/api/training.py`, logika w `core/season.py` i `core/training.py`):
 
@@ -605,7 +607,8 @@ API (`backend/app/api/training.py`, logika w `core/season.py` i `core/training.p
 - `GET /api/training/week/{indeks}` — tydzień z sesjami, ciężarami, talerzami, e1RM, „ostatnio”, kartą nowej fazy i listą siłowni.
 - `PUT /api/training/sessions/{klucz}/entries/{indeks}` — wpis ćwiczenia w całości (pusty usuwa); `PUT /api/training/sessions/{klucz}` — siłownia, masa ciała, notatka. Oba idempotentne, przez kolejkę offline (`trainingEntry`, `trainingSession`, jedna kolejka `training`).
 - `PUT /api/training/sessions/{klucz}/date` — przełożenie (`{date}`; data z planu cofa przełożenie; 422 z powodem, gdy się nie da). Idempotentne, przez kolejkę offline (`trainingMove`); podgląd zmienia datę tej sesji, przesunięcie kolejnych liczy serwer. Sesja ma pola `moved_from` i `pushed`.
-- `PUT /api/training/plan` — import (wymaga sieci).
+- `PUT /api/training/plan` — import (wymaga sieci); odpowiedź ma `plan_id` i `created` (nowy plan obok poprzednich).
+- Wiele planów, tryb ogólny i postęp: 5.8.
 
 Zgodność z oryginałem: kalendarz, statusy, punkty e1RM, sugestie TM, „ostatnio”, siłownie, ciężary wszystkich pozycji i wybór sesji porównane z kodem JavaScript żywego planu na prawdziwym dzienniku, w czterech scenariuszach (także z dodanym i usuniętym tygodniem): zero różnic. Testy w repo używają sztucznego planu (`backend/tests/training_plan.py`).
 
@@ -657,6 +660,49 @@ Widok „Więcej” → „Wideo” (do 13.12.2026 podzakładka „Wideo” pod 
 - **Ustawienie kamery:** statyw na wysokości bioder, z boku albo pod kątem 45°, cała sylwetka w kadrze, nikt inny w tle. Przy ławie z boku na wysokości ławki. Przy martwym i ścieżce sztangi dokładnie z boku: pod kątem ruch do przodu jest skrócony.
 
 Kryteria próby (do sprawdzenia przez właściciela na 2–3 seriach każdego boju): pauza na ławie zgodna z ręcznym liczeniem klatek z dokładnością ±0,2 s; ocena głębokości zgodna z oceną właściciela (albo sędziego) na nagraniu. Martwy ciąg: ocena zablokowania zgodna z oceną właściciela na 2–3 seriach, w tym jednej celowo niedoprostowanej. Jeśli próba nie wyjdzie, zostaje ręczne oznaczanie dołu i pauzy na osi czasu filmu.
+
+### 5.8 Wiele planów i tryb ogólny (etap 7, krok 1B, od 14.12.2026)
+
+Trening przestaje być tylko trackerem planu AMP 2027: w bazie może być kilka planów, a jeden jest aktywny. Plan ma tryb: trójbojowy (`powerlifting`, jak AMP 2027) albo ogólny (`general`, np. plan na siłownię przy redukcji). Kroki etapu: `docs/etap-7.md`.
+
+- **Aktywny plan.** Wszystkie widoki i endpointy (Trening, Dziś, Coach, cel płynów, masa ciała z sesji, sprzęt w Profilu) czytają aktywny plan (`Loaded` w `api/training.py`; bez znacznika aktywności najstarszy niezarchiwizowany). Dziennik, TM, przełożenia, sprzęt i analizy wideo są przypisane do planu (`plan_id`), więc każdy plan ma własne i zmiana aktywnego ich nie dotyka.
+- **Import** (`PUT /api/training/plan`): plik z nazwą istniejącego, niezarchiwizowanego planu aktualizuje go w miejscu (tak działał import AMP 2027: dziennik, TM i przełożenia zostają); inna nazwa tworzy nowy plan (`source = "import"`). W obu przypadkach wgrany plan staje się aktywny. Import nie kasuje innych planów ani ich dzienników. Tryb planu bierze się z `meta.mode` (brak = `powerlifting`).
+- **Przełącznik:** pigułka „Nazwa planu ▾” nad przełącznikiem widoków Treningu rozwija listę planów (nazwa, tryb, liczba tygodni, zrobione sesje), aktywny z zieloną kropką. Stuknięcie planu robi go aktywnym, „Archiwizuj” chowa plan z listy (z potwierdzeniem); pod listą „Wczytaj plan z pliku”, a w kroku 2 dojdzie „+ Nowy plan”. Zmiana planu i archiwizacja wymagają sieci (jak import), po nich cały Trening wczytuje się od nowa. Dopóki w kolejce offline czekają zapisy treningu, przełączenie jest zablokowane: wpisy trafiają do aktywnego planu, więc najpierw muszą dotrzeć na serwer.
+- **Archiwum:** plan dostaje `archived_at` i znika z listy, ale jego wiersz, dziennik i analizy zostają w bazie. Jeśli był aktywny, aktywny staje się najnowszy z pozostałych. Ponowny import pliku o tej nazwie tworzy nowy plan (archiwum się nie zmienia). Przywracanie z archiwum w aplikacji nie istnieje.
+- **Tryb ogólny** (`meta.mode = "general"`): bez `test_date`, `default_meet_date`, `attempts` i `training_max`. Tygodnie mogą nie mieć fazy (domyślnie 1) ani bloku, dni ustawia `day_offset` (`days_before_meet` jest błędem pliku). Kalendarz liczy `build_season` bez daty zawodów. Ćwiczenie ma zakres powtórzeń (`reps`, np. `"8-10"`), RPE (np. `"7-8"`), opcjonalnie `increment_kg` (krok ciężaru, domyślnie 2,5 kg) i partię mięśniową `muscle_group` (w pozycji dnia albo w katalogu `exercises`): `chest` Klatka, `back` Plecy, `shoulders` Barki, `biceps`, `triceps`, `quads` Czworogłowe, `hamstrings` Dwugłowe uda, `glutes` Pośladki, `calves` Łydki, `core` Brzuch; inna wartość i brak to „Inne”. Endpointy maksów, TM, startu i daty zawodów zwracają dla planu ogólnego 409; Coach i Waga nie mają wtedy zawodów, limitu kategorii ani tygodnia startowego.
+- **Podwójna progresja** (`core/progression.py`, `progression_hint`): z ostatniego wyniku tego ćwiczenia przed sesją (`last_result`, najpierw z tej samej siłowni). Górna granica zakresu przy RPE w normie → „dołóż 2,5 kg → X × dolna granica”; górna granica przy RPE co najmniej o 0,5 ponad górną granicę planu → „zostań przy ciężarze”; poniżej dolnej granicy przy takim RPE → „zejdź o krok”; w pozostałych przypadkach → „dobij powtórzenia” (o jedno, najmniej do dolnej granicy). Bez zakresu liczbowego (np. „30-45 s”, „AMRAP”) albo bez ostatniego ciężaru i powtórzeń nie ma podpowiedzi. Na karcie ćwiczenia to pigułka pod nazwą (zielona przy dokładaniu, żółta przy zejściu), a jej ciężar i powtórzenia są podpowiedzią w pustych polach wpisu.
+- **Ekran planu ogólnego:** widoki Sesja · Plan · Postęp · Zasady (bez Maksów, Startu i Wideo bojów), bez odliczania i karty nowej fazy. W „Plan” prosta oś tygodni: numer i cienki zielony pasek zrobionych sesji, bieżący z kropką; lista tygodni bez kolorów talerzy. Na karcie ćwiczenia zamiast „Akcesorium” partia mięśniowa, „Ostatnio” przy każdym ćwiczeniu. Plan trójbojowy wygląda jak po kroku 1A.
+- **Postęp** (`ProgressView.tsx`): serie na partię w wybranym tygodniu (od bieżącego, strzałki zmieniają tydzień): odhaczone ćwiczenie liczy wszystkie swoje serie, pasek biały w trakcie i zielony po zrobieniu planu partii, obok „zrobione/zaplanowane”. Pod spodem rekordy: największy ciężar każdego ćwiczenia (przy remisie więcej powtórzeń, przy pełnym remisie pierwszy raz), z partią i datą, od najświeższego. Liczy serwer (`weekly_volume`, `exercise_records`).
+
+Przykład pliku planu ogólnego (fragment):
+
+```json
+{
+  "meta": { "name": "Góra / dół", "mode": "general", "start_date": "2026-11-30" },
+  "blocks": { "base": { "name": "Baza", "focus": "Technika i powtórzenia." } },
+  "exercises": {
+    "Wyciskanie hantli": { "muscle_group": "chest", "cue": "Łopatki ściągnięte." },
+    "Przysiad goblet": { "muscle_group": "quads" }
+  },
+  "notes": { "rules": [{ "title": "Progresja", "blocks": [{ "type": "p", "text": "…" }] }] },
+  "weeks": [
+    { "id": "g01", "block": "base", "days": [
+      { "code": "A", "title": "Góra", "minutes": 60, "day_offset": 0, "exercises": [
+        { "name": "Wyciskanie hantli", "kind": "acc", "sets": 3, "reps": "8-10", "rpe": "7-8" },
+        { "name": "Uginanie", "kind": "acc", "sets": 2, "reps": "12-15", "muscle_group": "biceps" }
+      ] }
+    ] }
+  ]
+}
+```
+
+API:
+
+- `GET /api/training/plans` — niezarchiwizowane plany (aktywny pierwszy): `id`, `name`, `mode`, `source`, `is_active`, `created_at`, `weeks`, `sessions`, `done`, `start`, `end`.
+- `PUT /api/training/plans/{id}/activate` — aktywny plan (204, powtórka nic nie zmienia; zarchiwizowany albo nieznany 404).
+- `DELETE /api/training/plans/{id}` — archiwizacja (204, powtórka nic nie zmienia).
+- `GET /api/training/progress?today=` — `current_week`, `weeks[]` (`groups`: `group`, `label`, `done`, `planned`) i `records[]` (`name`, `group`, `label`, `kg`, `reps`, `date`).
+- `GET /api/training/season` ma też `plan_id` i `mode`; ćwiczenie w `GET /api/training/week/…` ma `muscle_group`, `muscle_label` i `progression` (`kind`: `add` | `reps` | `hold` | `reduce`, `kg`, `reps`, `text`; tylko plan ogólny). Nowe pola są opcjonalne, więc `CACHE_VERSION` zostaje.
 
 ## 6. Moduł 3 — Regeneracja
 
@@ -887,7 +933,10 @@ meal_template(id UUID PK, name, as_dish, favorite_at NULL,
 meal_template_item(meal_id, position, food_id, amount,   -- skład: produkty i ilości, bez wartości
                    PRIMARY KEY(meal_id, position))
 
-plan(id PK, name, data JSONB)                    -- zawartość plan_amp_2027.json
+plan(id PK, name, data JSONB,                    -- zawartość pliku planu (np. plan_amp_2027.json)
+     mode,                                       -- 'powerlifting' | 'general' (5.8)
+     source,                                     -- 'import' | 'preset' | 'ai' | 'manual'
+     is_active, created_at, archived_at NULL)    -- jeden aktywny; archiwum znika z listy
 plan_settings(plan_id PK, tm JSONB, meet_date, adj JSONB, collars, plates_25)
 session_move(plan_id, session_key, date, updated_at,
              PRIMARY KEY(plan_id, session_key))  -- przełożony trening (5.4); kolejne przesuwa kod
@@ -928,7 +977,7 @@ backend/
                   profile.py, ai.py, coach.py, weight.py, technique.py, deps.py
     core/         training.py, season.py, nutrients.py, diary.py, label.py, targets.py, search.py, meals.py, profile.py,
                   meal_draft.py, ai_cost.py, micros.py, week.py, coach.py, meet_weight.py, text_pl.py,
-                  energy.py, readiness.py, recovery.py, technique.py,
+                  energy.py, readiness.py, recovery.py, technique.py, progression.py,
                   health_ingest.py, barcode.py                        ← czysta logika z testami
     ai/           provider.py, router.py, schemas.py, json_schema.py, prompts.py, meal_prompts.py,
                   coach_prompts.py,
@@ -969,6 +1018,7 @@ CLAUDE.md         import @AGENTS.md + rzeczy specyficzne dla Claude Code
 | **3. Regeneracja** | Pełny skrót, import, trend wagi, wskaźnik regeneracji, adaptacyjne TDEE. Kroki: `docs/etap-3.md`. **Przeniesiony na koniec** (decyzja z 18.11.2026: opaska będzie później); adaptacyjne zapotrzebowanie z trendu wagi może wejść wcześniej, z ręcznym wpisem wagi | Rano widzisz stan regeneracji (start, gdy opaska dotrze) |
 | **4. Trening** | Przeniesienie planu i dziennika, migracja wpisów. Kroki: `docs/etap-4.md` | Trenujesz z nowej aplikacji, stary plik idzie do archiwum |
 | **5. Coach** | Podsumowanie dnia i tygodnia. Kroki: `docs/etap-5.md` | Podsumowanie mówi coś, czego sam byś nie zauważył |
+| **7. Trening dla każdego** | Wiele planów i tryb ogólny (krok 1B), kwestionariusz i gotowe plany (2), szkic planu z AI (3). Kroki: `docs/etap-7.md` | Plan ogólny prowadzi się w aplikacji tak samo wygodnie jak plan trójbojowy |
 | **6. Mikroskładniki** | Dopasowanie do tabel USDA, dziedziczenie, szacunek AI jako zapas, widok tygodnia (zrobione przed etapem 3). Kroki: `docs/etap-6.md` | Pokrycie witamin i minerałów z oznaczeniem pewności |
 
 Kolejność od 18.11.2026: etapy 1, 2 i 6 (dieta, AI, witaminy) są zrobione; dalej wdrożenie, trening (4), Coach (5), a regeneracja (3) na końcu, gdy dotrze opaska.

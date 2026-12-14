@@ -68,6 +68,14 @@ def _notes(data: Loaded) -> Mapping:
     return notes if isinstance(notes, Mapping) else {}
 
 
+def _powerlifting(db: Session) -> Loaded:
+    """Aktywny plan trójbojowy. Plan ogólny (etap 7) nie ma maksów, testu ani zawodów."""
+    data = Loaded(db)
+    if data.general:
+        raise HTTPException(409, "Ten plan nie ma maksów ani zawodów (plan ogólny).")
+    return data
+
+
 # ---------------------------------------------------------------- maksy
 
 
@@ -134,7 +142,7 @@ class TmIn(BaseModel):
 
 @router.get("/maxes", response_model=MaxesOut)
 def get_maxes(db: Session = Depends(get_db)) -> MaxesOut:
-    data = Loaded(db)
+    data = _powerlifting(db)
     notes = _notes(data).get("maxes") or {}
     points = data.points
     phases_info: dict[int, list[core.WeekSlot]] = {}
@@ -205,7 +213,7 @@ def get_maxes(db: Session = Depends(get_db)) -> MaxesOut:
 @router.put("/tm/{phase}", status_code=204)
 def put_tm(phase: int, body: TmIn, db: Session = Depends(get_db)) -> Response:
     """TM fazy w całości (`setTm`). Wartość równa domyślnej nie zostaje zapisana ręcznie."""
-    data = Loaded(db)
+    data = _powerlifting(db)
     if phase not in {w.phase for w in data.season}:
         raise HTTPException(404, "Nie ma takiej fazy w planie.")
     data.settings.tm = meet.with_tm(data.plan, data.settings.tm, phase, body.model_dump())
@@ -346,7 +354,7 @@ def _result(data: Loaded, label: str, week: int | None, last: bool, context: str
 
 @router.get("/start", response_model=StartOut)
 def get_start(db: Session = Depends(get_db)) -> StartOut:
-    data = Loaded(db)
+    data = _powerlifting(db)
     notes = _notes(data).get("start") or {}
     meta = data.plan["meta"]
     meet_name = meta.get("meet_name") or "Zawody"
@@ -403,7 +411,7 @@ class MeetIn(BaseModel):
 @router.put("/meet", status_code=204)
 def put_meet(body: MeetIn, db: Session = Depends(get_db)) -> Response:
     """Data zawodów i dopasowanie długości planu (`computeAdj`). Wymaga sieci."""
-    data = Loaded(db)
+    data = _powerlifting(db)
     meta = data.plan["meta"]
     rng = meta.get("meet_date_range")
     if isinstance(rng, list) and len(rng) == 2:

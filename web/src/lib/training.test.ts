@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import type { TrainingEntry, TrainingExercise, TrainingSession } from "./api";
+import type { TrainingEntry, TrainingExercise, TrainingPlanSummary, TrainingSession } from "./api";
 import css from "../styles/training.css?raw";
 import {
   dayCodeLabel,
@@ -12,8 +12,10 @@ import {
   thirdHintText,
   longDay,
   plateClass,
+  planSummaryText,
   platesText,
   prescription,
+  volumeShare,
   repsPlaceholder,
   rpeText,
   shortDay,
@@ -170,5 +172,54 @@ describe("postęp tygodnia", () => {
 
   it("tydzień bez sesji nie dzieli przez zero", () => {
     expect(weekProgress([])).toEqual({ done: 0, total: 0, share: 0 });
+  });
+});
+
+describe("plan ogólny (etap 7)", () => {
+  const hint = { kind: "add" as const, kg: 32.5, reps: 8, text: "Zakres zrobiony" };
+  const general = exercise({
+    name: "Wyciskanie hantli",
+    lift: null,
+    kind: "acc",
+    tier: "acc",
+    reps: "8-10",
+    percent_tm: null,
+    load: null,
+    plates: null,
+    weight_hint: "20",
+    progression: hint,
+  });
+
+  it("podpowiedź progresji wypełnia pola kg i powtórzeń", () => {
+    expect(kgPlaceholder(general)).toBe("32,5");
+    expect(repsPlaceholder(general)).toBe("8");
+    // Bez podpowiedzi zostaje zakres i startowy ciężar z planu.
+    expect(kgPlaceholder({ ...general, progression: null })).toBe("20");
+    expect(repsPlaceholder({ ...general, progression: undefined })).toBe("8-10");
+  });
+
+  it("opisuje plan na liście", () => {
+    const plan: TrainingPlanSummary = {
+      id: 2,
+      name: "Góra / dół",
+      mode: "general",
+      source: "import",
+      is_active: true,
+      created_at: "2026-12-14T10:00:00Z",
+      weeks: 3,
+      sessions: 6,
+      done: 2,
+      start: "2026-11-30",
+      end: "2026-12-20",
+    };
+    expect(planSummaryText(plan)).toBe("Ogólny · 3 tyg. · 2/6 sesji");
+    expect(planSummaryText({ ...plan, mode: "powerlifting", weeks: 1 })).toBe("Trójbój · 1 tydzień · 2/6 sesji");
+  });
+
+  it("pasek objętości nie wychodzi poza zakres", () => {
+    expect(volumeShare(3, 6)).toBe(0.5);
+    expect(volumeShare(8, 6)).toBe(1);
+    expect(volumeShare(0, 0)).toBe(0);
+    expect(volumeShare(2, 0)).toBe(1);
   });
 });

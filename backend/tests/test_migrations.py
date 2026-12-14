@@ -195,3 +195,62 @@ def check_old_ai_entries_become_products(url: str, prepare=None) -> None:
 
 def test_old_ai_entries_become_products(tmp_path):
     check_old_ai_entries_become_products(f"sqlite:///{tmp_path / 'old.db'}")
+
+
+def check_existing_plan_becomes_active(url: str, prepare=None) -> None:
+    """Migracja 0024: dotychczasowy plan (AMP 2027) staje się aktywnym planem trójbojowym
+    z importu, z datą utworzenia ze strefą; jego dziennik zostaje (etap 7, 14.12.2026).
+
+    Wspólne dla SQLite (tutaj) i Postgresa (`test_postgres.py`, w CI). `prepare` czyści bazę.
+    """
+    import datetime as dt
+
+    import sqlalchemy as sa
+
+    engine = create_engine(url)
+    if prepare:
+        prepare(engine)
+    config = Config(str(BACKEND / "alembic.ini"))
+    config.set_main_option("script_location", str(BACKEND / "app" / "db" / "migrations"))
+    config.set_main_option("sqlalchemy.url", url)
+    config.attributes["configure_logging"] = False
+    command.upgrade(config, "0023")
+
+    plan = sa.table("plan", sa.column("id"), sa.column("name"), sa.column("data", sa.JSON))
+    set_log = sa.table(
+        "set_log",
+        *(sa.column(c) for c in ("plan_id", "session_key", "ex_index", "kg")),
+        sa.column("done", sa.Boolean),
+    )
+    with engine.begin() as conn:
+        conn.execute(plan.insert().values(id=1, name="AMP 2027", data={"meta": {}}))
+        conn.execute(
+            set_log.insert().values(
+                plan_id=1,
+                session_key="t01-D1",
+                ex_index=0,
+                kg=150,
+                done=True,
+            )
+        )
+    before = dt.datetime.now(dt.UTC) - dt.timedelta(minutes=1)
+    command.upgrade(config, "head")
+
+    with engine.connect() as conn:
+        row = conn.execute(
+            text("SELECT mode, source, is_active, created_at, archived_at FROM plan")
+        ).one()
+        assert (row.mode, row.source, bool(row.is_active)) == ("powerlifting", "import", True)
+        assert row.archived_at is None
+        created = row.created_at
+        if isinstance(created, str):  # SQLite zwraca tekst
+            created = dt.datetime.fromisoformat(created)
+        if created.tzinfo is None:  # SQLite gubi strefę; zapisana wartość jest w UTC
+            created = created.replace(tzinfo=dt.UTC)
+        assert created >= before
+        assert conn.execute(text("SELECT count(*) FROM set_log WHERE plan_id = 1")).scalar() == 1
+    engine.dispose()
+
+
+def test_existing_plan_becomes_active(tmp_path):
+    check_existing_plan_becomes_active(f"sqlite:///{tmp_path / 'plan.db'}")

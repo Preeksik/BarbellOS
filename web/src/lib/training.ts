@@ -3,7 +3,15 @@
  * z serwera; tu jest tylko zamiana na tekst i zebranie wpisu z pól formularza.
  */
 
-import type { Lift, ThirdHint, TrainingEntry, TrainingExercise, TrainingSession } from "./api";
+import type {
+  Lift,
+  ThirdHint,
+  TrainingEntry,
+  TrainingExercise,
+  TrainingMode,
+  TrainingPlanSummary,
+  TrainingSession,
+} from "./api";
 import { INVALID, parseDecimal } from "./number";
 
 const WEEKDAYS = ["Nd", "Pon", "Wt", "Śr", "Czw", "Pt", "Sob"];
@@ -73,6 +81,7 @@ export function tierLabel(tier: TrainingExercise["tier"]): string | null {
 
 /** Podpowiedź w polu powtórzeń: liczba z planu (akcesoria: początek tekstu, np. „8-12"). */
 export function repsPlaceholder(ex: TrainingExercise): string {
+  if (ex.progression) return String(ex.progression.reps); // plan ogólny: cel z podpowiedzi
   if (ex.kind === "sets") return ex.reps ?? "";
   if (ex.kind === "acc") return (ex.reps ?? "").match(/^[0-9–-]+/)?.[0] ?? "";
   return "";
@@ -80,6 +89,7 @@ export function repsPlaceholder(ex: TrainingExercise): string {
 
 /** Podpowiedź w polu kg: ciężar z planu albo startowy ciężar akcesorium. */
 export function kgPlaceholder(ex: TrainingExercise): string {
+  if (ex.progression) return fmt(ex.progression.kg);
   if (ex.load != null) return fmt(ex.load);
   return ex.weight_hint ? ex.weight_hint.replace(".", ",") : "";
 }
@@ -151,6 +161,23 @@ export function weekProgress(sessions: Pick<TrainingSession, "status">[]): {
   const done = sessions.filter((s) => s.status === "done").length;
   const part = sessions.filter((s) => s.status === "part").length;
   return { done, total, share: total ? (done + part / 2) / total : 0 };
+}
+
+export const MODE_LABELS: Record<TrainingMode, string> = {
+  powerlifting: "Trójbój",
+  general: "Ogólny",
+};
+
+/** Opis planu na liście w przełączniku: tryb, długość i zrobione sesje. */
+export function planSummaryText(plan: TrainingPlanSummary): string {
+  const weeks = plan.weeks === 1 ? "1 tydzień" : `${plan.weeks} tyg.`;
+  return `${MODE_LABELS[plan.mode]} · ${weeks} · ${plan.done}/${plan.sessions} sesji`;
+}
+
+/** Wypełnienie paska objętości partii: zrobione serie z zaplanowanych, najwyżej pełny. */
+export function volumeShare(done: number, planned: number): number {
+  if (planned <= 0) return done > 0 ? 1 : 0;
+  return Math.min(1, Math.max(0, done / planned));
 }
 
 /** „dzień" / „dni" */

@@ -3,7 +3,10 @@ import { dayMonth, plateClass } from "../../lib/training";
 
 /** Zakładka „Sezon": wszystkie tygodnie w częściach z pliku planu; stuknięcie otwiera tydzień. */
 export function SeasonList({ season, onOpen }: { season: TrainingSeason; onOpen: (week: number) => void }) {
-  const groups = season.groups?.length ? season.groups : [{ title: "Sezon", text: "", last_week: null }];
+  // Plan ogólny (etap 7) nie ma sezonu startowego ani krążków intensywności.
+  const general = season.mode === "general";
+  const fallback = { title: general ? "Tygodnie" : "Sezon", text: "", last_week: null };
+  const groups = season.groups?.length ? season.groups : [fallback];
   let from = 1;
   return (
     <>
@@ -18,7 +21,7 @@ export function SeasonList({ season, onOpen }: { season: TrainingSeason; onOpen:
             <ol className="weeklist">
               {weeks.map((w) => (
                 <li key={w.key}>
-                  <WeekRow week={w} current={w.index === season.current_week} onOpen={onOpen} />
+                  <WeekRow week={w} current={w.index === season.current_week} general={general} onOpen={onOpen} />
                 </li>
               ))}
             </ol>
@@ -32,10 +35,12 @@ export function SeasonList({ season, onOpen }: { season: TrainingSeason; onOpen:
 function WeekRow({
   week,
   current,
+  general = false,
   onOpen,
 }: {
   week: TrainingWeekSummary;
   current: boolean;
+  general?: boolean;
   onOpen: (week: number) => void;
 }) {
   const extra = [
@@ -54,7 +59,10 @@ function WeekRow({
       }, zrobione ${week.done} z ${week.total}`}
       onClick={() => onOpen(week.index)}
     >
-      <span className={`swatch ${plateClass(week.plate ?? 10)}`} aria-hidden="true" />
+      <span
+        className={general ? `swatch weekmark${full ? " full" : ""}` : `swatch ${plateClass(week.plate ?? 10)}`}
+        aria-hidden="true"
+      />
       <span className="wn">Tydz. {week.n}</span>
       <span className="wdates">
         {dayMonth(week.start)}–{dayMonth(week.end)}

@@ -641,6 +641,19 @@ export interface TrainingExercise {
   video?: { id: string; summary: string; headline: string; analyzed_at: string } | null;
   /** Rozgrzewka pod ciężar z planu (pierwsze ćwiczenie boju w sesji). Brak w starszej kopii. */
   warmup?: TrainingWarmupStep[] | null;
+  /** Partia mięśniowa z pliku planu (etap 7). Brak w starszej kopii i w planie bez partii. */
+  muscle_group?: string | null;
+  muscle_label?: string | null;
+  /** Plan ogólny: podpowiedź na ten trening z ostatniego wyniku (podwójna progresja). */
+  progression?: TrainingHint | null;
+}
+
+/** Podwójna progresja: dołóż ciężar, dobij powtórzenia, zostań albo zejdź z ciężaru. */
+export interface TrainingHint {
+  kind: "add" | "reps" | "hold" | "reduce";
+  kg: number;
+  reps: number;
+  text: string;
 }
 
 /** Krok rozgrzewki: ciężar, powtórzenia i talerze na stronę (pusty = pusta sztanga). */
@@ -731,8 +744,13 @@ export interface TrainingWeekSummary {
   holidays?: string[];
 }
 
+export type TrainingMode = "powerlifting" | "general";
+
 export interface TrainingSeason {
   plan_name: string | null;
+  /** Etap 7: aktywny plan i jego tryb. Brak w starszej kopii = plan trójbojowy. */
+  plan_id?: number | null;
+  mode?: TrainingMode;
   headline: string | null;
   countdowns: { days: number; label: string }[];
   position: { week: number; day: number; rest: boolean } | null;
@@ -845,6 +863,45 @@ export interface TrainingImportResult {
   sessions: number;
   imported_sessions: number;
   skipped: string[];
+  plan_id?: number | null;
+  /** Nowy plan obok poprzednich (inna nazwa niż wgrane wcześniej). */
+  created?: boolean;
+}
+
+/** Plan na liście w przełączniku (etap 7). */
+export interface TrainingPlanSummary {
+  id: number;
+  name: string;
+  mode: TrainingMode;
+  source: "import" | "preset" | "ai" | "manual";
+  is_active: boolean;
+  created_at: string;
+  weeks: number;
+  sessions: number;
+  done: number;
+  start: string | null;
+  end: string | null;
+}
+
+/** Postęp w planie: serie na partię w tygodniach i rekordy ćwiczeń (etap 7). */
+export interface TrainingProgress {
+  current_week: number | null;
+  weeks: {
+    index: number;
+    n: number;
+    key: string;
+    start: string;
+    end: string;
+    groups: { group: string; label: string; done: number; planned: number }[];
+  }[];
+  records: {
+    name: string;
+    group: string | null;
+    label: string | null;
+    kg: number;
+    reps: number | null;
+    date: string;
+  }[];
 }
 
 /** Technika z wideo (próba, dokumentacja 5.7). Wynik zapisuje się przy ćwiczeniu w sesji. */

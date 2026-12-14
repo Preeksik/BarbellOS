@@ -119,7 +119,10 @@ def weights_for(
 
 
 def meet_limit(data: Loaded | None) -> float | None:
-    return season.number((data.plan.get("meta") or {}).get("weight_class_kg")) if data else None
+    """Limit kategorii na zawodach; plan bez zawodów (ogólny) go nie ma."""
+    if data is None or data.meet is None:
+        return None
+    return season.number((data.plan.get("meta") or {}).get("weight_class_kg"))
 
 
 def threshold(db: Session) -> float:
@@ -159,7 +162,7 @@ def get_weight(
     rate = weight_rate(values, today)
     limit = meet_limit(data)
     status = None
-    if data is not None and limit:
+    if data is not None and data.meet is not None and limit:
         found = core.start_status(
             rate.trend_kg if rate else None,
             rate.per_week if rate else None,
@@ -222,7 +225,7 @@ def get_meet_week(db: Session = Depends(get_db), zone: ZoneInfo = Depends(_zone)
             )
         )
     plan = []
-    if data is not None:
+    if data is not None and data.meet is not None:
         start = data.meet - dt.timedelta(days=core.LAST_DAYS)
         plan = core.plan_days(
             days,

@@ -494,6 +494,10 @@ queryClient.setMutationDefaults(mutationKeys.supplementYesterday, {
 
 export const trainingSeasonKey = (today: string) => ["training", "season", today] as const;
 export const trainingWeekKey = (index: number) => ["training", "week", index] as const;
+// Etap 7: lista planów i postęp aktywnego planu. Przełączenie i archiwum wymagają sieci
+// (jak import planu), więc nie mają zapisów w kolejce offline.
+export const TRAINING_PLANS_KEY = ["training", "plans"] as const;
+export const trainingProgressKey = (today: string) => ["training", "progress", today] as const;
 const TRAINING_MUTATIONS = ["training"] as const;
 // Jedna kolejka: wpisy jednej sesji docierają w kolejności wpisywania.
 const TRAINING_SCOPE = { id: "training" };

@@ -47,6 +47,8 @@ import {
 } from "../../lib/training";
 import { MaxesView } from "./MaxesView";
 import { PlanImport } from "./PlanImport";
+import { PlanSwitcher } from "./PlanSwitcher";
+import { ProgressView } from "./ProgressView";
 import { NoteSections } from "./Notes";
 import { SeasonList } from "./SeasonList";
 import { StartView } from "./StartView";
@@ -80,7 +82,14 @@ const MORE_VIEWS = [
   { id: "rules", label: "Zasady" },
   { id: "video", label: "Wideo" },
 ] as const;
-type View = (typeof VIEWS)[number]["id"];
+// Plan ogólny (etap 7): bez maksów, startu i wideo bojów; zamiast nich postęp partii.
+const GENERAL_VIEWS = [
+  { id: "session", label: "Sesja" },
+  { id: "plan", label: "Plan" },
+  { id: "progress", label: "Postęp" },
+  { id: "rules", label: "Zasady" },
+] as const;
+type View = (typeof VIEWS)[number]["id"] | (typeof GENERAL_VIEWS)[number]["id"];
 type ResultView = (typeof RESULT_VIEWS)[number]["id"];
 type MoreView = (typeof MORE_VIEWS)[number]["id"];
 
@@ -138,6 +147,10 @@ export function TrainingPage() {
   }
   if (!data.plan_name || !position) return <PlanImport first />;
 
+  const general = data.mode === "general";
+  const views: readonly { id: View; label: string }[] = general ? GENERAL_VIEWS : VIEWS;
+  // Po zmianie planu widok spoza jego zestawu wraca do sesji.
+  const shown: View = views.some((v) => v.id === view) ? view : "session";
   const atSuggested = !picked || (data.position && picked.week === data.position.week && picked.day === data.position.day);
   const goWeek = (i: number) => {
     setPicked({ week: i, day: 0 });
@@ -146,9 +159,16 @@ export function TrainingPage() {
 
   return (
     <>
-      <Segments name="training-view" label="Widok treningu" options={VIEWS} value={view} onChange={setView} />
+      <PlanSwitcher
+        name={data.plan_name}
+        onSwitched={() => {
+          setPicked(null);
+          setView("session");
+        }}
+      />
+      <Segments name="training-view" label="Widok treningu" options={views} value={shown} onChange={setView} />
 
-      {view === "session" &&
+      {shown === "session" &&
         (week.data ? (
           <WeekView
             week={week.data}
@@ -174,20 +194,32 @@ export function TrainingPage() {
           </section>
         ))}
 
-      {view === "plan" && (
+      {shown === "plan" && (
         <>
           <section className="card season">
             {data.headline && <h2>{data.headline}</h2>}
             <Countdowns items={data.countdowns} />
-            <SeasonAxis season={data} selected={weekIndex} onPick={goWeek} />
-            <p className="muted">Stuknij krążek albo tydzień na liście, żeby otworzyć jego sesje.</p>
+            {general ? (
+              <WeekAxis season={data} selected={weekIndex} onPick={goWeek} />
+            ) : (
+              <SeasonAxis season={data} selected={weekIndex} onPick={goWeek} />
+            )}
+            <p className="muted">
+              {general
+                ? "Stuknij tydzień na osi albo na liście, żeby otworzyć jego sesje."
+                : "Stuknij krążek albo tydzień na liście, żeby otworzyć jego sesje."}
+            </p>
           </section>
           <SeasonList season={data} onOpen={goWeek} />
           <PlanImport />
         </>
       )}
 
-      {view === "results" && (
+      {shown === "progress" && <ProgressView today={today} />}
+
+      {shown === "rules" && <RulesView />}
+
+      {shown === "results" && (
         <>
           <Segments
             name="training-results"
@@ -201,7 +233,7 @@ export function TrainingPage() {
         </>
       )}
 
-      {view === "more" && (
+      {shown === "more" && (
         <>
           <Segments
             name="training-more"
@@ -301,6 +333,44 @@ function RulesView() {
     <section className="card rules">
       <NoteSections sections={rules.data.sections} as="h2" />
     </section>
+  );
+}
+
+/**
+ * Oś tygodni planu ogólnego (etap 7): numer tygodnia i cienki świecący pasek zrobionych
+ * sesji zamiast krążków trójbojowych (plan ogólny nie ma intensywności w kilogramach).
+ */
+function WeekAxis({
+  season,
+  selected,
+  onPick,
+}: {
+  season: TrainingSeason;
+  selected: number;
+  onPick: (index: number) => void;
+}) {
+  return (
+    <div className="weekaxis" role="group" aria-label="Tygodnie planu">
+      {season.weeks.map((w) => (
+        <button
+          key={w.key}
+          type="button"
+          className={[w.index === season.current_week ? "now" : "", w.done === w.total && w.total > 0 ? "full" : ""]
+            .filter(Boolean)
+            .join(" ")}
+          aria-label={`Tydzień ${w.n}, ${dayMonth(w.start)}–${dayMonth(w.end)}${
+            w.index === season.current_week ? ", bieżący" : ""
+          }, zrobione ${w.done} z ${w.total}`}
+          aria-pressed={w.index === selected}
+          onClick={() => onPick(w.index)}
+        >
+          <span className="wan">{w.n}</span>
+          <span className="bar wabar" aria-hidden="true">
+            <span style={{ width: `${w.total ? (w.done / w.total) * 100 : 0}%` }} />
+          </span>
+        </button>
+      ))}
+    </div>
   );
 }
 
@@ -969,7 +1039,7 @@ function ExerciseCard({
                 <span className="visually-hidden">Zrobione. </span>
               </span>
             )}
-            {TIER_TAGS[ex.tier]}
+            {ex.muscle_label ?? TIER_TAGS[ex.tier]}
           </span>
           <h3>{ex.name}</h3>
           <p className="rx">{prescription(ex)}</p>
@@ -989,6 +1059,12 @@ function ExerciseCard({
           </div>
         )}
       </div>
+      {ex.progression && (
+        <p className={`hintchip hint-${ex.progression.kind}`}>
+          <span className="visually-hidden">Podpowiedź: </span>
+          {ex.progression.text}
+        </p>
+      )}
       {ex.cue && <Cue text={ex.cue} />}
       {hasTools && (
         <div className="extools">
