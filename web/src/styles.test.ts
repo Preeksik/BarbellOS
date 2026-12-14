@@ -1,9 +1,11 @@
 import { describe, expect, it } from "vitest";
 import css from "./styles.css?raw";
+import trainingCss from "./styles/training.css?raw";
 
 // Regresja z 26.11.2026: style treningu definiowały globalne `.plates` (rząd talerzy),
 // a Dieta ma `goals plates` (paski B/W/T). Ekran Diety się rozjechał. Style nowego ekranu
-// nie mogą nadpisywać klas, których używa inny ekran.
+// nie mogą nadpisywać klas, których używa inny ekran. Od 14.12.2026 style Treningu są
+// w osobnym pliku `styles/training.css`, więc cały ten plik podlega tej regule.
 
 const TRAINING_MARKER = "/* ---------- etap 4: trening";
 
@@ -47,12 +49,15 @@ function classNamesIn(source: string): Set<string> {
 }
 
 describe("style ekranu treningu", () => {
+  it("są w osobnym pliku, a nie we wspólnym styles.css", () => {
+    expect(trainingCss.startsWith(TRAINING_MARKER)).toBe(true);
+    expect(css).not.toContain(TRAINING_MARKER);
+    expect(css).not.toMatch(/\.ex\s*\{|\.extop|\.barplates|\.axis\b/);
+  });
+
   it("nie nadpisują klas używanych na innych ekranach", () => {
-    const start = css.indexOf(TRAINING_MARKER);
-    expect(start).toBeGreaterThan(0);
     // Tylko selektory (przed „{"), bez wartości właściwości.
-    const selectors = css
-      .slice(start)
+    const selectors = trainingCss
       .replace(/\/\*[\s\S]*?\*\//g, "")
       .split("}")
       .map((block) => block.split("{")[0]);
@@ -66,5 +71,14 @@ describe("style ekranu treningu", () => {
     }
     const clashes = [...trainingClasses].filter((c) => elsewhere.has(c) && !SHARED.has(c));
     expect(clashes).toEqual([]);
+  });
+
+  it("używają tokenów OLED zamiast obrysów i kolorowych krawędzi z „Kredy”", () => {
+    // Kolorowa krawędź karty (np. `border-left: 4px`) i wyblakłe zrobione ćwiczenie zniknęły.
+    expect(trainingCss).not.toMatch(/border-left\s*:/);
+    expect(trainingCss).not.toMatch(/\.ex\.done\s*\{[^}]*opacity/);
+    // Cienkie podziały mają kolor `--line`; `--border` zostaje tylko w pustym kółku kroku analizy.
+    const borders = [...trainingCss.matchAll(/border(?:-top|-bottom)?\s*:\s*[^;]*var\(--border\)/g)];
+    expect(borders.map((m) => m[0])).toEqual(["border: 2px solid var(--border)"]);
   });
 });

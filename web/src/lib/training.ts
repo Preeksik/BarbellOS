@@ -3,7 +3,7 @@
  * z serwera; tu jest tylko zamiana na tekst i zebranie wpisu z pól formularza.
  */
 
-import type { Lift, ThirdHint, TrainingEntry, TrainingExercise } from "./api";
+import type { Lift, ThirdHint, TrainingEntry, TrainingExercise, TrainingSession } from "./api";
 import { INVALID, parseDecimal } from "./number";
 
 const WEEKDAYS = ["Nd", "Pon", "Wt", "Śr", "Czw", "Pt", "Sob"];
@@ -136,6 +136,21 @@ export function platesText(plates: number[] | null): string | null {
  */
 export function plateClass(kg: number): string {
   return `p${String(kg).replace(".", "_")}`;
+}
+
+/**
+ * Postęp tygodnia do paska w nagłówku sesji: `done` to liczba zrobionych sesji (stoi obok
+ * paska), a `share` wypełnienie paska, w którym zaczęta sesja liczy się w połowie.
+ */
+export function weekProgress(sessions: Pick<TrainingSession, "status">[]): {
+  done: number;
+  total: number;
+  share: number;
+} {
+  const total = sessions.length;
+  const done = sessions.filter((s) => s.status === "done").length;
+  const part = sessions.filter((s) => s.status === "part").length;
+  return { done, total, share: total ? (done + part / 2) / total : 0 };
 }
 
 /** „dzień" / „dni" */

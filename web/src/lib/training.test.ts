@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
-import type { TrainingEntry, TrainingExercise } from "./api";
-import css from "../styles.css?raw";
+import type { TrainingEntry, TrainingExercise, TrainingSession } from "./api";
+import css from "../styles/training.css?raw";
 import {
   dayCodeLabel,
   entryFromTexts,
@@ -18,6 +18,7 @@ import {
   rpeText,
   shortDay,
   toggledDone,
+  weekProgress,
   toggledOk,
 } from "./training";
 
@@ -155,5 +156,19 @@ describe("arkusz podejść", () => {
   it("formatuje rozgrzewkę i przedział", () => {
     expect(ladderText([[20, 8], [62.5, 5]])).toBe("20×8 · 62,5×5");
     expect(rangeText([172.5, 177.5])).toBe("172,5–177,5");
+  });
+});
+
+describe("postęp tygodnia", () => {
+  const sessions = (...statuses: TrainingSession["status"][]) =>
+    statuses.map((status) => ({ status }) as TrainingSession);
+
+  it("liczy zrobione sesje w całości, a zaczęte w połowie", () => {
+    expect(weekProgress(sessions("done", "part", "none", "none"))).toEqual({ done: 1, total: 4, share: 0.375 });
+    expect(weekProgress(sessions("done", "done"))).toEqual({ done: 2, total: 2, share: 1 });
+  });
+
+  it("tydzień bez sesji nie dzieli przez zero", () => {
+    expect(weekProgress([])).toEqual({ done: 0, total: 0, share: 0 });
   });
 });

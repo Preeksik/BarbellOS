@@ -1,5 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { useEffect, useRef, useState } from "react";
+import { type ReactNode, useEffect, useLayoutEffect, useRef, useState } from "react";
 import {
   type Lift,
   type NoteSection,
@@ -41,9 +41,9 @@ import {
   rangeText,
   shortDay,
   thirdHintText,
-  tierLabel,
   toggledDone,
   toggledOk,
+  weekProgress,
 } from "../../lib/training";
 import { MaxesView } from "./MaxesView";
 import { PlanImport } from "./PlanImport";
@@ -61,25 +61,35 @@ import { moveFor } from "./technique/moves";
 const LIFT_NAMES = { S: "przysiad", B: "ława", D: "martwy" } as const;
 const LIFT_TITLES = { S: "Przysiad", B: "Ława", D: "Martwy ciąg" } as const;
 const VIDEO_LIFT = { S: "squat", B: "bench", D: "deadlift" } as const;
+const TIER_TAGS = { main: "Bój", var: "Wariant", acc: "Akcesorium" } as const;
 const WRITE_DELAY_MS = 900; // zapis po pauzie w pisaniu, a od razu po wyjściu z pola
 
-// Podzakładki treningu jak w starym planie. Stan, nie adres (AGENTS.md, zasada 11).
+// Cztery widoki zamiast sześciu podzakładek (wygląd OLED, część 4, 14.12.2026).
+// Stan, nie adres (AGENTS.md, zasada 11).
 const VIEWS = [
-  { id: "plan", label: "Trening" },
-  { id: "season", label: "Sezon" },
+  { id: "session", label: "Sesja" },
+  { id: "plan", label: "Plan" },
+  { id: "results", label: "Wyniki" },
+  { id: "more", label: "Więcej" },
+] as const;
+const RESULT_VIEWS = [
   { id: "maxes", label: "Maksy" },
   { id: "start", label: "Start" },
+] as const;
+const MORE_VIEWS = [
   { id: "rules", label: "Zasady" },
   { id: "video", label: "Wideo" },
 ] as const;
 type View = (typeof VIEWS)[number]["id"];
+type ResultView = (typeof RESULT_VIEWS)[number]["id"];
+type MoreView = (typeof MORE_VIEWS)[number]["id"];
 
 const fetchWeek = (index: number) => api.get<TrainingWeek>(`/api/training/week/${index}`);
 
 /**
  * Trening (etap 4, 25.11.2026): plan AMP 2027 przeniesiony ze starego pliku HTML.
- * Oś sezonu, tydzień, dni i sesja z wpisami. Wszystkie liczby liczy serwer; wpisy idą
- * przez trwałą kolejkę offline, więc siłownia bez zasięgu niczego nie gubi.
+ * Sesja tygodnia z wpisami, plan sezonu, wyniki i zasady. Wszystkie liczby liczy serwer;
+ * wpisy idą przez trwałą kolejkę offline, więc siłownia bez zasięgu niczego nie gubi.
  */
 export function TrainingPage() {
   const today = toIsoDay(new Date());
@@ -90,7 +100,9 @@ export function TrainingPage() {
   });
   // Wybrany tydzień i dzień. Bez wyboru: to, co podpowiada serwer (kolejna sesja).
   const [picked, setPicked] = useState<{ week: number; day: number } | null>(null);
-  const [view, setView] = useState<View>("plan");
+  const [view, setView] = useState<View>("session");
+  const [resultView, setResultView] = useState<ResultView>("maxes");
+  const [moreView, setMoreView] = useState<MoreView>("rules");
   const data = season.data;
   const position = picked ?? (data?.position ? { week: data.position.week, day: data.position.day } : null);
   const weekIndex = position?.week ?? 0;
@@ -129,82 +141,136 @@ export function TrainingPage() {
   const atSuggested = !picked || (data.position && picked.week === data.position.week && picked.day === data.position.day);
   const goWeek = (i: number) => {
     setPicked({ week: i, day: 0 });
-    setView("plan");
+    setView("session");
   };
 
   return (
     <>
-      <section className="season">
-        <p className="headline">{data.headline}</p>
-        {data.countdowns.length > 0 && (
-          <p className="countdowns">
-            {data.countdowns.map((c) => (
-              <span key={c.label}>
-                {c.days === 0 ? (
-                  <strong>Dziś {c.label}</strong>
-                ) : (
-                  <>
-                    <strong>{c.days}</strong> {c.label}
-                  </>
-                )}
-              </span>
-            ))}
-          </p>
-        )}
-        <SeasonAxis season={data} selected={weekIndex} onPick={goWeek} />
-      </section>
+      <Segments name="training-view" label="Widok treningu" options={VIEWS} value={view} onChange={setView} />
 
-      <fieldset className="segmented subnav">
-        <legend className="visually-hidden">Widok treningu</legend>
-        {VIEWS.map((v) => (
-          <label key={v.id} className={view === v.id ? "active" : ""}>
-            <input
-              type="radio"
-              name="training-view"
-              checked={view === v.id}
-              onChange={() => setView(v.id)}
-            />
-            {v.label}
-          </label>
+      {view === "session" &&
+        (week.data ? (
+          <WeekView
+            week={week.data}
+            dayIndex={Math.min(position.day, week.data.sessions.length - 1)}
+            today={today}
+            total={data.weeks.length}
+            countdowns={data.countdowns}
+            rest={Boolean(atSuggested && data.position?.rest)}
+            showToday={!atSuggested}
+            onWeek={goWeek}
+            onDay={(day) => setPicked({ week: weekIndex, day })}
+            onToday={() => setPicked(null)}
+          />
+        ) : (
+          <section className="card">
+            {week.error ? (
+              <p className="error">{week.error.message}</p>
+            ) : week.fetchStatus === "paused" ? (
+              <p className="muted">Brak połączenia, a tego tygodnia nie ma w pamięci telefonu.</p>
+            ) : (
+              <p className="muted">Wczytuję tydzień…</p>
+            )}
+          </section>
         ))}
-      </fieldset>
 
-      {view === "season" && <SeasonList season={data} onOpen={goWeek} />}
-      {view === "maxes" && <MaxesView />}
-      {view === "start" && <StartView onOpenWeek={goWeek} />}
-      {view === "rules" && <RulesView />}
-      {view === "video" && (
+      {view === "plan" && (
         <>
-          <VideoCheck />
-          <TechniqueHistory />
+          <section className="card season">
+            {data.headline && <h2>{data.headline}</h2>}
+            <Countdowns items={data.countdowns} />
+            <SeasonAxis season={data} selected={weekIndex} onPick={goWeek} />
+            <p className="muted">Stuknij krążek albo tydzień na liście, żeby otworzyć jego sesje.</p>
+          </section>
+          <SeasonList season={data} onOpen={goWeek} />
+          <PlanImport />
         </>
       )}
-      {view !== "plan" ? null : week.data ? (
-        <WeekView
-          week={week.data}
-          dayIndex={Math.min(position.day, week.data.sessions.length - 1)}
-          today={today}
-          total={data.weeks.length}
-          rest={Boolean(atSuggested && data.position?.rest)}
-          showToday={!atSuggested}
-          onWeek={goWeek}
-          onDay={(day) => setPicked({ week: weekIndex, day })}
-          onToday={() => setPicked(null)}
-        />
-      ) : (
-        <section className="card">
-          {week.error ? (
-            <p className="error">{week.error.message}</p>
-          ) : week.fetchStatus === "paused" ? (
-            <p className="muted">Brak połączenia, a tego tygodnia nie ma w pamięci telefonu.</p>
-          ) : (
-            <p className="muted">Wczytuję tydzień…</p>
-          )}
-        </section>
+
+      {view === "results" && (
+        <>
+          <Segments
+            name="training-results"
+            label="Wyniki"
+            options={RESULT_VIEWS}
+            value={resultView}
+            onChange={setResultView}
+            small
+          />
+          {resultView === "maxes" ? <MaxesView /> : <StartView onOpenWeek={goWeek} />}
+        </>
       )}
 
-      {view === "plan" && <PlanImport />}
+      {view === "more" && (
+        <>
+          <Segments
+            name="training-more"
+            label="Więcej"
+            options={MORE_VIEWS}
+            value={moreView}
+            onChange={setMoreView}
+            small
+          />
+          {moreView === "rules" ? (
+            <RulesView />
+          ) : (
+            <>
+              <VideoCheck />
+              <TechniqueHistory />
+            </>
+          )}
+        </>
+      )}
     </>
+  );
+}
+
+/** Przełącznik jak w iOS (radio w `fieldset`): widoki treningu i ich wewnętrzne części. */
+function Segments<T extends string>({
+  name,
+  label,
+  options,
+  value,
+  onChange,
+  small = false,
+}: {
+  name: string;
+  label: string;
+  options: readonly { id: T; label: string }[];
+  value: T;
+  onChange: (value: T) => void;
+  small?: boolean;
+}) {
+  return (
+    <fieldset className={small ? "segmented trainseg small" : "segmented trainseg"}>
+      <legend className="visually-hidden">{label}</legend>
+      {options.map((o) => (
+        <label key={o.id} className={value === o.id ? "active" : ""}>
+          <input type="radio" name={name} checked={value === o.id} onChange={() => onChange(o.id)} />
+          {o.label}
+        </label>
+      ))}
+    </fieldset>
+  );
+}
+
+/** Odliczanie do testu i zawodów w jednej linijce. */
+function Countdowns({ items }: { items: TrainingSeason["countdowns"] }) {
+  if (items.length === 0) return null;
+  return (
+    <p className="countdowns">
+      {items.map((c) => (
+        <span key={c.label}>
+          {c.days === 0 ? (
+            <strong>Dziś {c.label}</strong>
+          ) : (
+            <>
+              <strong>{c.days}</strong> {c.label}
+            </>
+          )}
+        </span>
+      ))}
+    </p>
   );
 }
 
@@ -238,7 +304,7 @@ function RulesView() {
   );
 }
 
-/** Oś sezonu: każdy tydzień to krążek w kolorze intensywności, jak w starym pliku. */
+/** Oś sezonu: gryf z krążkiem na każdy tydzień, w kolorze intensywności, jak w starym pliku. */
 function SeasonAxis({
   season,
   selected,
@@ -281,6 +347,7 @@ function WeekView({
   dayIndex,
   today,
   total,
+  countdowns,
   rest,
   showToday,
   onWeek,
@@ -291,6 +358,7 @@ function WeekView({
   dayIndex: number;
   today: string;
   total: number;
+  countdowns: TrainingSeason["countdowns"];
   rest: boolean;
   showToday: boolean;
   onWeek: (index: number) => void;
@@ -298,34 +366,57 @@ function WeekView({
   onToday: () => void;
 }) {
   const session = week.sessions[dayIndex];
+  const progress = weekProgress(week.sessions);
   return (
     <>
-      <div className="daynav weeknav">
-        <button
-          type="button"
-          aria-label="Poprzedni tydzień"
-          disabled={week.index === 0}
-          onClick={() => onWeek(week.index - 1)}
-        >
-          ‹
-        </button>
-        <div>
-          <strong>Tydzień {week.n}</strong>
-          <span className="muted">
-            {dayMonth(week.start)}–{dayMonth(week.end)}, {week.block_name}
-            {week.repeat_of ? `, powtórka tygodnia ${week.repeat_of}` : ""}
+      <header className="wkhead">
+        <div className="daynav wknav">
+          <button
+            type="button"
+            aria-label="Poprzedni tydzień"
+            disabled={week.index === 0}
+            onClick={() => onWeek(week.index - 1)}
+          >
+            ‹
+          </button>
+          <div>
+            <strong>
+              Tydz. {week.n} · {week.block_name}
+            </strong>
+            <span className="wkdates">
+              {dayMonth(week.start)}–{dayMonth(week.end)}
+              {week.repeat_of ? `, powtórka tygodnia ${week.repeat_of}` : ""}
+              {week.focus ? `. ${week.focus}` : ""}
+            </span>
+          </div>
+          <button
+            type="button"
+            aria-label="Następny tydzień"
+            disabled={week.index === total - 1}
+            onClick={() => onWeek(week.index + 1)}
+          >
+            ›
+          </button>
+        </div>
+        <Countdowns items={countdowns} />
+        <div className="wkprogress">
+          <div
+            className="bar wkbar"
+            role="progressbar"
+            aria-label="Zrobione treningi tygodnia"
+            aria-valuemin={0}
+            aria-valuemax={progress.total}
+            aria-valuenow={progress.done}
+            aria-valuetext={`${progress.done} z ${progress.total}`}
+          >
+            <div style={{ width: `${progress.share * 100}%` }} />
+          </div>
+          <span>
+            {progress.done}/{progress.total}
           </span>
         </div>
-        <button
-          type="button"
-          aria-label="Następny tydzień"
-          disabled={week.index === total - 1}
-          onClick={() => onWeek(week.index + 1)}
-        >
-          ›
-        </button>
-      </div>
-      {week.focus && <p className="weekfocus">{week.focus}</p>}
+      </header>
+
       {showToday && (
         <button type="button" className="link totoday" onClick={onToday}>
           Wróć do najbliższego treningu
@@ -406,17 +497,16 @@ function SessionView({ week, session }: { week: TrainingWeek; session: TrainingS
   ].filter(Boolean);
   return (
     <>
-      <section className="card sesshead">
+      <section className="sesshead">
         <h2>{session.title}</h2>
         <p className="muted">{meta.join(", ")}</p>
-        <MoveSession week={week} session={session} />
+        <SessionTools week={week} session={session} />
         {session.holiday && (
           <p className="warnnote">
             {session.holiday}: siłownia może być zamknięta. Przesuń ten trening o dzień.
           </p>
         )}
         {session.note && <p className="plannote">{session.note}</p>}
-        <GymField week={week} session={session} />
       </section>
 
       {attempts.length > 0 &&
@@ -436,24 +526,83 @@ function SessionView({ week, session }: { week: TrainingWeek; session: TrainingS
   );
 }
 
+/** Strzałka przy przycisku, który coś rozwija; obraca się, gdy otwarte (CSS). */
+function Chevron() {
+  return (
+    <svg className="tchev" aria-hidden="true" viewBox="0 0 12 12" fill="none" stroke="currentColor" strokeWidth={2}>
+      <path d="M3 4.5l3 3 3-3" strokeLinecap="round" strokeLinejoin="round" />
+    </svg>
+  );
+}
+
 // Przełożenie najwyżej o tyle dni od daty z planu; tę samą granicę sprawdza serwer.
 const MAX_MOVE_DAYS = 6;
+
+/**
+ * Siłownia i przełożenie jako dwa małe przyciski pod tytułem sesji; stuknięcie rozwija wybór.
+ * Otwarty jest najwyżej jeden z nich, żeby góra ekranu nie rosła.
+ */
+function SessionTools({ week, session }: { week: TrainingWeek; session: TrainingSession }) {
+  const [panel, setPanel] = useState<"gym" | "move" | null>(null);
+  const fixed = session.exercises.some((e) => e.kind === "att");
+  // Zaczęty albo zrobiony trening już ma swój dzień (dzień zapisu).
+  const movable = !fixed && session.status === "none";
+  const toggle = (next: "gym" | "move") => setPanel(panel === next ? null : next);
+  return (
+    <>
+      <div className="sesstools">
+        <button
+          type="button"
+          className="tchip gymchip"
+          aria-expanded={panel === "gym"}
+          onClick={() => toggle("gym")}
+        >
+          <span className="tchiplabel">Siłownia:</span>
+          <span className="tchipvalue">{session.gym ?? "wybierz"}</span>
+          <Chevron />
+        </button>
+        {movable && (
+          <button type="button" className="tchip" aria-expanded={panel === "move"} onClick={() => toggle("move")}>
+            Przełóż
+            <Chevron />
+          </button>
+        )}
+      </div>
+      {panel === "gym" && <GymField week={week} session={session} onDone={() => setPanel(null)} />}
+      <MoveSession
+        week={week}
+        session={session}
+        movable={movable}
+        open={panel === "move"}
+        onClose={() => setPanel(null)}
+      />
+    </>
+  );
+}
 
 /**
  * Przełożenie treningu (08.12.2026): np. D1 z poniedziałku na wtorek. Kolejne treningi,
  * które wypadłyby tego samego dnia, przesuwa serwer; test i zawody mają stałą datę.
  * Zapis idzie przez kolejkę offline, więc działa też na siłowni bez zasięgu.
  */
-function MoveSession({ week, session }: { week: TrainingWeek; session: TrainingSession }) {
+function MoveSession({
+  week,
+  session,
+  movable,
+  open,
+  onClose,
+}: {
+  week: TrainingWeek;
+  session: TrainingSession;
+  movable: boolean;
+  open: boolean;
+  onClose: () => void;
+}) {
   const put = useMutation<void, Error, TrainingMoveInput>({ mutationKey: mutationKeys.trainingMove });
   const today = toIsoDay(new Date());
   const planned = session.moved_from ?? session.date;
   const from = session.moved_from ? shortDay(session.moved_from).toLowerCase() : "";
-  const [open, setOpen] = useState(false);
   const [other, setOther] = useState("");
-  const fixed = session.exercises.some((e) => e.kind === "att");
-  // Zaczęty albo zrobiony trening już ma swój dzień (dzień zapisu).
-  const movable = !fixed && session.status === "none";
   const min = shiftDay(planned, -MAX_MOVE_DAYS);
   const max = shiftDay(planned, MAX_MOVE_DAYS);
   const quick = [
@@ -463,7 +612,7 @@ function MoveSession({ week, session }: { week: TrainingWeek; session: TrainingS
 
   function send(date: string) {
     put.mutate({ week: week.index, session: session.key, date, planned });
-    setOpen(false);
+    onClose();
     setOther("");
   }
 
@@ -483,11 +632,6 @@ function MoveSession({ week, session }: { week: TrainingWeek; session: TrainingS
             </>
           )}
         </p>
-      )}
-      {movable && !open && (
-        <button type="button" className="link movelink" onClick={() => setOpen(true)}>
-          Przełóż trening
-        </button>
       )}
       {movable && open && (
         <form
@@ -519,9 +663,6 @@ function MoveSession({ week, session }: { week: TrainingWeek; session: TrainingS
             </label>
             <button type="submit" disabled={!other || other === session.date}>
               Przełóż
-            </button>
-            <button type="button" className="link" onClick={() => setOpen(false)}>
-              Anuluj
             </button>
           </div>
           <p className="muted">
@@ -556,78 +697,99 @@ function useSessionWriter(week: TrainingWeek, session: TrainingSession) {
   };
 }
 
-function GymField({ week, session }: { week: TrainingWeek; session: TrainingSession }) {
+/** Wybór siłowni po stuknięciu w przycisk: pole z podpowiedziami z dziennika i ostatnie siłownie. */
+function GymField({ week, session, onDone }: { week: TrainingWeek; session: TrainingSession; onDone: () => void }) {
   const write = useSessionWriter(week, session);
   const [gym, setGym] = useState(session.gym ?? "");
   const listId = `gyms-${session.key}`;
-  const commit = (value: string) => write({ gym: value.trim() || null });
+  // Po wyborze pole znika; jego późne `blur` (iOS nie zabiera fokusu przy stuknięciu w przycisk)
+  // nie może nadpisać wybranej siłowni starym tekstem z pola.
+  const chosen = useRef(false);
+  const commit = (value: string) => {
+    if (!chosen.current) write({ gym: value.trim() || null });
+  };
+  const choose = (value: string) => {
+    commit(value);
+    chosen.current = true;
+    onDone();
+  };
+  const recent = week.gyms.filter((g) => g !== gym).slice(0, 3);
   return (
-    <div className="gym">
-      <label>
-        Siłownia
-        <input
-          list={listId}
-          autoComplete="off"
-          value={gym}
-          placeholder={week.gyms[0] ? `Ostatnio: ${week.gyms[0]}` : "np. nazwa i miasto"}
-          onChange={(e) => setGym(e.target.value)}
-          onBlur={() => commit(gym)}
-        />
-      </label>
+    <form
+      className="gym"
+      onSubmit={(e) => {
+        e.preventDefault();
+        choose(gym);
+      }}
+    >
+      <div className="gymrow">
+        <label>
+          <span className="visually-hidden">Siłownia</span>
+          <input
+            list={listId}
+            autoComplete="off"
+            value={gym}
+            placeholder={week.gyms[0] ? `Ostatnio: ${week.gyms[0]}` : "np. nazwa i miasto"}
+            onChange={(e) => setGym(e.target.value)}
+            onBlur={() => commit(gym)}
+          />
+        </label>
+        <button type="submit">Gotowe</button>
+      </div>
       <datalist id={listId}>
         {week.gyms.map((g) => (
           <option key={g} value={g} />
         ))}
       </datalist>
-      {!gym && week.gyms.length > 0 && (
+      {recent.length > 0 && (
         <div className="chips">
-          {week.gyms.slice(0, 3).map((g) => (
+          {recent.map((g) => (
             <button
               key={g}
               type="button"
-              onClick={() => {
-                setGym(g);
-                commit(g);
-              }}
+              onClick={() => choose(g)}
             >
               {g}
             </button>
           ))}
         </div>
       )}
-    </div>
+    </form>
   );
 }
 
+/** Masa ciała i notatka w jednej karcie na dole sesji. */
 function SessionFoot({ week, session }: { week: TrainingWeek; session: TrainingSession }) {
   const write = useSessionWriter(week, session);
   const [bw, setBw] = useState(session.bodyweight == null ? "" : fmt(session.bodyweight));
   const [note, setNote] = useState(session.log_note ?? "");
   const parsedBw = parseDecimal(bw);
   const bwValid = parsedBw === null || (typeof parsedBw === "number" && parsedBw > 20 && parsedBw < 400);
+  const bwId = `bw-${session.key}`;
   return (
     <section className="card sessfoot">
-      <label>
-        Masa ciała rano
+      <div className="bwrow">
+        <label htmlFor={bwId}>Masa ciała rano</label>
         <input
+          id={bwId}
           inputMode="decimal"
           autoComplete="off"
           value={bw}
-          placeholder="kg, na czczo"
+          placeholder="kg"
           aria-invalid={!bwValid}
           onChange={(e) => setBw(e.target.value)}
           onBlur={() => {
             if (bwValid) write({ bodyweight: typeof parsedBw === "number" ? parsedBw : null });
           }}
         />
-      </label>
+      </div>
       {!bwValid && <p className="error">Podaj masę ciała w kg, np. 78,4.</p>}
       <label>
-        Notatki
+        <span className="visually-hidden">Notatki</span>
         <textarea
-          rows={3}
+          rows={2}
           value={note}
-          placeholder="Jak poszło, co poprawić, link do nagrania"
+          placeholder="Notatki: jak poszło, co poprawić, link do nagrania"
           onChange={(e) => setNote(e.target.value)}
           onBlur={() => write({ note: note.trim() || null })}
         />
@@ -733,6 +895,52 @@ function Warmup({ steps, load, single }: { steps: TrainingWarmupStep[]; load: nu
   );
 }
 
+/**
+ * Wskazówka techniczna w jednej linijce pod zaleceniem; dłuższa ucięta z „więcej”, żeby nie
+ * rozpychała karty. Czy tekst się nie mieści, sprawdza przeglądarka po narysowaniu.
+ */
+function Cue({ text }: { text: string }) {
+  const ref = useRef<HTMLSpanElement>(null);
+  const [open, setOpen] = useState(false);
+  const [long, setLong] = useState(false);
+  useLayoutEffect(() => {
+    const el = ref.current;
+    if (el && !open) setLong(el.scrollWidth > el.clientWidth + 1);
+  }, [text, open]);
+  return (
+    <p className={open ? "cue open" : "cue"}>
+      <span ref={ref} className="cuetext">
+        {text}
+      </span>
+      {(long || open) && (
+        <button type="button" className="link cuemore" aria-expanded={open} onClick={() => setOpen(!open)}>
+          {open ? "mniej" : "więcej"}
+        </button>
+      )}
+    </p>
+  );
+}
+
+/** Przycisk narzędzia ćwiczenia (rozgrzewka, technika, wideo): tonalna pigułka. */
+function ToolPill({
+  open,
+  onToggle,
+  chevron = true,
+  children,
+}: {
+  open: boolean;
+  onToggle: () => void;
+  chevron?: boolean;
+  children: ReactNode;
+}) {
+  return (
+    <button type="button" className="tpill" aria-expanded={open} onClick={onToggle}>
+      {children}
+      {chevron && <Chevron />}
+    </button>
+  );
+}
+
 function ExerciseCard({
   week,
   session,
@@ -743,7 +951,6 @@ function ExerciseCard({
   ex: TrainingExercise;
 }) {
   const entry = useEntryWriter(week, session, ex);
-  const tag = tierLabel(ex.tier);
   const move = moveFor(ex.name);
   const illustration = illustrationFor(ex.name);
   const [showTechnique, setShowTechnique] = useState(false);
@@ -751,11 +958,19 @@ function ExerciseCard({
   const [showWarmup, setShowWarmup] = useState(false);
   const videoLift = ex.kind === "sets" || ex.kind === "single" ? (ex.lift ? VIDEO_LIFT[ex.lift] : null) : null;
   const id = `${session.key}-${ex.index}`;
+  const hasTools = Boolean(ex.warmup || illustration || move || videoLift);
   return (
     <article className={["card", "ex", `ex-${ex.tier}`, ex.entry.done ? "done" : ""].join(" ")}>
       <div className="extop">
-        <div>
-          {tag && <span className="extag">{tag}</span>}
+        <div className="exname">
+          <span className="extag">
+            {ex.entry.done && (
+              <span className="exstatus">
+                <span className="visually-hidden">Zrobione. </span>
+              </span>
+            )}
+            {TIER_TAGS[ex.tier]}
+          </span>
           <h3>{ex.name}</h3>
           <p className="rx">{prescription(ex)}</p>
         </div>
@@ -770,64 +985,27 @@ function ExerciseCard({
               {fmt(ex.load)}
               <small>kg</small>
             </span>
+            <Plates plates={ex.plates} />
           </div>
         )}
       </div>
-      {ex.load != null && <Plates plates={ex.plates} />}
-      {ex.cue && <p className="cue">{ex.cue}</p>}
-      {(illustration || move || videoLift || ex.warmup) && (
-        <div className="exbtns">
+      {ex.cue && <Cue text={ex.cue} />}
+      {hasTools && (
+        <div className="extools">
           {ex.warmup && (
-            <button
-              type="button"
-              className="techbtn"
-              aria-expanded={showWarmup}
-              onClick={() => setShowWarmup(!showWarmup)}
-            >
-              <svg
-                aria-hidden="true"
-                viewBox="0 0 24 24"
-                fill="none"
-                stroke="currentColor"
-                strokeWidth={2}
-                strokeLinecap="round"
-                strokeLinejoin="round"
-              >
-                <path d="M4 20v-4M10 20v-8M16 20v-12M22 20V4" />
-              </svg>
+            <ToolPill open={showWarmup} onToggle={() => setShowWarmup(!showWarmup)}>
               Rozgrzewka
-            </button>
+            </ToolPill>
           )}
           {(illustration || move) && (
-            <button
-              type="button"
-              className="techbtn"
-              aria-expanded={showTechnique}
-              onClick={() => setShowTechnique(!showTechnique)}
-            >
-          <svg
-            aria-hidden="true"
-            viewBox="0 0 24 24"
-            fill="none"
-            stroke="currentColor"
-            strokeWidth={2}
-            strokeLinecap="round"
-            strokeLinejoin="round"
-          >
-            <circle cx="12" cy="4.5" r="2" />
-            <path d="M12 7v6M8 10l4 1 4-1M12 13l-3 7M12 13l3 7" />
-          </svg>
-          {showTechnique ? "Zwiń technikę" : "Technika"}
-            </button>
+            <ToolPill open={showTechnique} onToggle={() => setShowTechnique(!showTechnique)}>
+              Technika
+            </ToolPill>
           )}
           {videoLift && (
-            <button
-              type="button"
-              className="techbtn"
-              aria-expanded={showVideo}
-              onClick={() => setShowVideo(!showVideo)}
-            >
+            <ToolPill open={showVideo} onToggle={() => setShowVideo(!showVideo)} chevron={false}>
               <svg
+                className="vidicon"
                 aria-hidden="true"
                 viewBox="0 0 24 24"
                 fill="none"
@@ -839,11 +1017,12 @@ function ExerciseCard({
                 <rect x="3" y="6" width="13" height="12" rx="2" />
                 <path d="M16 10.5l5-3v9l-5-3" />
               </svg>
-              {showVideo ? "Zwiń wideo" : "Wideo"}
-            </button>
+              Wideo
+            </ToolPill>
           )}
         </div>
       )}
+      {ex.warmup && showWarmup && <Warmup steps={ex.warmup} load={ex.load} single={ex.kind === "single"} />}
       {showTechnique &&
         (illustration?.video ? (
           <TechniqueVideo
@@ -856,7 +1035,6 @@ function ExerciseCard({
         ) : (
           move && <TechniqueFigure move={move} name={ex.name} />
         ))}
-      {ex.warmup && showWarmup && <Warmup steps={ex.warmup} load={ex.load} single={ex.kind === "single"} />}
       {videoLift && showVideo && (
         <VideoCheck target={{ session_key: session.key, ex_index: ex.index, lift: videoLift, label: ex.name }} />
       )}
@@ -878,7 +1056,7 @@ function ExerciseCard({
             .join(", ")}
         </p>
       )}
-      <div className="log">
+      <div className={ex.kind === "single" ? "log nreps" : "log"}>
         <label htmlFor={`kg-${id}`}>
           kg
           <input
@@ -921,12 +1099,12 @@ function ExerciseCard({
           type="button"
           className={ex.entry.done ? "donebtn on" : "donebtn"}
           aria-pressed={ex.entry.done}
+          aria-label={`Odhacz: ${ex.name}`}
           onClick={() => entry.apply((e) => toggledDone(e, ex))}
         >
           <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={3}>
             <path d="M5 12.5l4.5 4.5L19 7" strokeLinecap="round" strokeLinejoin="round" />
           </svg>
-          {ex.entry.done ? "Zrobione" : "Odhacz"}
         </button>
       </div>
       {entry.invalid ? (
