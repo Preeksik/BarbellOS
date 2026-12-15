@@ -11,11 +11,15 @@ from app.core.exercise_catalog import BY_KEY, CATALOG, EQUIPMENT, INJURIES, cata
 from app.core.plan_builder import (
     ARCHETYPES,
     GOALS,
+    MIN_SETS,
     SLOTS,
     BuilderAnswers,
+    Item,
+    _fit,
     build_preset,
     choose_archetype,
     compute_constraints,
+    day_minutes,
 )
 
 START = dt.date(2026, 12, 21)
@@ -52,6 +56,11 @@ def check(result, a: BuilderAnswers) -> None:
     season = s.build_season(plan, None, None)
     assert len(season) == a.weeks
     assert all(len(w.sessions) == a.days_per_week for w in season)
+    # Treningi tygodnia mieszczą się w jego 7 dniach od startu, po kolei.
+    for i, week in enumerate(season):
+        first = a.start_date + dt.timedelta(days=7 * i)
+        dates = [slot.date for slot in week.sessions]
+        assert dates == sorted(dates) and first <= dates[0] and dates[-1] < first + dt.timedelta(7)
     for week in range(a.weeks):
         for _, item, ex in exercises(plan, week):
             assert ex.equipment in EQUIPMENT[: EQUIPMENT.index(a.equipment) + 1], ex.key
@@ -240,3 +249,81 @@ def test_generated_plan_works_with_progression():
     assert sum(g.planned for g in volume[0].groups) == total_sets(plan)
     rules = [r["title"] for r in plan["notes"]["rules"]]
     assert rules == ["Dlaczego taki plan", "Podwójna progresja", "Skala RPE", "Zły dzień i przerwy"]
+
+
+# ---------------------------------------------------------------- poprawki po przeglądzie
+
+
+WEDNESDAY, SUNDAY = dt.date(2026, 12, 16), dt.date(2026, 12, 20)
+
+
+def session_dates(plan: dict) -> list[dt.date]:
+    return [slot.date for week in s.build_season(plan, None, None) for slot in week.sessions]
+
+
+@pytest.mark.parametrize("start", [WEDNESDAY, SUNDAY])
+def test_start_midweek_keeps_preferred_weekdays(start):
+    """Start w środę albo niedzielę: treningi nadal w Pn/Śr/Pt, nic przed datą startu."""
+    a = answers(days_per_week=3, preferred_weekdays=(0, 2, 4), start_date=start)
+    plan = build_preset(a).plan
+    dates = session_dates(plan)
+    assert {d.weekday() for d in dates} == {0, 2, 4}
+    assert min(dates) >= start
+    week1 = plan["weeks"][0]["days"]
+    assert [d["code"] for d in week1] == ["A", "B", "C"]
+    # Pierwszy trening po starcie to pierwszy dzień planu: kod zgadza się z tytułem.
+    assert week1[0]["title"] == "Całe ciało A"
+    assert [d["day_offset"] for d in week1] == sorted(d["day_offset"] for d in week1)
+
+
+@pytest.mark.parametrize("start", [WEDNESDAY, SUNDAY])
+def test_start_midweek_still_avoids_other_sport(start):
+    """Dni innego sportu to dni tygodnia: start w innym dniu nie przesuwa na nie siłowni."""
+    sport = {"other_sport": "team_sport", "other_sport_sessions": 2, "other_sport_weekdays": (2, 5)}
+    monday = build_preset(answers(**sport)).plan
+    a = answers(**sport, start_date=start)
+    plan = build_preset(a).plan
+    dates = session_dates(plan)
+    assert not {d.weekday() for d in dates} & {2, 5}
+    assert {d.weekday() for d in dates} == {d.weekday() for d in session_dates(monday)}
+    assert min(dates) >= start
+    for week in s.build_season(plan, None, None):
+        for slot in week.sessions:
+            heavy = any(
+                e["tier"] == "main" and e["name"] in HEAVY_LEG_NAMES for e in slot.day["exercises"]
+            )
+            assert not (heavy and (slot.date.weekday() + 1) % 7 in {2, 5}), slot.day["title"]
+
+
+def test_fit_lowers_priority_accessory_before_dropping_it():
+    """Lekko za długi dzień: akcesorium spoza priorytetu wypada, priorytetowe traci serie."""
+    squat, bench = BY_KEY["barbell_back_squat"], BY_KEY["bench_press"]
+    lateral, curl = BY_KEY["db_lateral_raise"], BY_KEY["db_curl"]
+    items = [
+        Item(squat, "squat", "main", 5),
+        Item(bench, "bench", "main", 5),
+        Item(lateral, "lateral", "accessory", 5, priority=True),
+        Item(curl, "biceps", "accessory", 2),
+    ]
+    assert day_minutes(items, "hypertrophy", 45) > 45
+    _fit(items, "hypertrophy", 45)
+    assert [i.exercise.key for i in items] == ["barbell_back_squat", "bench_press", lateral.key]
+    assert items[2].sets == MIN_SETS
+    assert [i.sets for i in items[:2]] == [5, 5]
+    assert day_minutes(items, "hypertrophy", 45) <= 45
+
+
+def test_day_minutes_are_estimates_not_budget():
+    """Czas dnia w planie to szacunek z serii (także w rozładowaniu), zgodny z podsumowaniem."""
+    a = answers(goal="fat_loss", experience="beginner", days_per_week=3, session_minutes=90)
+    result = build_preset(a)
+    weeks = result.plan["weeks"]
+    base = [d["minutes"] for d in weeks[0]["days"]]
+    assert sorted(base) == sorted(result.day_minutes)
+    assert max(base) == result.summary.est_minutes < 90
+    deload = weeks[-1]
+    assert deload["block"] == "deload"
+    for normal, light in zip(weeks[0]["days"], deload["days"], strict=True):
+        assert light["minutes"] < normal["minutes"]
+        sets = sum(e["sets"] for e in light["exercises"])
+        assert sets < sum(e["sets"] for e in normal["exercises"])

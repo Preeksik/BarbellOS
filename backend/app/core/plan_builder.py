@@ -771,18 +771,22 @@ def _fit(items: list[Item], goal: str, budget: int) -> bool:
             if item.role == role and item.sets > MIN_SETS and not (skip_priority and item.priority):
                 item.sets = MIN_SETS
 
-    def drop(role: str, keep: int = 0) -> None:
+    def drop(role: str, keep: int = 0, skip_priority: bool = False) -> None:
         order = sorted(
-            (i for i in items if i.role == role), key=lambda i: (i.priority, -items.index(i))
+            (i for i in items if i.role == role and not (skip_priority and i.priority)),
+            key=lambda i: (i.priority, -items.index(i)),
         )
         for item in order:
             if not over() or sum(i.role == role for i in items) <= keep:
                 return
             items.remove(item)
 
+    # Akcesoria spoza priorytetu: mniej serii, potem wypadają. Priorytetowe najpierw tracą
+    # serie, a wypadają dopiero, gdy to nie wystarczy.
     lower("accessory", skip_priority=True)
-    drop("accessory")
+    drop("accessory", skip_priority=True)
     lower("accessory", skip_priority=False)
+    drop("accessory")
     lower("secondary", skip_priority=False)
     drop("secondary")
     touched = over()
@@ -805,13 +809,24 @@ def _schedule(
     """
     n = answers.days_per_week
     sport = set(constraints.avoid_weekdays)
+    start = answers.start_date.weekday()
+
+    def from_start(days: Sequence[int]) -> tuple[int, ...]:
+        # Dni w kolejności od daty startu: pierwszy trening po starcie dostaje pierwszy dzień
+        # planu (przy remisie kar wygrywa przesunięcie 0), więc kody A, B… zgadzają się z tytułami.
+        return tuple(sorted(days, key=lambda d: (d - start) % 7))
+
     chosen = constraints.training_weekdays
     if chosen is not None and len(chosen) != n:
         report.warn(
             f"Wybrano {len(chosen)} dni tygodnia przy {n} treningach: dni ułożono automatycznie."
         )
         chosen = None
-    pools = [chosen] if chosen else [tuple(c) for c in itertools.combinations(range(7), n)]
+    pools = (
+        [from_start(chosen)]
+        if chosen
+        else [from_start(c) for c in itertools.combinations(range(7), n)]
+    )
     default = set(DEFAULT_WEEKDAYS[n])
     best: tuple[float, tuple[int, ...], int] | None = None
     for days in pools:
@@ -1018,19 +1033,28 @@ def build_preset(answers: BuilderAnswers) -> BuildResult:
             + ("każdego bloku (6. i 12.)." if len(deloads) > 1 else f"bloku ({answers.weeks}.).")
         )
 
+    # season.py liczy datę jako start_date + day_offset: przesunięcie od dnia startu, nie numer
+    # dnia tygodnia. Dni po kolei od startu, więc w 1. tygodniu nic nie wypada przed startem.
+    start_weekday = answers.start_date.weekday()
+    offsets = sorted(
+        (((weekday - start_weekday) % 7, template) for weekday, template in schedule),
+        key=lambda pair: pair[0],
+    )
     weeks = []
     for n in range(1, answers.weeks + 1):
         deload = n in deloads
         block = "deload" if deload else ("b2" if answers.weeks == 12 and n > 6 else "b1")
         week_days = []
-        for position, (weekday, template) in enumerate(schedule):
+        for position, (offset, template) in enumerate(offsets):
             items = days[template_index[id(template)]]
+            timed = [replace(i, sets=_deload_sets(i.sets)) for i in items] if deload else items
             week_days.append(
                 {
                     "code": DAY_CODES[position],
                     "title": template.title,
-                    "minutes": answers.session_minutes,
-                    "day_offset": weekday,
+                    # Szacunek z serii tego tygodnia (nagłówek sesji, cel płynów), nie budżet.
+                    "minutes": round(day_minutes(timed, answers.goal, answers.session_minutes)),
+                    "day_offset": offset,
                     "exercises": [_item(i, constraints, deload) for i in items],
                 }
             )
@@ -1080,9 +1104,13 @@ def build_preset(answers: BuilderAnswers) -> BuildResult:
     return BuildResult(plan, summary, tuple(report.warnings), minutes)
 
 
+def _deload_sets(sets: int) -> int:
+    return max(1, round(sets * 0.6))
+
+
 def _item(item: Item, constraints: Constraints, deload: bool) -> dict:
     role_index = ROLES.index(item.role)
-    sets = max(1, round(item.sets * 0.6)) if deload else item.sets
+    sets = _deload_sets(item.sets) if deload else item.sets
     out = {
         "name": item.exercise.name,
         "kind": "acc",
