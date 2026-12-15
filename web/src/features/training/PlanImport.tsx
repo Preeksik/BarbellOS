@@ -16,11 +16,14 @@ export const PLAN_WRITES_WAITING =
 export function PlanImport({
   first = false,
   inline = false,
+  label = "Wczytaj plan z pliku",
   onImported,
 }: {
   first?: boolean;
   /** W Profilu: bez własnej karty i od razu otwarte. */
   inline?: boolean;
+  /** Tekst linku, gdy import jest zwinięty. */
+  label?: string;
   /** Po udanym imporcie: np. powrót Treningu do sesji i zamknięcie listy planów. */
   onImported?: () => void;
 }) {
@@ -39,9 +42,11 @@ export function PlanImport({
         parsed && typeof parsed === "object" && "plan" in parsed ? parsed : { plan: parsed };
       return api.put<TrainingImportResult>("/api/training/plan", body);
     },
+    // Najpierw widok wraca do sesji (wybór tygodnia ze starego planu znika), potem jeden
+    // reset pamięci. Odwrotnie Trening przez chwilę pytałby o tydzień, którego nie ma.
     onSuccess: async () => {
-      await resetAfterPlanChange(queryClient);
       onImported?.();
+      await resetAfterPlanChange(queryClient);
     },
   });
 
@@ -54,7 +59,7 @@ export function PlanImport({
   if (!open) {
     return (
       <button type="button" className="link" onClick={() => setOpen(true)}>
-        Wczytaj plan z pliku
+        {label}
       </button>
     );
   }

@@ -10,7 +10,16 @@ import { PLAN_WRITES_WAITING, PlanImport } from "./PlanImport";
  * przełączenie aktywnego i archiwum. Wymaga sieci (jak import planu), więc nie idzie
  * przez kolejkę offline. Dzienniki planów zostają w bazie przy każdej zmianie.
  */
-export function PlanSwitcher({ name, onSwitched }: { name: string; onSwitched: () => void }) {
+export function PlanSwitcher({
+  name,
+  onSwitched,
+  onNewPlan,
+}: {
+  name: string;
+  onSwitched: () => void;
+  /** „+ Nowy plan”: kreator (etap 7, krok 2). */
+  onNewPlan: () => void;
+}) {
   const queryClient = useQueryClient();
   const [open, setOpen] = useState(false);
   const plans = useQuery({
@@ -21,11 +30,15 @@ export function PlanSwitcher({ name, onSwitched }: { name: string; onSwitched: (
   // Wpisy treningu i analizy wideo w kolejce trafiają do aktywnego planu: zmiana planu
   // (przełączenie, archiwum, import) czeka, aż dotrą na serwer.
   const pending = useIsMutating(PLAN_WRITES_FILTER);
-  // Wspólne zakończenie zmiany planu: lista się zamyka, pamięć odświeża, Trening wraca do sesji.
-  const after = async () => {
+  // Wspólne zakończenie zmiany planu: lista się zamyka, Trening wraca do sesji, pamięć się
+  // odświeża. Import sam robi reset, więc dostaje tylko pierwsze dwa kroki.
+  const close = () => {
     setOpen(false);
-    await resetAfterPlanChange(queryClient);
     onSwitched();
+  };
+  const after = async () => {
+    close();
+    await resetAfterPlanChange(queryClient);
   };
   const activate = useMutation<void, Error, number>({
     mutationFn: (id) => api.put<void>(`/api/training/plans/${id}/activate`),
@@ -95,8 +108,18 @@ export function PlanSwitcher({ name, onSwitched }: { name: string; onSwitched: (
           )}
           {pending > 0 && <p className="muted">{PLAN_WRITES_WAITING}</p>}
           {error && <p className="error">{error.message}</p>}
-          {/* Krok 2 etapu 7: tu dojdzie „+ Nowy plan" (kwestionariusz i gotowe plany). */}
-          <PlanImport onImported={after} />
+          <button
+            type="button"
+            className="plannew"
+            disabled={busy || pending > 0}
+            onClick={() => {
+              setOpen(false);
+              onNewPlan();
+            }}
+          >
+            + Nowy plan
+          </button>
+          <PlanImport onImported={close} />
         </div>
       )}
     </div>

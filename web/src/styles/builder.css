@@ -1,0 +1,595 @@
+/* ---------- etap 7, krok 2: kreator planu (15.12.2026) ---------- */
+/*
+ * Tylko tokeny z styles.css: zielony (talerz 10 kg) dla gotowych planów i akcji,
+ * fiolet dla AI. Wybór to zielony pierścień na kafelku albo zielone wypełnienie liczby.
+ * Wszystkie klasy zaczynają się od „b”, żeby nie trafić w klasy innych ekranów.
+ */
+
+.builder {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.bhead {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  min-height: 44px;
+}
+
+.bhead h2,
+.bstitle {
+  margin: 0;
+  font-family: var(--font-display);
+  font-size: 1.75rem;
+  font-weight: 600;
+  line-height: 1.1;
+}
+
+button.bclose {
+  align-self: center;
+  min-height: 44px;
+  padding: 0 2px 0 12px;
+}
+
+.blead {
+  margin: -6px 0 0;
+}
+
+/* ---------- start: wybór metody ---------- */
+
+.bmethods {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.bmethod {
+  display: flex;
+  align-items: flex-start;
+  justify-content: flex-start;
+  gap: 14px;
+  width: 100%;
+  padding: 16px;
+  border: 0;
+  border-radius: var(--radius-card);
+  background: var(--surface);
+  color: var(--text);
+  text-align: left;
+}
+
+button.bmethod.bpreset {
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--green) 40%, transparent);
+}
+
+.bicon {
+  flex: 0 0 40px;
+  width: 40px;
+  height: 40px;
+  padding: 8px;
+  border-radius: var(--radius);
+}
+
+.bmethod.bpreset .bicon {
+  background: color-mix(in srgb, var(--green) 18%, var(--surface));
+  color: var(--green);
+}
+
+.bmethod.bai .bicon {
+  background: color-mix(in srgb, var(--ai) 18%, var(--surface));
+  color: var(--ai);
+}
+
+.bmethod.bown .bicon {
+  background: var(--surface-2);
+  color: var(--muted);
+}
+
+.btext {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+}
+
+.btitle {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  font-size: 1.05rem;
+  font-weight: 600;
+  line-height: 1.25;
+}
+
+.bdesc {
+  color: var(--muted);
+  font-size: 0.88rem;
+  font-weight: 400;
+  line-height: 1.4;
+}
+
+.bmethod[aria-disabled="true"] .btitle {
+  color: var(--muted);
+}
+
+.bsoon {
+  padding: 1px 7px;
+  border-radius: 6px;
+  background: var(--surface-2);
+  color: var(--muted);
+  font-size: 0.75rem;
+  font-weight: 700;
+}
+
+.bmethod.bai .bsoon {
+  background: color-mix(in srgb, var(--ai) 18%, var(--surface));
+  color: var(--ai);
+}
+
+/* ---------- kwestionariusz ---------- */
+
+.bsteps {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+}
+
+.bdots {
+  display: flex;
+  gap: 5px;
+}
+
+.bdot {
+  width: 8px;
+  height: 8px;
+  border-radius: 4px;
+  background: var(--surface-2);
+}
+
+.bdot.past {
+  background: color-mix(in srgb, var(--green) 55%, var(--surface-2));
+}
+
+.bdot.cur {
+  width: 22px;
+  background: var(--green);
+  box-shadow: 0 0 var(--glow) color-mix(in srgb, var(--green) 70%, transparent);
+}
+
+.bstepno {
+  color: var(--muted);
+  font-size: 0.85rem;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
+.bstitle {
+  margin-top: -4px;
+}
+
+.bhint {
+  margin: -6px 0 0;
+  color: var(--muted);
+  font-size: 0.85rem;
+}
+
+.bgroup {
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.bglabel {
+  display: block;
+  margin-bottom: 8px;
+  padding: 0;
+  color: var(--text);
+  font-size: 0.95rem;
+  font-weight: 600;
+}
+
+.bgnote {
+  margin: 8px 0 0;
+  color: var(--muted);
+  font-size: 0.82rem;
+  font-weight: 400;
+  line-height: 1.4;
+}
+
+.btiles {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.btiles.bwide {
+  grid-template-columns: minmax(0, 1fr);
+}
+
+.btiles.bcompact {
+  display: flex;
+  flex-wrap: wrap;
+}
+
+button.btile {
+  flex-direction: column;
+  align-items: flex-start;
+  justify-content: center;
+  gap: 2px;
+  min-width: 0;
+  min-height: 64px;
+  padding: 10px 14px;
+  border: 0;
+  background: var(--surface);
+  text-align: left;
+}
+
+.btiles.bcompact button.btile {
+  flex: 1 0 auto;
+  min-height: 44px;
+}
+
+button.btile[aria-pressed="true"],
+button.bchip[aria-pressed="true"],
+button.bwd[aria-pressed="true"] {
+  background: var(--segment);
+  box-shadow: inset 0 0 0 2px var(--green);
+}
+
+.btlabel {
+  font-size: 0.98rem;
+  font-weight: 600;
+  line-height: 1.2;
+}
+
+.bthint {
+  color: var(--muted);
+  font-size: 0.8rem;
+  font-weight: 400;
+  line-height: 1.25;
+}
+
+/* Jedna liczba z kilku: wybrana ma pełne zielone tło. */
+.bnums {
+  display: flex;
+  gap: 6px;
+}
+
+button.bnum {
+  flex: 1 1 0;
+  gap: 3px;
+  min-width: 0;
+  min-height: 48px;
+  padding: 0 4px;
+  border: 0;
+  background: var(--surface);
+  font-family: var(--font-display);
+  font-size: 1.3rem;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
+button.bnum small {
+  color: var(--muted);
+  font-family: var(--font-body);
+  font-size: 0.72rem;
+  font-weight: 500;
+}
+
+button.bnum[aria-pressed="true"] {
+  background: var(--green);
+  color: var(--on-chalk);
+  box-shadow: 0 0 var(--glow) color-mix(in srgb, var(--green) 45%, transparent);
+}
+
+button.bnum[aria-pressed="true"] small {
+  color: var(--on-chalk);
+}
+
+.bweek {
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  gap: 4px;
+}
+
+button.bwd {
+  min-width: 0;
+  min-height: 44px;
+  padding: 0;
+  border: 0;
+  background: var(--surface);
+  color: var(--muted);
+  font-size: 0.85rem;
+  font-weight: 600;
+}
+
+button.bwd[aria-pressed="true"] {
+  color: var(--text);
+}
+
+.bchips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+button.bchip {
+  min-height: 44px;
+  padding: 0 16px;
+  border: 0;
+  border-radius: 999px;
+  background: var(--surface);
+  font-size: 0.92rem;
+}
+
+.bnotes,
+.bdate,
+.bname {
+  gap: 0;
+}
+
+.bnotes textarea {
+  width: 100%;
+  min-height: 88px;
+  padding: 10px 14px;
+  border-radius: var(--radius);
+  color: var(--text);
+  font: inherit;
+  resize: vertical;
+}
+
+.bdate input,
+.bname input {
+  width: 100%;
+}
+
+.bname input {
+  font-family: var(--font-display);
+  font-size: 1.3rem;
+  font-weight: 600;
+}
+
+/* Przyciski kroku przyklejone do dołu przewijanego ekranu. Ujemne przesunięcie i margines
+   zakrywają dolny odstęp <main> (24 px), żeby treść nie prześwitywała pod przyciskami. */
+.bfoot {
+  position: sticky;
+  bottom: -24px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-top: 4px;
+  margin-bottom: -24px;
+  padding: 20px 0 28px;
+  background: linear-gradient(to bottom, transparent, var(--bg) 20px);
+}
+
+.bfoot p {
+  margin: 0;
+  font-size: 0.88rem;
+}
+
+.bwarn {
+  color: var(--warn);
+}
+
+.bactions {
+  display: flex;
+  gap: 8px;
+}
+
+button.bback {
+  flex: 0 0 auto;
+  min-height: 50px;
+}
+
+button.bgo {
+  flex: 1;
+  min-height: 50px;
+  border: 0;
+  background: var(--green);
+  color: var(--on-chalk);
+  font-weight: 600;
+}
+
+/* ---------- podgląd ---------- */
+
+.bsum {
+  padding: 16px;
+  border-radius: var(--radius-card);
+  background: var(--surface);
+}
+
+.bsplit {
+  margin: 0 0 10px;
+  font-weight: 600;
+}
+
+.bstats {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+  margin: 0;
+}
+
+.bstats div {
+  display: flex;
+  flex-direction: column-reverse;
+}
+
+.bstats dt {
+  color: var(--muted);
+  font-size: 0.78rem;
+}
+
+.bstats dd {
+  margin: 0;
+  font-family: var(--font-display);
+  font-size: 1.9rem;
+  font-weight: 600;
+  line-height: 1.05;
+  font-variant-numeric: tabular-nums;
+}
+
+.bstats dd small {
+  margin-left: 2px;
+  color: var(--muted);
+  font-family: var(--font-body);
+  font-size: 0.8rem;
+  font-weight: 500;
+}
+
+.bblock h3 {
+  margin: 0 0 8px;
+  font-size: 0.95rem;
+  font-weight: 600;
+}
+
+.badapt,
+.bwarns,
+.bsets,
+.bexes {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.badapt li,
+.bwarns li {
+  position: relative;
+  padding: 3px 0 3px 16px;
+  font-size: 0.9rem;
+  line-height: 1.4;
+}
+
+.badapt li::before,
+.bwarns li::before {
+  content: "";
+  position: absolute;
+  top: 0.75em;
+  left: 2px;
+  width: 6px;
+  height: 6px;
+  border-radius: 3px;
+  background: var(--green);
+}
+
+.bwarns li::before {
+  background: var(--warn);
+}
+
+.bsets li {
+  display: grid;
+  grid-template-columns: minmax(5.5rem, 7.5rem) minmax(0, 1fr) 2rem;
+  align-items: center;
+  gap: 12px;
+  padding: 6px 0;
+}
+
+.bsetname {
+  overflow: hidden;
+  font-size: 0.92rem;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.bsetbar > div {
+  --bar-color: var(--text);
+}
+
+.bsetnum {
+  font-family: var(--font-display);
+  font-size: 1.1rem;
+  font-weight: 600;
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+
+.bdays {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.bday {
+  border-radius: var(--radius);
+  background: var(--surface);
+}
+
+.bday summary {
+  display: grid;
+  grid-template-columns: 2rem minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 10px;
+  min-height: 52px;
+  padding: 6px 14px;
+  cursor: pointer;
+  list-style: none;
+}
+
+.bday summary::-webkit-details-marker {
+  display: none;
+}
+
+.bday summary:focus-visible {
+  outline: 2px solid var(--text);
+  outline-offset: 2px;
+  border-radius: var(--radius);
+}
+
+.bdaywd {
+  color: var(--green);
+  font-family: var(--font-display);
+  font-size: 1.05rem;
+  font-weight: 600;
+}
+
+.bdaytitle {
+  overflow: hidden;
+  color: var(--text);
+  font-weight: 600;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.bdaymeta {
+  color: var(--muted);
+  font-size: 0.8rem;
+  white-space: nowrap;
+}
+
+.bexes {
+  padding: 0 14px 8px;
+}
+
+.bexes li {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 8px 0;
+  border-top: 1px solid var(--line);
+}
+
+.bexname {
+  min-width: 0;
+  font-size: 0.92rem;
+}
+
+.bexdose {
+  flex: 0 0 auto;
+  font-size: 0.9rem;
+  font-weight: 600;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+
+.bexdose small {
+  color: var(--muted);
+  font-size: 0.78rem;
+  font-weight: 500;
+}

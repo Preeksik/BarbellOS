@@ -49,6 +49,7 @@ import {
 import { MaxesView } from "./MaxesView";
 import { PlanImport } from "./PlanImport";
 import { PlanSwitcher } from "./PlanSwitcher";
+import { PlanBuilder } from "./builder/PlanBuilder";
 import { ProgressView } from "./ProgressView";
 import { NoteSections } from "./Notes";
 import { SeasonList } from "./SeasonList";
@@ -113,6 +114,8 @@ export function TrainingPage() {
   const [view, setView] = useState<View>("session");
   const [resultView, setResultView] = useState<ResultView>("maxes");
   const [moreView, setMoreView] = useState<MoreView>("rules");
+  // Kreator nowego planu zamiast Treningu (etap 7, krok 2): stan, nie adres (zasada 11).
+  const [builderOpen, setBuilderOpen] = useState(false);
   const data = season.data;
   const position = picked ?? (data?.position ? { week: data.position.week, day: data.position.day } : null);
   // Zawsze tydzień tego planu, także zaraz po zmianie na krótszy (zanim wybór się wyczyści).
@@ -134,6 +137,12 @@ export function TrainingPage() {
     }
   }, [data, weekIndex, queryClient]);
 
+  // Po zmianie, imporcie albo archiwizacji planu: wybór tygodnia z poprzedniego planu znika.
+  const resetView = () => {
+    setPicked(null);
+    setView("session");
+  };
+
   if (!data) {
     return (
       <section className="card">
@@ -147,18 +156,24 @@ export function TrainingPage() {
       </section>
     );
   }
-  if (!data.plan_name || !position) return <PlanImport first />;
+  if (!data.plan_name || !position) return <PlanBuilder first onDone={resetView} />;
+  if (builderOpen) {
+    return (
+      <PlanBuilder
+        onClose={() => setBuilderOpen(false)}
+        onDone={() => {
+          setBuilderOpen(false);
+          resetView();
+        }}
+      />
+    );
+  }
 
   const general = data.mode === "general";
   const views: readonly { id: View; label: string }[] = general ? GENERAL_VIEWS : VIEWS;
   // Po zmianie planu widok spoza jego zestawu wraca do sesji.
   const shown: View = views.some((v) => v.id === view) ? view : "session";
   const atSuggested = !picked || (data.position && picked.week === data.position.week && picked.day === data.position.day);
-  // Po zmianie, imporcie albo archiwizacji planu: wybór tygodnia z poprzedniego planu znika.
-  const resetView = () => {
-    setPicked(null);
-    setView("session");
-  };
   const goWeek = (i: number) => {
     setPicked({ week: i, day: 0 });
     setView("session");
@@ -166,7 +181,7 @@ export function TrainingPage() {
 
   return (
     <>
-      <PlanSwitcher name={data.plan_name} onSwitched={resetView} />
+      <PlanSwitcher name={data.plan_name} onSwitched={resetView} onNewPlan={() => setBuilderOpen(true)} />
       <Segments name="training-view" label="Widok treningu" options={views} value={shown} onChange={setView} />
 
       {shown === "session" &&

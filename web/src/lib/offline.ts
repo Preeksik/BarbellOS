@@ -950,6 +950,10 @@ export function pendingPlanWrites(client: QueryClient = queryClient): number {
  */
 export async function resetAfterPlanChange(client: QueryClient = queryClient): Promise<void> {
   const dependent = [["coach"], WEIGHT_KEY, MEET_WEEK_KEY, ["fluid-goal"], TECHNIQUE_RESULTS_KEY];
+  // Tygodnie najpierw znikają bez ponownego pobrania: reset odświeżyłby otwarty tydzień pod
+  // indeksem z poprzedniego planu (w nowym może go nie być). Właściwy tydzień pobierze się
+  // po wczytaniu nowego sezonu.
+  client.removeQueries({ queryKey: ["training", "week"] });
   await Promise.all([
     client.resetQueries({ queryKey: ["training"] }),
     ...dependent.map((queryKey) => client.invalidateQueries({ queryKey })),

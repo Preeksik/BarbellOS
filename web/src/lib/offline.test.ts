@@ -1,5 +1,5 @@
-import { QueryClient } from "@tanstack/react-query";
-import { describe, expect, it } from "vitest";
+import { QueryClient, QueryObserver } from "@tanstack/react-query";
+import { describe, expect, it, vi } from "vitest";
 import type { TechniqueResult, TrainingWeek } from "./api";
 import {
   GC_TIME_MS,
@@ -94,6 +94,21 @@ describe("zmiana aktywnego planu (etap 7)", () => {
     }
     // Dziennik jedzenia nie zależy od planu.
     expect(client.getQueryState(keys.diary)?.isInvalidated).toBe(false);
+  });
+
+  it("nie pobiera otwartego tygodnia pod indeksem z poprzedniego planu", async () => {
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    const fetchWeek = vi.fn(async () => ({ stary: "plan" }));
+    const observer = new QueryObserver(client, { queryKey: ["training", "week", 8], queryFn: fetchWeek });
+    const stop = observer.subscribe(() => {});
+    await vi.waitFor(() => expect(fetchWeek).toHaveBeenCalledTimes(1));
+
+    await resetAfterPlanChange(client);
+
+    // Tydzień 8 mógłby nie istnieć w nowym planie (404); pobierze się dopiero właściwy.
+    expect(fetchWeek).toHaveBeenCalledTimes(1);
+    expect(client.getQueryData(["training", "week", 8])).toBeUndefined();
+    stop();
   });
 
   it("zapisy treningu i analiz wideo blokują zmianę planu, inne nie", () => {

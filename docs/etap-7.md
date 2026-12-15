@@ -1,6 +1,6 @@
 # Etap 7: Trening dla każdego
 
-Specyfikacja: `docs/DOKUMENTACJA.md`, rozdział 5 (5.8 „Wiele planów i tryb ogólny”).
+Specyfikacja: `docs/DOKUMENTACJA.md`, rozdział 5 (5.8 „Wiele planów i tryb ogólny”, 5.9 „Kreator planu”).
 
 Cel: zakładka Trening przestaje być tylko trackerem planu AMP 2027. Użytkownik może mieć kilka planów (np. plan trójbojowy i plan ogólny na redukcję), przełączać aktywny i prowadzić plan bez zawodów, maksów treningowych i podejść. Kierunek z wizji produktu: asystent zdrowia także dla osób, które nie startują w trójboju.
 
@@ -9,7 +9,7 @@ Krok 1A (wygląd OLED Treningu, 14.12.2026) był przed tym etapem.
 | Krok | Zakres | Stan |
 |---|---|---|
 | 1B | Wiele planów w bazie (aktywny, zapisane, archiwum), tryb `general` bez zawodów i TM, podpowiedź progresji, objętość tygodnia na partie i rekordy ćwiczeń, przełącznik planu i widok „Postęp” | kod gotowy 14.12.2026; sprawdzony w Chrome na zmyślonych danych, nie na iPhonie |
-| 2 | Kwestionariusz (cel, staż, dni w tygodniu, sprzęt, ograniczenia) i gotowe plany ogólne w repo (`source = "preset"`), „+ Nowy plan” w przełączniku | do zrobienia |
+| 2 | Kreator: wybór metody, kwestionariusz w 4 krokach z podpowiedziami z Profilu, deterministyczny silnik gotowych planów ogólnych bez AI (`source = "preset"`), podgląd i zapis, „+ Nowy plan” w przełączniku | kod gotowy 15.12.2026; sprawdzony w Chrome (390×844) na pustej bazie, nie na iPhonie |
 | 3 | AI: szkic planu z kwestionariusza (`source = "ai"`); model zwraca strukturę zgodną ze schematem, liczby (serie, zakresy, progresję) sprawdza i poprawia kod; plan zatwierdza użytkownik | do zrobienia |
 
 ## Krok 1B: wiele planów i tryb general
@@ -34,3 +34,23 @@ Zmiana aktywnego planu i archiwizacja wymagają sieci (jak import pliku): po prz
 7. Pigułka planu → „Archiwizuj” przy planie ogólnym: znika z listy, plan AMP zostaje aktywny.
 8. Otwórz Tydzień 9 planu AMP i wgraj z listy planów krótszy plan ogólny: lista się zamyka, Trening pokazuje sesję nowego planu (bez błędu i bez starego tygodnia).
 9. Przełącz z planu ogólnego na AMP i otwórz Coacha, Zdrowie → Waga na start i Dietę → Płyny: pokazują dane planu AMP (zawody, tydzień startowy, cel płynów z treningu AMP).
+
+## Krok 2: kreator planu z gotowych schematów
+
+1. **Katalog ćwiczeń** (`core/exercise_catalog.py`, 83 ćwiczenia): nazwa, partia, wzorzec ruchu, wymagany sprzęt, ograniczenia, przy których odpada, krok ciężaru, czy wielostawowe, wskazówka techniki.
+2. **Silnik** (`core/plan_builder.py`, czysty, bez AI): 11 układów (FBW 2×/3×, Góra / Dół 4×, Push / Pull 4×, PPL + Góra / Dół 5×, PPL 6×, Powerbuilding 4×, Siła SBD 3×/4×, Siła pod inny sport 2×/3×), serie skalowane stażem, celem, innym sportem i priorytetem, przycinanie do czasu sesji (najpierw akcesoria), zamienniki przy sprzęcie i ograniczeniach z ostrzeżeniem, dni tygodnia z dala od innego sportu, rozładowanie przy 8 i 12 tygodniach, zasady planu. Testy: macierz celów × dni × sprzętu × ograniczeń, każdy plan przechodzi `plan_errors` i `build_season`.
+3. **API:** `POST /api/training/builder/preset/preview` (podgląd, nic nie zapisuje) i `POST /api/training/builder/commit` (zawsze nowy aktywny plan, unikalna nazwa z „(2)”).
+4. **Frontend** (`web/src/features/training/builder/`, style w `web/src/styles/builder.css`): ekran wyboru metody (gotowe działa, AI i własny „Wkrótce”, import pliku), kwestionariusz w stanie komponentu (adres się nie zmienia), podgląd z nazwą, dopasowaniami, ostrzeżeniami, seriami na partię i dniami pierwszego tygodnia. Kreator jest na pustym Treningu i pod „+ Nowy plan” w liście planów.
+5. **Poprawka:** po zmianie planu (import, przełączenie, kreator) Trening nie pyta już o tydzień pod indeksem poprzedniego planu (przejściowe 404): `resetAfterPlanChange` najpierw usuwa tygodnie z pamięci, a widok wraca do sesji przed odświeżeniem.
+
+## Co sprawdzić na iPhonie (krok 2)
+
+1. „Nowa wersja aplikacji” → Trening → pigułka planu: pod listą jest zielone „+ Nowy plan”. Stuknij: ekran „Nowy plan” z trzema kartami i linkiem „Wczytaj plan z pliku JSON”. Karty „Ułóż z AI” i „Ułożę sam” nie reagują.
+2. „Dopasuj z gotowych”: krok 1 z 4, napis „Podpowiedziane z Profilu — możesz zmienić”, a cel, liczba i długość treningów zgadzają się z Profilem. Przejdź wszystkie kroki: nic nie wychodzi poza ekran w poziomie, przyciski „Wstecz” / „Dalej” są zawsze widoczne na dole i nic nie prześwituje pod nimi.
+3. W kroku 2 zaznacz 2 dni przy 3 treningach: „Dalej” jest wyłączone z żółtym komunikatem; odznacz albo dobierz trzeci dzień. Wybierz inny sport i jego dni.
+4. W kroku 4 stuknij datę startu: otwiera się systemowy wybór daty iOS, wybrana data zostaje.
+5. „Pokaż plan”: podgląd z nazwą, liczbami, „Co dopasowaliśmy”, paskami serii i dniami do rozwinięcia. „Zmień odpowiedzi” wraca z zachowanymi odpowiedziami.
+6. Zmień nazwę i „Zapisz i aktywuj plan”: Trening pokazuje sesję nowego planu bez błędu, pigułka ma nową nazwę, poprzedni plan jest na liście z dziennikiem. Profil się nie zmienił.
+7. Odhacz ćwiczenie w trybie samolotowym, otwórz pigułkę: „+ Nowy plan” jest wyłączony; w podglądzie kreatora „Zapisz i aktywuj plan” też, z komunikatem o czekających zapisach. Po włączeniu sieci wszystko działa.
+8. W trybie samolotowym „Pokaż plan” od razu pokazuje „Brak połączenia z serwerem.” (nic nie czeka w tle), a aplikacja nie pyta ponownie o kamerę przy przechodzeniu między krokami (adres się nie zmienia).
+9. Na pustej bazie Trening od razu pokazuje „Ułóż pierwszy plan”.

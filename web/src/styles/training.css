@@ -1909,6 +1909,18 @@ button.planrow {
   font-size: 0.8rem;
 }
 
+/* Przycisk „+ Nowy plan” na liście planów: zielony tekst, jak inne akcje dodawania. */
+button.plannew {
+  justify-content: flex-start;
+  min-height: 48px;
+  margin: 2px 0 0;
+  padding: 0 10px;
+  border: 0;
+  background: none;
+  color: var(--green);
+  font-weight: 600;
+}
+
 button.planarch {
   flex: 0 0 auto;
   align-self: center;

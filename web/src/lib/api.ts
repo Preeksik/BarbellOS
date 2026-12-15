@@ -868,6 +868,78 @@ export interface TrainingImportResult {
   created?: boolean;
 }
 
+// ---------- kreator planu (etap 7, krok 2) ----------
+
+export type BuilderGoal = "hypertrophy" | "strength" | "fat_loss" | "general_fitness" | "sport_support";
+export type BuilderExperience = "beginner" | "intermediate" | "advanced";
+export type BuilderEquipment = "full_gym" | "home_barbell" | "dumbbells_only";
+export type BuilderSport = "none" | "endurance" | "combat" | "team_sport" | "other";
+export type BuilderInjury = "knees" | "low_back" | "shoulders" | "elbows_wrists";
+export type BuilderPriority = "balanced" | "upper" | "lower" | "back" | "chest_arms" | "sbd";
+export type BuilderMinutes = 30 | 45 | 60 | 75 | 90;
+export type BuilderWeeks = 4 | 6 | 8 | 12;
+
+/** Odpowiedzi kwestionariusza (`POST /api/training/builder/preset/preview`). */
+export interface BuilderAnswers {
+  goal: BuilderGoal;
+  experience: BuilderExperience;
+  days_per_week: number;
+  /** Dni tygodnia 0–6 (0 = poniedziałek); puste = dobierze serwer. */
+  preferred_weekdays: number[] | null;
+  session_minutes: BuilderMinutes;
+  equipment: BuilderEquipment;
+  other_sport: BuilderSport;
+  other_sport_sessions: number;
+  other_sport_weekdays: number[] | null;
+  injuries: BuilderInjury[];
+  priority: BuilderPriority;
+  weeks: BuilderWeeks;
+  start_date: string;
+  notes: string | null;
+}
+
+/** Ćwiczenie w pliku planu ogólnego (format z dokumentacji 5.8). */
+export interface GeneralPlanExercise {
+  name: string;
+  sets: number;
+  reps: string;
+  rpe?: string;
+  muscle_group?: string;
+  tier?: string;
+}
+
+export interface GeneralPlan {
+  meta: { name: string; mode: "general"; start_date: string; [key: string]: unknown };
+  weeks: {
+    id: string;
+    block?: string;
+    note?: string;
+    days: { code: string; title: string; minutes: number; day_offset: number; exercises: GeneralPlanExercise[] }[];
+  }[];
+  [key: string]: unknown;
+}
+
+export interface BuilderPreview {
+  plan: GeneralPlan;
+  summary: {
+    name: string;
+    split_label: string;
+    weeks: number;
+    sessions_per_week: number;
+    est_minutes: number;
+    weekly_sets: { group: string; label: string; sets: number }[];
+    adaptations: string[];
+  };
+  warnings: string[];
+}
+
+export interface BuilderCommitResult {
+  plan_id: number;
+  plan_name: string;
+  weeks: number;
+  sessions: number;
+}
+
 /** Plan na liście w przełączniku (etap 7). */
 export interface TrainingPlanSummary {
   id: number;
