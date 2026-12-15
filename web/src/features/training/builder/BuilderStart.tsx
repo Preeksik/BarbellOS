@@ -1,17 +1,19 @@
 import { PlanImport } from "../PlanImport";
 
 /**
- * Wybór metody nowego planu: gotowe plany (działa), AI i własny plan (kolejne kroki etapu 7)
- * oraz import z pliku. Nieaktywne metody są opisane, ale nie da się ich stuknąć.
+ * Wybór metody nowego planu: gotowe plany, plan z AI, własny plan (później) i import
+ * z pliku. Nieaktywna metoda jest opisana, ale nie da się jej stuknąć.
  */
 export function BuilderStart({
   first,
   onPreset,
+  onAi,
   onClose,
   onImported,
 }: {
   first: boolean;
   onPreset: () => void;
+  onAi: () => void;
   onClose?: () => void;
   onImported: () => void;
 }) {
@@ -46,18 +48,19 @@ export function BuilderStart({
           </span>
         </button>
 
-        <div className="bmethod bai" aria-disabled="true">
+        <button type="button" className="bmethod bai" onClick={onAi}>
           <svg className="bicon" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2}>
             <path d="M12 3l1.8 4.7L18.5 9.5l-4.7 1.8L12 16l-1.8-4.7L5.5 9.5l4.7-1.8z" strokeLinejoin="round" />
             <path d="M18 15l.9 2.1L21 18l-2.1.9L18 21l-.9-2.1L15 18l2.1-.9z" strokeLinejoin="round" />
           </svg>
           <span className="btext">
-            <span className="btitle">
-              Ułóż z AI <span className="bsoon">Wkrótce</span>
+            <span className="btitle">Ułóż z AI</span>
+            <span className="bdesc">
+              Te same pytania i uwagi własnymi słowami. AI ułoży tydzień z ćwiczeń pasujących do
+              sprzętu i ograniczeń, a aplikacja sprawdzi serie i czas.
             </span>
-            <span className="bdesc">Opiszesz plan własnymi słowami, a Coach ułoży go od zera.</span>
           </span>
-        </div>
+        </button>
 
         <div className="bmethod bown" aria-disabled="true">
           <svg className="bicon" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2}>

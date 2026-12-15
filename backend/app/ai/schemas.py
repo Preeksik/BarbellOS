@@ -201,3 +201,43 @@ class FoodQuery(BaseModel):
     query_en: str = Field(
         description="Zapytanie po angielsku w stylu USDA FoodData Central, np. 'Oats, rolled'."
     )
+
+
+# ---------- plan treningowy z AI (etap 7, krok 3) ----------
+
+
+class PlanRole(StrEnum):
+    MAIN = "main"
+    SECONDARY = "secondary"
+    ACCESSORY = "accessory"
+
+
+class AiExercise(BaseModel):
+    """Ćwiczenie w szkicu tygodnia. Klucz, zakresy i czas sprawdza `core/plan_builder.py`."""
+
+    exercise_key: str = Field(description="Klucz ćwiczenia dokładnie z listy dozwolonych.")
+    role: PlanRole = Field(
+        description="main: główny ruch wielostawowy, secondary: drugi ruch, accessory: akcesorium."
+    )
+    sets: int = Field(description="Serie robocze, od 2 do 5.")
+    reps: str = Field(description="Zakres powtórzeń, np. '8-10'.")
+    note: str | None = Field(
+        description="Krótka wskazówka wynikająca z uwag użytkownika albo null."
+    )
+
+
+class AiDay(BaseModel):
+    title: str = Field(description="Krótki tytuł dnia, np. 'Góra 1'.")
+    weekday: int = Field(description="Dzień tygodnia: 0 = poniedziałek, 6 = niedziela.")
+    exercises: list[AiExercise]
+
+
+class AiPlanBlueprint(BaseModel):
+    """Jeden tydzień planu (mikrocykl). Tygodnie, rozładowanie i minuty dokłada kod."""
+
+    plan_name: str = Field(description="Krótka polska nazwa planu.")
+    split_label: str = Field(description="Układ, np. 'Góra / Dół 4×'.")
+    rationale: str = Field(description="2–4 zdania po polsku: dlaczego taki układ.")
+    days: list[AiDay]
+    progression_note: str = Field(description="1–2 zdania po polsku o progresji.")
+    deload_note: str = Field(description="1–2 zdania po polsku o tygodniu rozładowania.")

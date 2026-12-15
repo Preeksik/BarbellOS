@@ -1,7 +1,7 @@
 import { useIsMutating, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useRef, useState } from "react";
 import { type BuilderAnswers, type BuilderCommitResult, type BuilderPreview, type ProfileResponse, api } from "../../../lib/api";
-import { defaultAnswers, toPayload } from "../../../lib/builder";
+import { type BuilderMode, aiPayload, defaultAnswers, previewSource, toPayload } from "../../../lib/builder";
 import { toIsoDay } from "../../../lib/diary";
 import { PLAN_WRITES_FILTER, PROFILE_QUERY_KEY, resetAfterPlanChange } from "../../../lib/offline";
 import { BuilderStart } from "./BuilderStart";
@@ -9,10 +9,21 @@ import { PlanPreview } from "./PlanPreview";
 import { PlanWizard } from "./PlanWizard";
 
 type Stage = "start" | "wizard" | "preview";
+type PreviewRequest = { answers: BuilderAnswers; mode: BuilderMode; feedback?: string; previous?: BuilderPreview };
+
+const AI_USAGE_KEY = ["ai-usage"];
+
+/** Podgląd planu: gotowy (bez AI) albo szkic z AI sprawdzony i rozwinięty przez serwer. */
+function fetchPreview({ answers, mode, feedback, previous }: PreviewRequest): Promise<BuilderPreview> {
+  if (mode === "ai") {
+    return api.post<BuilderPreview>("/api/training/builder/ai/preview", aiPayload(answers, feedback, previous?.plan));
+  }
+  return api.post<BuilderPreview>("/api/training/builder/preset/preview", toPayload(answers));
+}
 
 /**
- * Nowy plan treningowy (etap 7, krok 2): wybór metody, kwestionariusz i podgląd gotowego
- * planu. Etapy są stanem komponentu, nie adresem (zasada 11). Plan układa serwer bez AI
+ * Nowy plan treningowy (etap 7, kroki 2 i 3): wybór metody, kwestionariusz i podgląd planu
+ * gotowego albo z AI. Etapy są stanem komponentu, nie adresem (zasada 11). Plan liczy serwer
  * (`core/plan_builder.py`); podgląd i zapis wymagają sieci, więc nie idą przez kolejkę offline.
  */
 export function PlanBuilder({
@@ -29,10 +40,14 @@ export function PlanBuilder({
   const queryClient = useQueryClient();
   const rootRef = useRef<HTMLDivElement>(null);
   const [stage, setStage] = useState<Stage>("start");
+  const [mode, setMode] = useState<BuilderMode>("preset");
   const [step, setStep] = useState(1);
   const [answers, setAnswers] = useState<BuilderAnswers | null>(null);
   const [fromProfile, setFromProfile] = useState(false);
   const [name, setName] = useState("");
+  // Pokazany podgląd trzymany osobno: przy „Popraw plan” zostaje na ekranie do nowej wersji.
+  const [shown, setShown] = useState<BuilderPreview | null>(null);
+  const [feedback, setFeedback] = useState("");
   const pending = useIsMutating(PLAN_WRITES_FILTER);
 
   const profile = useQuery({
@@ -49,20 +64,35 @@ export function PlanBuilder({
     setFromProfile(start.fromProfile);
   }, [stage, answers, profileSettled, profile.data]);
 
-  // Nowy krok albo etap zaczyna się od góry ekranu.
+  // Nowy krok, etap albo poprawiona wersja planu zaczyna się od góry ekranu.
   useEffect(() => {
     rootRef.current?.closest("main")?.scrollTo({ top: 0 });
-  }, [stage, step]);
+  }, [stage, step, shown]);
+
+  const show = (data: BuilderPreview) => {
+    setShown(data);
+    setName(data.summary.name);
+    setFeedback("");
+    setStage("preview");
+  };
+  // Wywołanie modelu kosztuje także bez zapisu: licznik w Profilu odświeża się po każdym.
+  const countAiCall = (request: PreviewRequest) => {
+    if (request.mode === "ai") void queryClient.invalidateQueries({ queryKey: AI_USAGE_KEY });
+  };
 
   // Bez sieci podgląd i zapis od razu kończą się błędem zamiast czekać w tle: zapis planu
   // wysłany później, po powrocie zasięgu, zmieniłby aktywny plan bez wiedzy użytkownika.
-  const preview = useMutation<BuilderPreview, Error, BuilderAnswers>({
+  const preview = useMutation<BuilderPreview, Error, PreviewRequest>({
     networkMode: "always",
-    mutationFn: (a) => api.post<BuilderPreview>("/api/training/builder/preset/preview", toPayload(a)),
-    onSuccess: (data) => {
-      setName(data.summary.name);
-      setStage("preview");
-    },
+    mutationFn: fetchPreview,
+    onSuccess: show,
+    onSettled: (_data, _error, request) => countAiCall(request),
+  });
+  const refine = useMutation<BuilderPreview, Error, PreviewRequest>({
+    networkMode: "always",
+    mutationFn: fetchPreview,
+    onSuccess: show,
+    onSettled: (_data, _error, request) => countAiCall(request),
   });
 
   const commit = useMutation<BuilderCommitResult, Error, BuilderPreview>({
@@ -70,21 +100,36 @@ export function PlanBuilder({
     mutationFn: (data) =>
       api.post<BuilderCommitResult>("/api/training/builder/commit", {
         plan: data.plan,
-        source: "preset",
+        source: previewSource(data.plan),
         activate: true,
         custom_name: name.trim() || null,
       }),
     // Jak przy imporcie: najpierw widok wraca do sesji, potem jeden reset pamięci.
     onSuccess: async () => {
       onDone();
-      await resetAfterPlanChange(queryClient);
+      await Promise.all([
+        resetAfterPlanChange(queryClient),
+        queryClient.invalidateQueries({ queryKey: AI_USAGE_KEY }),
+      ]);
     },
   });
+
+  const open = (next: BuilderMode) => {
+    setMode(next);
+    preview.reset();
+    setStage("wizard");
+  };
 
   if (stage === "start") {
     return (
       <div ref={rootRef} className="builder">
-        <BuilderStart first={first} onPreset={() => setStage("wizard")} onClose={onClose} onImported={onDone} />
+        <BuilderStart
+          first={first}
+          onPreset={() => open("preset")}
+          onAi={() => open("ai")}
+          onClose={onClose}
+          onImported={onDone}
+        />
       </div>
     );
   }
@@ -94,6 +139,7 @@ export function PlanBuilder({
       <div ref={rootRef} className="builder">
         {answers ? (
           <PlanWizard
+            mode={mode}
             step={step}
             answers={answers}
             fromProfile={fromProfile}
@@ -101,7 +147,12 @@ export function PlanBuilder({
             error={preview.error?.message ?? null}
             onStep={setStep}
             onChange={(patch) => setAnswers({ ...answers, ...patch })}
-            onSubmit={() => preview.mutate(answers)}
+            onSubmit={() => preview.mutate({ answers, mode })}
+            // Model nie odpowiada: te same odpowiedzi idą do gotowych planów, ankieta zostaje.
+            onFallback={() => {
+              setMode("preset");
+              preview.mutate({ answers, mode: "preset" });
+            }}
             onClose={() => {
               preview.reset();
               // Pusty Trening nie ma dokąd wrócić: „Zamknij” prowadzi do wyboru metody.
@@ -116,21 +167,34 @@ export function PlanBuilder({
     );
   }
 
+  const isAi = shown ? previewSource(shown.plan) === "ai" : false;
   return (
     <div ref={rootRef} className="builder">
-      {preview.data && (
+      {shown && answers && (
         <PlanPreview
-          preview={preview.data}
+          preview={shown}
           name={name}
           onName={setName}
           pending={pending}
           saving={commit.isPending}
           error={commit.error?.message ?? null}
+          refine={
+            isAi
+              ? {
+                  value: feedback,
+                  onChange: setFeedback,
+                  busy: refine.isPending,
+                  error: refine.error?.message ?? null,
+                  onSubmit: () => refine.mutate({ answers, mode: "ai", feedback, previous: shown }),
+                }
+              : undefined
+          }
           onBack={() => {
             commit.reset();
+            refine.reset();
             setStage("wizard");
           }}
-          onSave={() => preview.data && commit.mutate(preview.data)}
+          onSave={() => commit.mutate(shown)}
           onClose={onClose}
         />
       )}

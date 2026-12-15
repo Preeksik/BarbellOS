@@ -1,5 +1,5 @@
 import type { BuilderPreview } from "../../../lib/api";
-import { setsShare, weekdayLabel } from "../../../lib/builder";
+import { FEEDBACK_MAX, canRefine, setsShare, weekdayLabel } from "../../../lib/builder";
 import { PLAN_WRITES_WAITING } from "../PlanImport";
 
 /**
@@ -16,6 +16,7 @@ export function PlanPreview({
   onBack,
   onSave,
   onClose,
+  refine,
 }: {
   preview: BuilderPreview;
   name: string;
@@ -27,15 +28,25 @@ export function PlanPreview({
   onBack: () => void;
   onSave: () => void;
   onClose?: () => void;
+  /** Tylko plan z AI: prośba o poprawkę i ponowne wywołanie modelu. */
+  refine?: {
+    value: string;
+    onChange: (value: string) => void;
+    onSubmit: () => void;
+    busy: boolean;
+    error: string | null;
+  };
 }) {
   const { summary, warnings, plan } = preview;
   const maxSets = Math.max(0, ...summary.weekly_sets.map((g) => g.sets));
   const week = plan.weeks[0];
+  const ai = Boolean(refine);
+  const blocked = saving || Boolean(refine?.busy);
 
   return (
     <>
       <header className="bhead">
-        <span className="bstepno">Podgląd planu</span>
+        <span className="bstepno">{ai ? "Podgląd planu z AI" : "Podgląd planu"}</span>
         {onClose && (
           <button type="button" className="link bclose" onClick={onClose}>
             Zamknij
@@ -68,6 +79,13 @@ export function PlanPreview({
           </div>
         </dl>
       </section>
+
+      {preview.rationale && (
+        <section className="brationale">
+          <h3>Dlaczego taki plan</h3>
+          <p>{preview.rationale}</p>
+        </section>
+      )}
 
       {summary.adaptations.length > 0 && (
         <section className="bblock">
@@ -136,14 +154,40 @@ export function PlanPreview({
         </section>
       )}
 
+      {refine && (
+        <section className="brefine">
+          <label>
+            <span className="bglabel">Popraw z AI</span>
+            <textarea
+              rows={2}
+              maxLength={FEEDBACK_MAX}
+              placeholder="Np. za dużo na nogi, zamień hip thrust na uginanie nóg"
+              value={refine.value}
+              disabled={refine.busy}
+              onChange={(e) => refine.onChange(e.target.value)}
+            />
+          </label>
+          {refine.busy && <p className="bwait">AI poprawia plan, to trwa zwykle kilkanaście sekund.</p>}
+          {refine.error && <p className="error">{refine.error}</p>}
+          <button
+            type="button"
+            className="bfix"
+            disabled={refine.busy || saving || !canRefine(refine.value)}
+            onClick={refine.onSubmit}
+          >
+            {refine.busy ? "AI poprawia plan…" : "Popraw plan"}
+          </button>
+        </section>
+      )}
+
       <div className="bfoot">
         {pending > 0 && <p className="muted">{PLAN_WRITES_WAITING}</p>}
         {error && <p className="error">{error}</p>}
         <div className="bactions">
-          <button type="button" className="bback" disabled={saving} onClick={onBack}>
+          <button type="button" className="bback" disabled={blocked} onClick={onBack}>
             Zmień odpowiedzi
           </button>
-          <button type="button" className="bgo" disabled={saving || pending > 0} onClick={onSave}>
+          <button type="button" className="bgo" disabled={blocked || pending > 0} onClick={onSave}>
             {saving ? "Zapisuję…" : "Zapisz i aktywuj plan"}
           </button>
         </div>

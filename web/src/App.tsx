@@ -11,6 +11,7 @@ import { TrainingPage } from "./features/training/TrainingPage";
 import { type MealSlot, type Session, api } from "./lib/api";
 import { applyUpdate, useUpdateReady } from "./lib/appUpdate";
 import { toIsoDay } from "./lib/diary";
+import { UNSENT_FILTER } from "./lib/offline";
 
 // Zakładki są stanem, a nie adresami URL: iOS potrafi ponownie pytać o zgodę na kamerę
 // po zmianie adresu wewnątrz zainstalowanej aplikacji (dokumentacja 3.3).
@@ -69,7 +70,7 @@ export function App() {
   const [adding, setAdding] = useState<MealSlot | null>(null);
   const restoring = useIsRestoring();
   const session = useQuery({ queryKey: ["me"], queryFn: () => api.get<Session>("/api/auth/me") });
-  const unsent = useMutationState({ filters: { status: "pending" } }).length;
+  const unsent = useMutationState({ filters: UNSENT_FILTER }).length;
   const updateReady = useUpdateReady();
 
   const needsLogin = session.data?.auth_required && !session.data.authenticated;

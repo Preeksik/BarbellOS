@@ -1,25 +1,34 @@
-"""Kreator planu treningowego (etap 7, krok 2, 15.12.2026): gotowe plany ogólne bez AI.
+"""Kreator planu treningowego (etap 7, kroki 2 i 3): gotowe plany ogólne i plany z AI.
 
-Plan liczy `app/core/plan_builder.py` z odpowiedzi kwestionariusza. Podgląd niczego nie
-zapisuje; zapis tworzy nowy plan (`source = "preset"`) obok istniejących i robi go aktywnym.
-Oba wymagają sieci, więc nie idą przez kolejkę offline.
+Plan liczy `app/core/plan_builder.py` z odpowiedzi kwestionariusza. Przy planie z AI model
+zwraca tylko szkic tygodnia z dozwolonych ćwiczeń, a kod go sprawdza i rozwija (AGENTS.md,
+zasady 1 i 8). Podgląd niczego nie zapisuje; zapis tworzy nowy plan (`source` = `preset`
+albo `ai`) obok istniejących i robi go aktywnym. Wszystko wymaga sieci, bez kolejki offline.
 """
 
 import copy
 import datetime as dt
+import logging
 from typing import Any, Literal
 
 from fastapi import APIRouter, Depends, HTTPException
+from fastapi.concurrency import run_in_threadpool
 from pydantic import BaseModel, Field, field_validator
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from app.api.deps import require_user
+from app.ai.plan_prompts import plan_build_prompt, plan_summary
+from app.ai.router import AiRouter, AllProvidersFailed, FailureKind, Task
+from app.ai.schemas import AiPlanBlueprint
+from app.api.deps import get_ai_router, require_user
 from app.api.training import Loaded, _activate
 from app.core import plan_builder as builder
 from app.core import season as core
 from app.db.models import Plan, PlanSettings
 from app.db.session import get_db
+from app.services.ai_calls import release, run_logged
+
+log = logging.getLogger(__name__)
 
 router = APIRouter(
     prefix="/api/training/builder", tags=["training"], dependencies=[Depends(require_user)]
@@ -96,9 +105,42 @@ class PreviewOut(BaseModel):
     warnings: list[str]
 
 
+class AiPreviewIn(AnswersIn):
+    """Odpowiedzi kreatora i opcjonalna prośba o poprawkę poprzedniej propozycji."""
+
+    feedback: str | None = Field(default=None, max_length=500)
+    previous_plan: dict[str, Any] | None = None
+
+
+class AiPreviewOut(PreviewOut):
+    rationale: str
+    ai_run_id: int
+
+
+PLAN_AI_FAILURES: dict[FailureKind, tuple[int, str]] = {
+    FailureKind.NOT_CONFIGURED: (
+        503,
+        "Plan z AI jest wyłączony: na serwerze nie ma klucza modelu. Ułóż plan z gotowych.",
+    ),
+    FailureKind.RATE_LIMITED: (
+        429,
+        "Limit modelu AI jest wyczerpany. Spróbuj później albo ułóż plan z gotowych.",
+    ),
+    FailureKind.INVALID: (
+        502,
+        "Model AI dał nieprawidłową odpowiedź. Spróbuj ponownie albo ułóż plan z gotowych.",
+    ),
+    FailureKind.ERROR: (
+        503,
+        "Model AI nie odpowiada (sieć albo przeciążenie). Spróbuj za chwilę albo ułóż plan "
+        "z gotowych.",
+    ),
+}
+
+
 class CommitIn(BaseModel):
     plan: dict[str, Any]
-    source: Literal["preset"]
+    source: Literal["preset", "ai"]
     activate: bool = True
     custom_name: str | None = Field(default=None, max_length=NAME_MAX)
 
@@ -110,23 +152,56 @@ class CommitOut(BaseModel):
     sessions: int
 
 
+def _summary(summary: builder.BuildSummary) -> SummaryOut:
+    return SummaryOut(
+        name=summary.name,
+        split_label=summary.split_label,
+        weeks=summary.weeks,
+        sessions_per_week=summary.sessions_per_week,
+        est_minutes=summary.est_minutes,
+        weekly_sets=[WeeklySetsOut(**vars(w)) for w in summary.weekly_sets],
+        adaptations=list(summary.adaptations),
+    )
+
+
 @router.post("/preset/preview", response_model=PreviewOut)
 def preview_preset(body: AnswersIn) -> PreviewOut:
     """Gotowy plan z odpowiedzi kreatora, bez zapisu."""
     result = builder.build_preset(body.to_core())
-    summary = result.summary
     return PreviewOut(
-        plan=result.plan,
-        summary=SummaryOut(
-            name=summary.name,
-            split_label=summary.split_label,
-            weeks=summary.weeks,
-            sessions_per_week=summary.sessions_per_week,
-            est_minutes=summary.est_minutes,
-            weekly_sets=[WeeklySetsOut(**vars(w)) for w in summary.weekly_sets],
-            adaptations=list(summary.adaptations),
-        ),
-        warnings=list(result.warnings),
+        plan=result.plan, summary=_summary(result.summary), warnings=list(result.warnings)
+    )
+
+
+@router.post("/ai/preview", response_model=AiPreviewOut)
+async def preview_ai(
+    body: AiPreviewIn, db: Session = Depends(get_db), ai: AiRouter = Depends(get_ai_router)
+) -> AiPreviewOut:
+    """Plan z AI, bez zapisu. Asynchroniczny: czekanie na model nie trzyma wątku ani
+    połączenia z bazą (transakcja kończy się przed wywołaniem)."""
+    answers = body.to_core()
+    constraints = builder.compute_constraints(answers)
+    feedback = (body.feedback or "").strip() or None
+    previous = plan_summary(body.previous_plan) if feedback and body.previous_plan else None
+    prompt = plan_build_prompt(answers, constraints, previous, feedback)
+    await run_in_threadpool(release, db)
+    try:
+        result, run_id = await run_logged(db, ai, Task.PLAN_BUILD, prompt, AiPlanBlueprint)
+    except AllProvidersFailed as exc:
+        log.warning("Plan z AI nieudany: %s", exc)
+        status, message = PLAN_AI_FAILURES[exc.kind]
+        raise HTTPException(status, message) from exc
+    try:
+        built = builder.compile_ai_blueprint(result.data.model_dump(), answers, constraints)
+    except builder.AiPlanInvalid as exc:
+        log.warning("Szkic planu z AI odrzucony: %s", exc)
+        raise HTTPException(502, f"{exc} Spróbuj ponownie albo ułóż plan z gotowych.") from exc
+    return AiPreviewOut(
+        plan=built.plan,
+        summary=_summary(built.summary),
+        warnings=list(built.warnings),
+        rationale=built.rationale or "",
+        ai_run_id=run_id,
     )
 
 

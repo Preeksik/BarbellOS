@@ -1,6 +1,7 @@
 import type { ReactNode } from "react";
 import type { BuilderAnswers } from "../../../lib/api";
 import {
+  type BuilderMode,
   DAYS_OPTIONS,
   EQUIPMENT_OPTIONS,
   EXPERIENCE_OPTIONS,
@@ -14,17 +15,21 @@ import {
   WEEKS_OPTIONS,
   WIZARD_STEPS,
   moveStep,
+  notesHint,
   stepError,
+  submitLabel,
   toggled,
 } from "../../../lib/builder";
 
 type Patch = Partial<BuilderAnswers>;
 
 /**
- * Kwestionariusz w czterech krokach. Odpowiedzi trzyma `PlanBuilder`, więc powrót
- * z podglądu („Zmień odpowiedzi”) niczego nie gubi. Podpowiedzi z Profilu nie zmieniają Profilu.
+ * Kwestionariusz w czterech krokach, wspólny dla gotowych planów i planu z AI. Odpowiedzi
+ * trzyma `PlanBuilder`, więc powrót z podglądu („Zmień odpowiedzi”) niczego nie gubi.
+ * Podpowiedzi z Profilu nie zmieniają Profilu.
  */
 export function PlanWizard({
+  mode,
   step,
   answers: a,
   fromProfile,
@@ -33,8 +38,10 @@ export function PlanWizard({
   onStep,
   onChange,
   onSubmit,
+  onFallback,
   onClose,
 }: {
+  mode: BuilderMode;
   step: number;
   answers: BuilderAnswers;
   fromProfile: boolean;
@@ -43,8 +50,11 @@ export function PlanWizard({
   onStep: (step: number) => void;
   onChange: (patch: Patch) => void;
   onSubmit: () => void;
+  /** Plan z AI się nie udał: te same odpowiedzi do gotowych planów. */
+  onFallback: () => void;
   onClose: () => void;
 }) {
+  const ai = mode === "ai";
   const blocker = stepError(step, a);
   const last = step === WIZARD_STEPS;
 
@@ -153,16 +163,20 @@ export function PlanWizard({
               ))}
             </div>
           </Group>
-          <label className="bnotes">
+          <label className={ai ? "bnotes bai" : "bnotes"}>
             <span className="bglabel">Uwagi</span>
             <textarea
               rows={3}
               maxLength={1000}
-              placeholder="Np. wolę przysiad przedni, rano mam mało czasu"
+              placeholder={
+                ai
+                  ? "Np. lubię wiosłowanie, w piątki mam tylko 40 minut, nie lubię wykroków"
+                  : "Np. wolę przysiad przedni, rano mam mało czasu"
+              }
               value={a.notes ?? ""}
               onChange={(e) => onChange({ notes: e.target.value })}
             />
-            <span className="bgnote">Gotowe plany nie czytają uwag. Zostaną dla planu z AI.</span>
+            <span className="bgnote">{notesHint(mode)}</span>
           </label>
         </>
       )}
@@ -191,7 +205,13 @@ export function PlanWizard({
 
       <div className="bfoot">
         {blocker && <p className="bwarn">{blocker}</p>}
+        {busy && ai && <p className="bwait">To trwa zwykle kilkanaście sekund.</p>}
         {error && <p className="error">{error}</p>}
+        {error && ai && (
+          <button type="button" className="bfallback" onClick={onFallback}>
+            Ułóż z gotowych zamiast AI
+          </button>
+        )}
         <div className="bactions">
           {step > 1 && (
             <button type="button" className="bback" onClick={() => onStep(moveStep(step, -1))}>
@@ -200,11 +220,11 @@ export function PlanWizard({
           )}
           <button
             type="button"
-            className="bgo"
+            className={ai && last ? "bgo bai" : "bgo"}
             disabled={Boolean(blocker) || busy}
             onClick={() => (last ? onSubmit() : onStep(moveStep(step, 1)))}
           >
-            {last ? (busy ? "Układam plan…" : "Pokaż plan") : "Dalej"}
+            {last ? submitLabel(mode, busy) : "Dalej"}
           </button>
         </div>
       </div>

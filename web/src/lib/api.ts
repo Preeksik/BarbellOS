@@ -931,7 +931,13 @@ export interface BuilderPreview {
     adaptations: string[];
   };
   warnings: string[];
+  /** Tylko plan z AI (krok 3): uzasadnienie modelu i numer wywołania w liczniku kosztów. */
+  rationale?: string;
+  ai_run_id?: number;
 }
+
+/** Skąd plan z kreatora: gotowy schemat albo szkic z AI sprawdzony przez serwer. */
+export type BuilderSource = "preset" | "ai";
 
 export interface BuilderCommitResult {
   plan_id: number;

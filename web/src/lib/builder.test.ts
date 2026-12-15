@@ -1,8 +1,15 @@
 import { describe, expect, it } from "vitest";
 
 import type { Profile } from "./api";
+import type { GeneralPlan } from "./api";
 import {
+  FEEDBACK_MAX,
+  aiPayload,
+  canRefine,
   defaultAnswers,
+  notesHint,
+  previewSource,
+  submitLabel,
   moveStep,
   nearestMinutes,
   nextMonday,
@@ -173,5 +180,45 @@ describe("podgląd planu", () => {
     expect(setsShare(0, 12)).toBe(0);
     expect(setsShare(1, 100)).toBe(0.04);
     expect(setsShare(3, 0)).toBe(0);
+  });
+});
+
+describe("plan z AI (krok 3)", () => {
+  const base = defaultAnswers("2026-12-14", null).answers;
+  const plan = (source?: string) =>
+    ({ meta: { name: "P", mode: "general", start_date: "2026-12-14", source }, weeks: [] }) as GeneralPlan;
+
+  it("wysyła odpowiedzi jak gotowiec, a poprzedni plan tylko z prośbą o poprawkę", () => {
+    const first = aiPayload({ ...base, notes: "  lubię wiosłowanie " });
+    expect(first.notes).toBe("lubię wiosłowanie");
+    expect(first.feedback).toBeNull();
+    expect(first.previous_plan).toBeNull();
+    const refine = aiPayload(base, "  mniej nóg ", plan("ai"));
+    expect(refine.feedback).toBe("mniej nóg");
+    expect(refine.previous_plan?.meta.source).toBe("ai");
+    expect(aiPayload(base, "   ", plan("ai")).previous_plan).toBeNull();
+    expect(aiPayload(base, "x".repeat(FEEDBACK_MAX + 50)).feedback).toHaveLength(FEEDBACK_MAX);
+  });
+
+  it("źródło zapisu bierze z planu w podglądzie", () => {
+    expect(previewSource(plan("ai"))).toBe("ai");
+    expect(previewSource(plan("preset"))).toBe("preset");
+    expect(previewSource(plan())).toBe("preset");
+  });
+
+  it("poprawka wymaga kilku znaków i mieści się w limicie", () => {
+    expect(canRefine("  ")).toBe(false);
+    expect(canRefine("ok")).toBe(false);
+    expect(canRefine("mniej nóg")).toBe(true);
+    expect(canRefine("x".repeat(FEEDBACK_MAX + 1))).toBe(false);
+  });
+
+  it("teksty przycisku i podpowiedzi zależą od trybu", () => {
+    expect(submitLabel("ai", false)).toBe("Ułóż plan z AI");
+    expect(submitLabel("ai", true)).toBe("AI układa plan…");
+    expect(submitLabel("preset", false)).toBe("Pokaż plan");
+    expect(submitLabel("preset", true)).toBe("Układam plan…");
+    expect(notesHint("ai")).toMatch(/AI weźmie te uwagi pod uwagę/);
+    expect(notesHint("preset")).toMatch(/nie czytają uwag/);
   });
 });

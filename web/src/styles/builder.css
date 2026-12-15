@@ -124,9 +124,8 @@ button.bmethod.bpreset {
   font-weight: 700;
 }
 
-.bmethod.bai .bsoon {
-  background: color-mix(in srgb, var(--ai) 18%, var(--surface));
-  color: var(--ai);
+button.bmethod.bai {
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--ai) 40%, transparent);
 }
 
 /* ---------- kwestionariusz ---------- */
@@ -592,4 +591,87 @@ button.bgo {
   color: var(--muted);
   font-size: 0.78rem;
   font-weight: 500;
+}
+
+/* ---------- plan z AI (etap 7, krok 3): fiolet = wszystko, co robi model ---------- */
+
+.bnotes.bai textarea {
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--ai) 45%, transparent);
+}
+
+.bnotes.bai .bgnote {
+  color: var(--ai);
+}
+
+button.bgo.bai {
+  background: var(--ai);
+  color: var(--on-chalk);
+}
+
+.bwait {
+  color: var(--muted);
+  font-size: 0.85rem;
+}
+
+/* Model nie odpowiada: te same odpowiedzi do gotowych planów (zielony = gotowe). */
+button.bfallback {
+  width: 100%;
+  min-height: 48px;
+  border: 0;
+  background: var(--surface);
+  color: var(--green);
+  font-weight: 600;
+}
+
+.brationale,
+.brefine {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 16px;
+  border-radius: var(--radius-card);
+  background: var(--surface);
+}
+
+.brationale {
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--ai) 45%, transparent);
+}
+
+.brationale h3 {
+  margin: 0;
+  color: var(--ai);
+  font-size: 0.95rem;
+  font-weight: 600;
+}
+
+.brationale p {
+  margin: 0;
+  font-size: 0.95rem;
+  line-height: 1.5;
+}
+
+.brefine label {
+  gap: 0;
+}
+
+.brefine textarea {
+  width: 100%;
+  min-height: 64px;
+  padding: 10px 14px;
+  border-radius: var(--radius);
+  color: var(--text);
+  font: inherit;
+  resize: vertical;
+}
+
+.brefine p {
+  margin: 0;
+}
+
+button.bfix {
+  min-height: 48px;
+  border: 0;
+  background: color-mix(in srgb, var(--ai) 18%, var(--surface));
+  color: var(--ai);
+  font-weight: 600;
 }

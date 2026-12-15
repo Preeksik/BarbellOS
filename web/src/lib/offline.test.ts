@@ -5,6 +5,7 @@ import {
   GC_TIME_MS,
   MEET_WEEK_KEY,
   TECHNIQUE_RESULTS_KEY,
+  UNSENT_FILTER,
   WEIGHT_KEY,
   isPlanWrite,
   pendingPlanWrites,
@@ -109,6 +110,16 @@ describe("zmiana aktywnego planu (etap 7)", () => {
     expect(fetchWeek).toHaveBeenCalledTimes(1);
     expect(client.getQueryData(["training", "week", 8])).toBeUndefined();
     stop();
+  });
+
+  it("licznik niewysłanych liczy tylko zapisy kolejki, nie wywołania wymagające sieci", () => {
+    const client = new QueryClient();
+    const never = () => new Promise<void>(() => {});
+    // Zapis z kolejki (z kluczem) i plan z AI / szkic posiłku (bez klucza), oba w toku.
+    void client.getMutationCache().build(client, { mutationKey: mutationKeys.trainingEntry, mutationFn: never }).execute(undefined);
+    void client.getMutationCache().build(client, { mutationFn: never }).execute(undefined);
+    expect(client.getMutationCache().findAll({ status: "pending" })).toHaveLength(2);
+    expect(client.getMutationCache().findAll(UNSENT_FILTER)).toHaveLength(1);
   });
 
   it("zapisy treningu i analiz wideo blokują zmianę planu, inne nie", () => {

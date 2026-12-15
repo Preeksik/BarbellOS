@@ -938,6 +938,16 @@ export const PLAN_WRITES_FILTER = {
     isPlanWrite(mutation.options.mutationKey),
 };
 
+/**
+ * Zapisy czekające w kolejce offline (licznik „niewysłane” w nagłówku). Każdy zapis kolejki
+ * ma `mutationKey` (zasada 5); wywołania wymagające sieci (szkic posiłku, import planu, plan
+ * z AI) go nie mają i trwające kilkanaście sekund nie udają niewysłanych danych.
+ */
+export const UNSENT_FILTER = {
+  status: "pending" as const,
+  predicate: (mutation: Mutation) => mutation.options.mutationKey !== undefined,
+};
+
 /** Liczba niewysłanych zapisów do aktywnego planu (także wstrzymanych bez sieci). */
 export function pendingPlanWrites(client: QueryClient = queryClient): number {
   return client.isMutating(PLAN_WRITES_FILTER);

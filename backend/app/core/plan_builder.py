@@ -19,10 +19,17 @@ Kolejność:
 
 import datetime as dt
 import itertools
-from collections.abc import Sequence
+import re
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field, replace
 
-from app.core.exercise_catalog import BY_KEY, CATALOG, ExerciseDef, is_allowed
+from app.core.exercise_catalog import (
+    BY_KEY,
+    CATALOG,
+    ExerciseDef,
+    equipment_allows,
+    is_allowed,
+)
 from app.core.progression import MUSCLE_GROUPS
 
 GOALS = ("hypertrophy", "strength", "fat_loss", "general_fitness", "sport_support")
@@ -894,6 +901,7 @@ class BuildResult:
     summary: BuildSummary
     warnings: tuple[str, ...]
     day_minutes: tuple[int, ...]  # szacunek czasu każdego dnia bazowego tygodnia
+    rationale: str | None = None  # plan z AI: uzasadnienie modelu (oczyszczone)
 
 
 def _reps_for(ex: ExerciseDef, role: str, constraints: Constraints) -> str:
@@ -1013,12 +1021,46 @@ def build_preset(answers: BuilderAnswers) -> BuildResult:
     if answers.notes and answers.notes.strip():
         report.warn(
             "Gotowy plan nie czyta uwag z pola tekstowego. Żeby je uwzględnić, użyj opcji „Ułóż z "
-            "AI”, gdy będzie dostępna."
+            "AI”."
         )
 
     # 5. Dni tygodnia i tygodnie.
     schedule = _schedule(archetype, answers, constraints, report)
-    template_index = {id(t): i for i, t in enumerate(archetype.days)}
+    index = {id(t): i for i, t in enumerate(archetype.days)}
+    return _assemble(
+        days,
+        [t.title for t in archetype.days],
+        [(weekday, index[id(template)]) for weekday, template in schedule],
+        answers,
+        constraints,
+        report,
+        name=f"{archetype.label} · {GOAL_LABELS[answers.goal]}",
+        split_label=archetype.label,
+        source="preset",
+        archetype=archetype.key,
+        rules=lambda r: _rules(archetype, answers, r),
+    )
+
+
+def _assemble(
+    days: list[list[Item]],
+    titles: list[str],
+    schedule: list[tuple[int, int]],
+    answers: BuilderAnswers,
+    constraints: Constraints,
+    report: Report,
+    *,
+    name: str,
+    split_label: str,
+    source: str,
+    archetype: str,
+    rules: Callable[[Report], list[dict]],
+) -> BuildResult:
+    """Tydzień bazowy (ćwiczenia dni i ich dni tygodnia) -> plik planu ogólnego i podsumowanie.
+
+    Wspólne dla gotowych planów i planów z AI. `schedule` to pary (dzień tygodnia 0–6, indeks
+    dnia w `days`); kolejność i kody A, B… wynikają z odległości od daty startu.
+    """
     deloads = _deload_weeks(answers.weeks)
     blocks = {"b1": {"name": "Blok 1", "focus": _focus(answers.goal)}}
     if answers.weeks == 12:
@@ -1037,25 +1079,24 @@ def build_preset(answers: BuilderAnswers) -> BuildResult:
     # dnia tygodnia. Dni po kolei od startu, więc w 1. tygodniu nic nie wypada przed startem.
     start_weekday = answers.start_date.weekday()
     offsets = sorted(
-        (((weekday - start_weekday) % 7, template) for weekday, template in schedule),
-        key=lambda pair: pair[0],
+        (((weekday - start_weekday) % 7, i) for weekday, i in schedule), key=lambda pair: pair[0]
     )
     weeks = []
     for n in range(1, answers.weeks + 1):
         deload = n in deloads
         block = "deload" if deload else ("b2" if answers.weeks == 12 and n > 6 else "b1")
         week_days = []
-        for position, (offset, template) in enumerate(offsets):
-            items = days[template_index[id(template)]]
-            timed = [replace(i, sets=_deload_sets(i.sets)) for i in items] if deload else items
+        for position, (offset, i) in enumerate(offsets):
+            items = days[i]
+            timed = [replace(x, sets=_deload_sets(x.sets)) for x in items] if deload else items
             week_days.append(
                 {
                     "code": DAY_CODES[position],
-                    "title": template.title,
+                    "title": titles[i],
                     # Szacunek z serii tego tygodnia (nagłówek sesji, cel płynów), nie budżet.
                     "minutes": round(day_minutes(timed, answers.goal, answers.session_minutes)),
                     "day_offset": offset,
-                    "exercises": [_item(i, constraints, deload) for i in items],
+                    "exercises": [_item(x, constraints, deload) for x in items],
                 }
             )
         week = {"id": f"p{n:02d}", "block": block, "days": week_days}
@@ -1063,15 +1104,13 @@ def build_preset(answers: BuilderAnswers) -> BuildResult:
             week["note"] = "Tydzień lżejszy: mniej serii, RPE niżej, ciężar jak tydzień wcześniej."
         weeks.append(week)
 
-    split_label = archetype.label
-    name = f"{split_label} · {GOAL_LABELS[answers.goal]}"
     used = {i.exercise for items in days for i in items}
     plan = {
         "meta": {
             "name": name,
             "mode": "general",
-            "source": "preset",
-            "archetype": archetype.key,
+            "source": source,
+            "archetype": archetype,
             "start_date": answers.start_date.isoformat(),
         },
         "blocks": blocks,
@@ -1079,7 +1118,7 @@ def build_preset(answers: BuilderAnswers) -> BuildResult:
             e.name: {"key": e.key, "muscle_group": e.muscle_group, "cue": e.cue}
             for e in sorted(used, key=lambda e: e.name)
         },
-        "notes": {"rules": _rules(archetype, answers, report)},
+        "notes": {"rules": rules(report)},
         "weeks": weeks,
     }
 
@@ -1117,12 +1156,14 @@ def _item(item: Item, constraints: Constraints, deload: bool) -> dict:
         "tier": {"main": "main", "secondary": "var", "accessory": "acc"}[item.role],
         "lift": None,
         "sets": sets,
-        "reps": _reps_for(item.exercise, item.role, constraints),
+        "reps": getattr(item, "reps", None) or _reps_for(item.exercise, item.role, constraints),
         "muscle_group": item.exercise.muscle_group,
         "increment_kg": item.exercise.increment_kg,
     }
     if item.exercise.pattern != "core":
         out["rpe"] = DELOAD_RPE[role_index] if deload else constraints.rpe[item.role]
+    if note := getattr(item, "note", None):
+        out["note"] = note  # karta ćwiczenia pokazuje ją zamiast wskazówki z katalogu
     return out
 
 
@@ -1155,22 +1196,33 @@ def _rules(archetype: Archetype, answers: BuilderAnswers, report: Report) -> lis
         why.append(_list(*report.adaptations))
     return [
         {"title": "Dlaczego taki plan", "blocks": why},
-        {
-            "title": "Podwójna progresja",
-            "blocks": [
-                _p(
-                    "Każde ćwiczenie ma zakres powtórzeń, np. 8-10. Zacznij od ciężaru, z którym "
-                    "zrobisz dolną granicę przy RPE z planu."
-                ),
-                _list(
-                    "Dobijaj powtórzenia z treningu na trening, aż zrobisz górną granicę we "
-                    "wszystkich seriach.",
-                    "Wtedy dołóż najmniejszy krok (2,5 kg na sztangę, 1–2 kg na hantle) i wróć do "
-                    "dolnej granicy.",
-                    "Podpowiedź na karcie ćwiczenia liczy to za Ciebie z ostatniego wpisu.",
-                ),
-            ],
-        },
+        _progression_rules(),
+        *_common_rules(),
+    ]
+
+
+def _progression_rules(extra: str | None = None) -> dict:
+    return {
+        "title": "Podwójna progresja",
+        "blocks": [
+            *([_p(extra)] if extra else []),
+            _p(
+                "Każde ćwiczenie ma zakres powtórzeń, np. 8-10. Zacznij od ciężaru, z którym "
+                "zrobisz dolną granicę przy RPE z planu."
+            ),
+            _list(
+                "Dobijaj powtórzenia z treningu na trening, aż zrobisz górną granicę we "
+                "wszystkich seriach.",
+                "Wtedy dołóż najmniejszy krok (2,5 kg na sztangę, 1–2 kg na hantle) i wróć do "
+                "dolnej granicy.",
+                "Podpowiedź na karcie ćwiczenia liczy to za Ciebie z ostatniego wpisu.",
+            ),
+        ],
+    }
+
+
+def _common_rules() -> list[dict]:
+    return [
         {
             "title": "Skala RPE",
             "blocks": [
@@ -1196,3 +1248,288 @@ def _rules(archetype: Archetype, answers: BuilderAnswers, report: Report) -> lis
             ],
         },
     ]
+
+
+# ---------------------------------------------------------------- plan z AI (etap 7, krok 3)
+#
+# Model dostaje tylko dozwolone klucze ćwiczeń i zwraca szkic jednego tygodnia. Kod traktuje
+# go jak dane od użytkownika: nieznane i zakazane ćwiczenia odpadają albo dostają zamiennik,
+# serie i powtórzenia wracają do zakresów, dzień mieści się w czasie sesji, dni tygodnia
+# omijają inny sport, a tygodnie z rozładowaniem rozwija ten sam kod co w gotowych planach.
+
+
+class AiPlanInvalid(ValueError):
+    """Szkicu z AI nie da się poprawić w plan (zła liczba dni, dzień bez ćwiczeń)."""
+
+
+@dataclass
+class AiItem(Item):
+    reps: str | None = None
+    note: str | None = None
+
+
+AI_NAME_MAX = 60
+AI_TITLE_MAX = 40
+AI_NOTE_MAX = 160
+AI_TEXT_MAX = 900
+AI_MAX_EXERCISES = 10  # na dzień, przed przycinaniem do czasu
+_REPS = re.compile(r"^\s*(\d{1,2})\s*(?:[-–—]\s*(\d{1,2}))?\s*$")
+
+
+def _text(value: object, limit: int) -> str:
+    """Tekst od modelu: jedna linia bez nadmiarowych spacji, przycięty do limitu."""
+    text = " ".join(str(value or "").split())
+    return text if len(text) <= limit else text[: limit - 1].rstrip() + "…"
+
+
+def _clean_reps(raw: object, ex: ExerciseDef, role: str, constraints: Constraints) -> str:
+    """Zakres powtórzeń z AI (np. „8-10”), a bez poprawnego zakresu domyślny dla roli."""
+    if ex.key in CORE_REPS:
+        return CORE_REPS[ex.key]
+    match = _REPS.match(str(raw or ""))
+    if match:
+        low, high = int(match[1]), int(match[2] or match[1])
+        if 1 <= low <= high <= 30:
+            return f"{low}-{high}" if high != low else str(low)
+    return _reps_for(ex, role, constraints)
+
+
+def _slot_of(ex: ExerciseDef) -> str:
+    """Miejsce z gotowych planów, w którym występuje ćwiczenie (np. ciężkie nogi)."""
+    return next((slot for slot, keys in SLOTS.items() if ex.key in keys), ex.pattern)
+
+
+def _why_not(ex: ExerciseDef, answers: BuilderAnswers) -> str:
+    if not equipment_allows(answers.equipment, ex.equipment):
+        return f"wymaga sprzętu spoza wyboru ({EQUIPMENT_LABELS[answers.equipment].lower()})"
+    hurt = sorted(ex.avoid_injuries & answers.injuries)
+    return "obciąża: " + ", ".join(INJURY_LABELS[i].lower() for i in hurt)
+
+
+def _substitute(ex: ExerciseDef, allowed: frozenset[str], used: set[str]) -> ExerciseDef | None:
+    """Pierwsze dozwolone ćwiczenie tego samego wzorca, najlepiej na tę samą partię."""
+    options = [e for e in CATALOG if e.key in allowed and e.key not in used]
+    same = [e for e in options if e.pattern == ex.pattern]
+    best = [e for e in same if e.muscle_group == ex.muscle_group]
+    return (best or same or [None])[0]
+
+
+def _cap_weekly_sets(days: list[list[Item]], constraints: Constraints, report: Report) -> None:
+    """Serie tygodniowo na partię najwyżej do górnej granicy dla stażu (+ bonus priorytetu)."""
+    top = constraints.weekly_sets_per_group[1]
+    totals: dict[str, int] = {}
+    for items in days:
+        for i in items:
+            totals[i.exercise.muscle_group] = totals.get(i.exercise.muscle_group, 0) + i.sets
+    for group, total in totals.items():
+        limit = top + (PRIORITY_BONUS_SETS if group in constraints.priority_groups else 0)
+        if total <= limit:
+            continue
+        # Najpierw akcesoria i ćwiczenia drugie od końca tygodnia, na końcu główne.
+        order = [
+            i
+            for role in ("accessory", "secondary", "main")
+            for items in reversed(days)
+            for i in reversed(items)
+            if i.role == role and i.exercise.muscle_group == group
+        ]
+        for item in order:
+            while total > limit and item.sets > MIN_SETS:
+                item.sets -= 1
+                total -= 1
+        # Nadal za dużo: odpadają akcesoria i ćwiczenia drugie tej partii (dzień nie zostaje pusty).
+        for item in order:
+            if total <= limit or item.role == "main":
+                break
+            items = next(x for x in days if any(i is item for i in x))
+            if len(items) > 1:
+                items.remove(item)
+                total -= item.sets
+        report.note(
+            f"{MUSCLE_GROUPS.get(group, group)}: serie zmniejszone do {total} tygodniowo "
+            "(górna granica dla stażu)."
+        )
+
+
+def _ai_schedule(
+    days: list[list[Item]],
+    wishes: list[object],
+    answers: BuilderAnswers,
+    constraints: Constraints,
+    report: Report,
+) -> list[tuple[int, int]]:
+    """Dzień tygodnia dla każdego dnia z AI: wybrane przez użytkownika, inaczej propozycja
+    modelu, a gdy ta koliduje z innym sportem albo jest błędna, najbliższy dobry układ."""
+    n = len(days)
+    sport = set(constraints.avoid_weekdays)
+    heavy = [any(i.slot in HEAVY_LEG_SLOTS and i.role == "main" for i in items) for items in days]
+    valid = (
+        all(isinstance(w, int) and not isinstance(w, bool) and 0 <= w <= 6 for w in wishes)
+        and len(set(wishes)) == n
+    )
+    # Kolejność dni planu: tak jak model rozłożył je w tygodniu.
+    order = sorted(range(n), key=lambda i: (wishes[i], i)) if valid else list(range(n))
+
+    def penalty(weekdays: Sequence[int]) -> float:
+        run = set(weekdays)
+        score = sum(5 for d in weekdays if d in sport)
+        score += sum(
+            3 for d, i in zip(weekdays, order, strict=True) if heavy[i] and (d + 1) % 7 in sport
+        )
+        score += sum(2 for d in weekdays if (d + 1) % 7 in run and (d + 2) % 7 in run)
+        return score
+
+    chosen = constraints.training_weekdays
+    if chosen is not None and len(chosen) == n:
+        report.note("Treningi w wybrane dni tygodnia.")
+        return list(zip(chosen, order, strict=True))
+    if chosen is not None:
+        report.warn(
+            f"Wybrano {len(chosen)} dni tygodnia przy {n} treningach: dni ułożono automatycznie."
+        )
+    wanted = sorted(wishes) if valid else list(DEFAULT_WEEKDAYS[n])
+    best = min(
+        itertools.combinations(range(7), n),
+        key=lambda days_: (penalty(days_) + 0.1 * len(set(days_) - set(wanted)), days_),
+    )
+    if not valid:
+        report.warn("Model nie podał poprawnych dni tygodnia: ułożono je automatycznie.")
+    elif list(best) != wanted:
+        report.note(
+            "Dni tygodnia z propozycji AI przesunięte, żeby nie wypadały w dni innego sportu "
+            "ani trzy dni z rzędu."
+        )
+    if any(d in sport for d in best):
+        report.warn(
+            "Część treningów wypada w dni innego sportu: zrób wtedy siłownię przed drugim "
+            "treningiem albo kilka godzin od niego."
+        )
+    return list(zip(best, order, strict=True))
+
+
+def compile_ai_blueprint(
+    blueprint: Mapping, answers: BuilderAnswers, constraints: Constraints | None = None
+) -> BuildResult:
+    """Szkic tygodnia od modelu (`AiPlanBlueprint` jako słownik) -> plan jak z `build_preset`.
+
+    Nic z odpowiedzi modelu nie trafia do planu bez sprawdzenia: ćwiczenia tylko z katalogu
+    i dozwolone dla sprzętu i ograniczeń, serie 2–5, poprawne zakresy powtórzeń, czas dnia
+    w budżecie sesji. Rzuca `AiPlanInvalid`, gdy szkicu nie da się naprawić.
+    """
+    constraints = constraints or compute_constraints(answers)
+    report = Report()
+    raw_days = list(blueprint.get("days") or [])
+    n = answers.days_per_week
+    if len(raw_days) != n:
+        raise AiPlanInvalid(f"Model ułożył {len(raw_days)} dni treningowe zamiast {n}.")
+
+    days: list[list[Item]] = []
+    titles: list[str] = []
+    wishes: list[object] = []
+    clamped = False
+    for index, raw in enumerate(raw_days):
+        title = _text(raw.get("title"), AI_TITLE_MAX) or f"Trening {DAY_CODES[index]}"
+        used: set[str] = set()
+        items: list[Item] = []
+        exercises = list(raw.get("exercises") or [])
+        if len(exercises) > AI_MAX_EXERCISES:
+            report.warn(f"„{title}”: za dużo ćwiczeń, zostało {AI_MAX_EXERCISES} pierwszych.")
+        for ex_raw in exercises[:AI_MAX_EXERCISES]:
+            key = str(ex_raw.get("exercise_key") or "").strip()
+            ex = BY_KEY.get(key)
+            if ex is None:
+                report.warn(f"Ćwiczenie spoza katalogu („{_text(key, 40)}”): pominięte.")
+                continue
+            if ex.key not in constraints.allowed_keys:
+                sub = _substitute(ex, constraints.allowed_keys, used)
+                if sub is None:
+                    report.warn(f"„{ex.name}” {_why_not(ex, answers)}: pominięte, brak zamiennika.")
+                    continue
+                report.warn(f"„{ex.name}” {_why_not(ex, answers)}: zamienione na „{sub.name}”.")
+                ex = sub
+            if ex.key in used:
+                report.warn(f"„{ex.name}” dwa razy w dniu „{title}”: powtórka pominięta.")
+                continue
+            used.add(ex.key)
+            role = ex_raw.get("role") if ex_raw.get("role") in ROLES else "accessory"
+            try:
+                asked = int(ex_raw.get("sets"))
+            except (TypeError, ValueError):
+                asked = BASE_SETS[role]
+            sets = max(MIN_SETS, min(MAX_SETS, asked))
+            clamped |= sets != asked
+            hit = (
+                _slot_of(ex) in SBD_SLOTS and role == "main"
+                if answers.priority == "sbd"
+                else ex.muscle_group in constraints.priority_groups
+            )
+            items.append(
+                AiItem(
+                    ex,
+                    _slot_of(ex),
+                    role,
+                    sets,
+                    priority=hit,
+                    reps=_clean_reps(ex_raw.get("reps"), ex, role, constraints),
+                    note=_text(ex_raw.get("note"), AI_NOTE_MAX) or None,
+                )
+            )
+        if not items:
+            raise AiPlanInvalid(f"Dzień „{title}” nie ma żadnego dozwolonego ćwiczenia.")
+        days.append(items)
+        titles.append(title)
+        wishes.append(raw.get("weekday"))
+    if clamped:
+        report.note(f"Liczbę serii poprawiono do zakresu {MIN_SETS}–{MAX_SETS} na ćwiczenie.")
+
+    _cap_weekly_sets(days, constraints, report)
+    trimmed = False
+    for items in days:
+        before = sum(i.sets for i in items), len(items)
+        _fit(items, answers.goal, answers.session_minutes)
+        trimmed |= (sum(i.sets for i in items), len(items)) != before
+    if trimmed:
+        report.note(
+            f"Sesje skrócone do ok. {answers.session_minutes} min: mniej ćwiczeń izolowanych i "
+            "serii, ruchy podstawowe zostają."
+        )
+
+    schedule = _ai_schedule(days, wishes, answers, constraints, report)
+    split_label = _text(blueprint.get("split_label"), AI_TITLE_MAX) or f"Plan z AI {n}×"
+    name = _text(blueprint.get("plan_name"), AI_NAME_MAX) or (
+        f"{split_label} · {GOAL_LABELS[answers.goal]}"
+    )
+    rationale = _text(blueprint.get("rationale"), AI_TEXT_MAX)
+    progression = _text(blueprint.get("progression_note"), AI_TEXT_MAX)
+    deload = _text(blueprint.get("deload_note"), AI_TEXT_MAX)
+
+    def rules(r: Report) -> list[dict]:
+        why = [
+            _p(
+                f"{split_label}. Cel: {GOAL_LABELS[answers.goal].lower()}, "
+                f"{answers.days_per_week} treningi w tygodniu po ok. {answers.session_minutes} min."
+            )
+        ]
+        if rationale:
+            why.insert(0, _p(rationale))
+        if r.adaptations:
+            why.append(_list(*r.adaptations))
+        out = [{"title": "Dlaczego taki plan", "blocks": why}, _progression_rules(progression)]
+        if deload and _deload_weeks(answers.weeks):
+            out.append({"title": "Rozładowanie", "blocks": [_p(deload)]})
+        return [*out, *_common_rules()]
+
+    result = _assemble(
+        days,
+        titles,
+        schedule,
+        answers,
+        constraints,
+        report,
+        name=name,
+        split_label=split_label,
+        source="ai",
+        archetype="ai",
+        rules=rules,
+    )
+    return replace(result, rationale=rationale or None)

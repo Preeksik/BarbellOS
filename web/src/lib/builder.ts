@@ -11,8 +11,10 @@ import type {
   BuilderInjury,
   BuilderMinutes,
   BuilderPriority,
+  BuilderSource,
   BuilderSport,
   BuilderWeeks,
+  GeneralPlan,
   Profile,
 } from "./api";
 import { shiftDay } from "./diary";
@@ -167,4 +169,40 @@ export function weekdayLabel(start: string, offset: number): string {
 export function setsShare(sets: number, max: number): number {
   if (max <= 0 || sets <= 0) return 0;
   return Math.max(0.04, Math.min(1, sets / max));
+}
+
+// ---------- plan z AI (etap 7, krok 3) ----------
+
+export type BuilderMode = "preset" | "ai";
+export const FEEDBACK_MAX = 500;
+
+/** Odpowiedzi do `POST /api/training/builder/ai/preview`, z prośbą o poprawkę albo bez. */
+export function aiPayload(a: BuilderAnswers, feedback?: string | null, previousPlan?: GeneralPlan | null) {
+  const text = feedback?.trim().slice(0, FEEDBACK_MAX) || null;
+  return { ...toPayload(a), feedback: text, previous_plan: text ? (previousPlan ?? null) : null };
+}
+
+/** Źródło do zapisu bierze się z planu z podglądu, nie z wybranej metody: po przejściu
+ * na gotowy plan („Ułóż z gotowych zamiast AI”) zapis nie może udawać planu z AI. */
+export function previewSource(plan: GeneralPlan): BuilderSource {
+  return plan.meta.source === "ai" ? "ai" : "preset";
+}
+
+/** Prośba o poprawkę ma sens od kilku znaków. */
+export function canRefine(feedback: string): boolean {
+  const length = feedback.trim().length;
+  return length >= 3 && length <= FEEDBACK_MAX;
+}
+
+/** Tekst głównego przycisku ostatniego kroku. */
+export function submitLabel(mode: BuilderMode, busy: boolean): string {
+  if (mode === "ai") return busy ? "AI układa plan…" : "Ułóż plan z AI";
+  return busy ? "Układam plan…" : "Pokaż plan";
+}
+
+/** Podpowiedź pod polem uwag: gotowe plany ich nie czytają, AI tak. */
+export function notesHint(mode: BuilderMode): string {
+  return mode === "ai"
+    ? "AI weźmie te uwagi pod uwagę (np. ulubione ćwiczenia, plan dnia, ograniczenia)."
+    : "Gotowe plany nie czytają uwag. Uwzględni je plan z AI.";
 }

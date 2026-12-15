@@ -10,7 +10,7 @@ Krok 1A (wygląd OLED Treningu, 14.12.2026) był przed tym etapem.
 |---|---|---|
 | 1B | Wiele planów w bazie (aktywny, zapisane, archiwum), tryb `general` bez zawodów i TM, podpowiedź progresji, objętość tygodnia na partie i rekordy ćwiczeń, przełącznik planu i widok „Postęp” | kod gotowy 14.12.2026; sprawdzony w Chrome na zmyślonych danych, nie na iPhonie |
 | 2 | Kreator: wybór metody, kwestionariusz w 4 krokach z podpowiedziami z Profilu, deterministyczny silnik gotowych planów ogólnych bez AI (`source = "preset"`), podgląd i zapis, „+ Nowy plan” w przełączniku | kod gotowy 15.12.2026; sprawdzony w Chrome (390×844) na pustej bazie, nie na iPhonie |
-| 3 | AI: szkic planu z kwestionariusza (`source = "ai"`); model zwraca strukturę zgodną ze schematem, liczby (serie, zakresy, progresję) sprawdza i poprawia kod; plan zatwierdza użytkownik | do zrobienia |
+| 3 | AI: szkic planu z kwestionariusza (`source = "ai"`); model zwraca strukturę zgodną ze schematem, liczby (serie, zakresy, progresję) sprawdza i poprawia kod; plan zatwierdza użytkownik | kod gotowy 15.12.2026; sprawdzony w Chrome (390×844) z prawdziwym modelem Gemini na zmyślonym kwestionariuszu, nie na iPhonie |
 
 ## Krok 1B: wiele planów i tryb general
 
@@ -54,3 +54,26 @@ Zmiana aktywnego planu i archiwizacja wymagają sieci (jak import pliku): po prz
 7. Odhacz ćwiczenie w trybie samolotowym, otwórz pigułkę: „+ Nowy plan” jest wyłączony; w podglądzie kreatora „Zapisz i aktywuj plan” też, z komunikatem o czekających zapisach. Po włączeniu sieci wszystko działa.
 8. W trybie samolotowym „Pokaż plan” od razu pokazuje „Brak połączenia z serwerem.” (nic nie czeka w tle), a aplikacja nie pyta ponownie o kamerę przy przechodzeniu między krokami (adres się nie zmienia).
 9. Na pustej bazie Trening od razu pokazuje „Ułóż pierwszy plan”.
+
+## Krok 3: „Ułóż z AI”
+
+1. **Zasada:** model nie generuje 12 tygodni, nie zwraca identyfikatorów z bazy i nie omija sprzętu ani ograniczeń. Kod liczy ograniczenia (`compute_constraints`) i daje modelowi tylko dozwolone klucze katalogu; model zwraca szkic jednego tygodnia z uzasadnieniem; kod (`compile_ai_blueprint`) sprawdza, poprawia i rozwija go w plan.
+2. **Warstwa AI:** zadanie `Task.PLAN_BUILD` (Claude Sonnet, zapasowo Gemini Flash-Lite, potem Flash), schemat `AiPlanBlueprint` (`ai/schemas.py`), polecenie `ai/plan_prompts.py`: uwagi i prośba o poprawkę jako oznaczone dane użytkownika, po polsku, bez diagnoz medycznych.
+3. **Kompilator** (`core/plan_builder.py`): klucze spoza katalogu odpadają, niedozwolone ćwiczenia są zamieniane na ten sam wzorzec ruchu (albo odpadają), powtórki w dniu odpadają, serie 2–5, błędne powtórzenia dostają domyślne, partie ponad tygodniowe maksimum tracą serie, za długie dni są skracane jak w gotowych planach, dni tygodnia z odpowiedzi wygrywają, `day_offset` od daty startu, realne minuty, rozładowanie, zasady z uzasadnieniem. Zła liczba dni albo pusty dzień → błąd 502. Wspólny ogon z gotowymi planami (`_assemble`), więc oba źródła dają ten sam format.
+4. **API:** `POST /api/training/builder/ai/preview` (`async def`, licznik kosztów przez `run_logged`; 429 / 503 / 502 z komunikatem po polsku, który proponuje gotowe plany), `commit` przyjmuje `source: "ai"`.
+5. **Frontend:** karta „Ułóż z AI” działa i otwiera ten sam kwestionariusz w trybie AI (fioletowe uwagi z podpowiedzią, przycisk „Ułóż plan z AI”, „AI układa plan…”), przy błędzie „Ułóż z gotowych zamiast AI”; podgląd z kartą „Dlaczego taki plan” i sekcją „Popraw z AI”. Zapis jak w kroku 2 (blokada przy zapisach w kolejce), zużycie AI w Profilu ma pozycję „Plan treningowy z AI”.
+6. **Poprawka przy okazji:** plakietka „niewysłane” w nagłówku liczy tylko zapisy kolejki offline (z `mutationKey`). Wcześniej czekanie na model pokazywało „niewysłane: 1”, choć nic nie czekało w kolejce.
+
+Dni planu z AI zostają przy dniach tygodnia, które wybrał model (o ile nie kolidują z innym sportem), więc przy starcie w środku tygodnia pierwszy trening (kod A) może mieć tytuł drugiego dnia szkicu.
+
+## Co sprawdzić na iPhonie (krok 3)
+
+1. „Nowa wersja aplikacji” → Trening → pigułka planu → „+ Nowy plan”: karta „Ułóż z AI” jest fioletowa, bez „Wkrótce”, i reaguje; „Ułożę sam” nadal ma „Wkrótce”.
+2. „Ułóż z AI” → krok 3: pole uwag ma fioletową ramkę i podpowiedź „AI weźmie te uwagi pod uwagę…”. Wpisz np. ulubione i nielubiane ćwiczenie.
+3. Krok 4: fioletowy przycisk „Ułóż plan z AI”. Po stuknięciu „AI układa plan…” i „To trwa zwykle kilkanaście sekund.”; w nagłówku nie pojawia się „niewysłane”.
+4. Podgląd: nagłówek „Podgląd planu z AI”, fioletowa karta „Dlaczego taki plan” odnosi się do uwag, nic nie wychodzi poza ekran w poziomie.
+5. „Popraw z AI”: wpisz prośbę (np. „Więcej pleców, mniej ramion.”) i „Popraw plan”: przyciski na dole są wyłączone na czas poprawki, potem podgląd pokazuje poprawiony plan.
+6. W trybie samolotowym „Ułóż plan z AI” pokazuje błąd i przycisk „Ułóż z gotowych zamiast AI”; po włączeniu sieci ten przycisk daje gotowy plan z tych samych odpowiedzi (zielony podgląd bez karty AI).
+7. Odhacz ćwiczenie w trybie samolotowym, wróć do podglądu planu z AI: „Zapisz i aktywuj plan” jest wyłączony z komunikatem o czekających zapisach. Po włączeniu sieci zapis działa.
+8. „Zapisz i aktywuj plan”: Trening pokazuje sesję nowego planu, pigułka ma jego nazwę, poprzedni plan jest na liście z dziennikiem; na karcie ćwiczenia jest wskazówka z planu.
+9. Profil → zużycie AI: jest pozycja „Plan treningowy z AI” z wywołaniami z tego testu.
