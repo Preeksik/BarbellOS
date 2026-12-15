@@ -91,6 +91,14 @@ function retryPolicy(failureCount: number, error: unknown): boolean {
   return false; // błąd 4xx nie naprawi się sam
 }
 
+/**
+ * Opcje akcji wymagających sieci (podgląd i zapis planu, plan z AI, import, zmiana planu).
+ * Nie idą przez kolejkę, więc nie dziedziczą `retryPolicy`: ponawianie `NetworkError` bez
+ * końca zawieszało ekran bez zasięgu, a pięć ponowień `5xx` to ok. 22 s czekania i przy
+ * błędzie modelu do sześciu płatnych wywołań AI. Błąd od razu trafia na ekran.
+ */
+export const ONLINE_MUTATION = { networkMode: "always", retry: false } as const;
+
 export const queryClient = new QueryClient({
   defaultOptions: {
     queries: { gcTime: GC_TIME_MS, staleTime: 30_000, retry: 1 },

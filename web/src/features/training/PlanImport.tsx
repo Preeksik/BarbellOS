@@ -1,7 +1,7 @@
 import { useIsMutating, useMutation, useQueryClient } from "@tanstack/react-query";
 import { type ChangeEvent, useState } from "react";
 import { type TrainingImportResult, api } from "../../lib/api";
-import { PLAN_WRITES_FILTER, resetAfterPlanChange } from "../../lib/offline";
+import { ONLINE_MUTATION, PLAN_WRITES_FILTER, resetAfterPlanChange } from "../../lib/offline";
 
 /** Komunikat, gdy w kolejce offline czekają zapisy do aktywnego planu. */
 export const PLAN_WRITES_WAITING =
@@ -31,6 +31,7 @@ export function PlanImport({
   const [open, setOpen] = useState(first || inline);
   const pending = useIsMutating(PLAN_WRITES_FILTER);
   const upload = useMutation<TrainingImportResult, Error, File>({
+    ...ONLINE_MUTATION,
     mutationFn: async (file) => {
       let parsed: unknown;
       try {

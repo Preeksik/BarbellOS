@@ -66,6 +66,8 @@ Zmiana aktywnego planu i archiwizacja wymagają sieci (jak import pliku): po prz
 
 Dni planu z AI zostają przy dniach tygodnia, które wybrał model (o ile nie kolidują z innym sportem), więc przy starcie w środku tygodnia pierwszy trening (kod A) może mieć tytuł drugiego dnia szkicu.
 
+Poprawki po przeglądzie (15.12.2026): akcje wymagające sieci (kreator, plan z AI, import, zmiana i archiwizacja planu, data startu) mają `ONLINE_MUTATION` (`retry: false`), więc brak sieci albo błąd 502/503 od razu daje komunikat zamiast ponowień (przy AI także kolejnych płatnych wywołań); „Wstecz” jest wyłączone w trakcie wywołania, a zmiana kroku chowa błąd i przycisk „Ułóż z gotowych zamiast AI”.
+
 ## Co sprawdzić na iPhonie (krok 3)
 
 1. „Nowa wersja aplikacji” → Trening → pigułka planu → „+ Nowy plan”: karta „Ułóż z AI” jest fioletowa, bez „Wkrótce”, i reaguje; „Ułożę sam” nadal ma „Wkrótce”.
@@ -77,3 +79,4 @@ Dni planu z AI zostają przy dniach tygodnia, które wybrał model (o ile nie ko
 7. Odhacz ćwiczenie w trybie samolotowym, wróć do podglądu planu z AI: „Zapisz i aktywuj plan” jest wyłączony z komunikatem o czekających zapisach. Po włączeniu sieci zapis działa.
 8. „Zapisz i aktywuj plan”: Trening pokazuje sesję nowego planu, pigułka ma jego nazwę, poprzedni plan jest na liście z dziennikiem; na karcie ćwiczenia jest wskazówka z planu.
 9. Profil → zużycie AI: jest pozycja „Plan treningowy z AI” z wywołaniami z tego testu.
+10. W trybie samolotowym „Ułóż plan z AI”, zmiana planu w pigułce i „Wczytaj plan z pliku” od razu pokazują „Brak połączenia z serwerem.” (bez kręcenia się w nieskończoność). Po błędzie AI „Wstecz” chowa komunikat i przycisk „Ułóż z gotowych zamiast AI”; w trakcie „AI układa plan…” „Wstecz” jest wyłączone.

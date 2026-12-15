@@ -1,6 +1,8 @@
-# BarbellOS — dokumentacja techniczna v0.55
+# BarbellOS — dokumentacja techniczna v0.56
 
 Stan: 15.12.2026.
+
+Zmiany w v0.56: akcje wymagające sieci (podgląd i zapis w kreatorze planu, plan z AI, import pliku planu, zmiana i archiwizacja planu, data startu) nie ponawiają się: brak sieci albo błąd serwera od razu pokazuje komunikat, zamiast ponawiać do skutku albo pięć razy przez ok. 22 s (przy błędzie modelu to były kolejne płatne wywołania AI); „Wstecz” w kwestionariuszu jest wyłączone, gdy serwer układa plan, a zmiana kroku chowa błąd poprzedniej próby (5.9).
 
 Zmiany w v0.55: etap 7, krok 3: „Ułóż z AI” w kreatorze planu (5.9): model dostaje tylko dozwolone ćwiczenia z katalogu i układa szkic jednego tygodnia z uzasadnieniem, a kod go sprawdza i poprawia (sprzęt, ograniczenia, serie, czas, dni tygodnia) i rozwija w plan z rozładowaniem (`source = "ai"`); podgląd z kartą „Dlaczego taki plan” i poprawką „Popraw z AI”, przy błędzie AI przejście na gotowe plany; nowe zadanie AI „Plan treningowy z AI” (7). Plakietka „niewysłane” liczy tylko zapisy kolejki offline, nie trwające wywołania wymagające sieci (3.6).
 
@@ -726,7 +728,7 @@ Nowy plan powstaje w aplikacji, bez pliku. Gotowe plany powstają bez AI: silnik
 - **Plan:** pierwszy tydzień powtarza się przez cały blok, przy 8 tygodniach ostatni jest rozładowaniem, przy 12 szósty i dwunasty (serie ×0,6, niższe RPE). Plan ma `notes.rules` z sekcjami „Dlaczego taki plan”, „Podwójna progresja”, „Skala RPE” i „Zły dzień i przerwy”, a katalog `exercises` z partią i wskazówką techniki.
 - **Podgląd:** nazwa do zmiany, układ, liczba treningów, tygodni i szacunek minut, „Co dopasowaliśmy”, „Zwróć uwagę”, serie tygodniowo na partię (paski jak w „Postęp”) i rozwijane dni pierwszego tygodnia. „Zmień odpowiedzi” wraca do kwestionariusza z zachowanymi odpowiedziami. „Zapisz i aktywuj plan” (wymaga sieci, zablokowany przy zapisach w kolejce) tworzy nowy aktywny plan, Trening wraca do sesji nowego planu, a zakładki zależne od planu się odświeżają (`resetAfterPlanChange`, które teraz najpierw usuwa z pamięci tygodnie, żeby nie pobrać tygodnia pod indeksem poprzedniego planu).
 
-API (wymagają logowania i sieci, bez kolejki offline; bez zasięgu kreator od razu pokazuje błąd, nic nie czeka w tle):
+API (wymagają logowania i sieci, bez kolejki offline; bez zasięgu kreator od razu pokazuje błąd, nic nie czeka w tle i nic się nie ponawia: mutacje mają `ONLINE_MUTATION` z `web/src/lib/offline.ts`, czyli `networkMode: "always"` i `retry: false`, tak samo import pliku, zmiana i archiwizacja planu oraz data startu; ponawianie z kolejki offline dotyczy tylko zapisów z `mutationKey`). W trakcie wywołania „Wstecz” w kwestionariuszu jest wyłączone, a zmiana kroku chowa błąd poprzedniej próby razem z przyciskiem „Ułóż z gotowych zamiast AI”:
 
 - `POST /api/training/builder/preset/preview` — odpowiedzi kwestionariusza → `plan` (plik planu ogólnego), `summary` (`name`, `split_label`, `weeks`, `sessions_per_week`, `est_minutes`, `weekly_sets[]`: `group`, `label`, `sets`; `adaptations[]`) i `warnings[]`. Niczego nie zapisuje.
 - `POST /api/training/builder/ai/preview` — te same odpowiedzi plus opcjonalnie `feedback` (do 500 znaków) i `previous_plan` (plik z poprzedniego podglądu) → to samo co podgląd gotowego planu plus `rationale` i `ai_run_id`. Endpoint jest `async def` (7). Błędy: 429 przy wyczerpanym limicie modeli, 503 bez klucza albo przy błędzie sieci lub przeciążeniu, 502 przy odpowiedzi niezgodnej ze schematem albo szkicu, którego kod nie umie naprawić (zła liczba dni, dzień bez dozwolonego ćwiczenia). Komunikaty proponują gotowe plany. Niczego nie zapisuje poza wierszem licznika kosztów.

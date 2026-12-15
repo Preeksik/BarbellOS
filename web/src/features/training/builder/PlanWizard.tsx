@@ -214,7 +214,13 @@ export function PlanWizard({
         )}
         <div className="bactions">
           {step > 1 && (
-            <button type="button" className="bback" onClick={() => onStep(moveStep(step, -1))}>
+            <button
+              type="button"
+              className="bback"
+              // Ankieta nie zmienia się, gdy serwer układa plan z tych odpowiedzi.
+              disabled={busy}
+              onClick={() => onStep(moveStep(step, -1))}
+            >
               Wstecz
             </button>
           )}

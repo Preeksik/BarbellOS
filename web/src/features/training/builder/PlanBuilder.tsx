@@ -3,7 +3,7 @@ import { useEffect, useRef, useState } from "react";
 import { type BuilderAnswers, type BuilderCommitResult, type BuilderPreview, type ProfileResponse, api } from "../../../lib/api";
 import { type BuilderMode, aiPayload, defaultAnswers, previewSource, toPayload } from "../../../lib/builder";
 import { toIsoDay } from "../../../lib/diary";
-import { PLAN_WRITES_FILTER, PROFILE_QUERY_KEY, resetAfterPlanChange } from "../../../lib/offline";
+import { ONLINE_MUTATION, PLAN_WRITES_FILTER, PROFILE_QUERY_KEY, resetAfterPlanChange } from "../../../lib/offline";
 import { BuilderStart } from "./BuilderStart";
 import { PlanPreview } from "./PlanPreview";
 import { PlanWizard } from "./PlanWizard";
@@ -82,21 +82,22 @@ export function PlanBuilder({
 
   // Bez sieci podgląd i zapis od razu kończą się błędem zamiast czekać w tle: zapis planu
   // wysłany później, po powrocie zasięgu, zmieniłby aktywny plan bez wiedzy użytkownika.
+  // Bez ponowień: błąd modelu ponowiony przez klienta to kolejne płatne wywołanie AI.
   const preview = useMutation<BuilderPreview, Error, PreviewRequest>({
-    networkMode: "always",
+    ...ONLINE_MUTATION,
     mutationFn: fetchPreview,
     onSuccess: show,
     onSettled: (_data, _error, request) => countAiCall(request),
   });
   const refine = useMutation<BuilderPreview, Error, PreviewRequest>({
-    networkMode: "always",
+    ...ONLINE_MUTATION,
     mutationFn: fetchPreview,
     onSuccess: show,
     onSettled: (_data, _error, request) => countAiCall(request),
   });
 
   const commit = useMutation<BuilderCommitResult, Error, BuilderPreview>({
-    networkMode: "always",
+    ...ONLINE_MUTATION,
     mutationFn: (data) =>
       api.post<BuilderCommitResult>("/api/training/builder/commit", {
         plan: data.plan,
@@ -145,7 +146,11 @@ export function PlanBuilder({
             fromProfile={fromProfile}
             busy={preview.isPending}
             error={preview.error?.message ?? null}
-            onStep={setStep}
+            onStep={(next) => {
+              // Błąd poprzedniej próby (i „Ułóż z gotowych zamiast AI”) nie zostaje przy innym kroku.
+              preview.reset();
+              setStep(next);
+            }}
             onChange={(patch) => setAnswers({ ...answers, ...patch })}
             onSubmit={() => preview.mutate({ answers, mode })}
             // Model nie odpowiada: te same odpowiedzi idą do gotowych planów, ankieta zostaje.

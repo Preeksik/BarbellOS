@@ -1,7 +1,7 @@
 import { useIsMutating, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import { type TrainingPlanSummary, api } from "../../lib/api";
-import { PLAN_WRITES_FILTER, TRAINING_PLANS_KEY, resetAfterPlanChange } from "../../lib/offline";
+import { ONLINE_MUTATION, PLAN_WRITES_FILTER, TRAINING_PLANS_KEY, resetAfterPlanChange } from "../../lib/offline";
 import { planSummaryText } from "../../lib/training";
 import { PLAN_WRITES_WAITING, PlanImport } from "./PlanImport";
 
@@ -41,10 +41,12 @@ export function PlanSwitcher({
     await resetAfterPlanChange(queryClient);
   };
   const activate = useMutation<void, Error, number>({
+    ...ONLINE_MUTATION,
     mutationFn: (id) => api.put<void>(`/api/training/plans/${id}/activate`),
     onSuccess: after,
   });
   const archive = useMutation<void, Error, number>({
+    ...ONLINE_MUTATION,
     mutationFn: (id) => api.delete(`/api/training/plans/${id}`),
     onSuccess: after,
   });

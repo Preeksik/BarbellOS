@@ -1,9 +1,10 @@
 import { QueryClient, QueryObserver } from "@tanstack/react-query";
 import { describe, expect, it, vi } from "vitest";
-import type { TechniqueResult, TrainingWeek } from "./api";
+import { ApiError, NetworkError, type TechniqueResult, type TrainingWeek } from "./api";
 import {
   GC_TIME_MS,
   MEET_WEEK_KEY,
+  ONLINE_MUTATION,
   TECHNIQUE_RESULTS_KEY,
   UNSENT_FILTER,
   WEIGHT_KEY,
@@ -120,6 +121,22 @@ describe("zmiana aktywnego planu (etap 7)", () => {
     void client.getMutationCache().build(client, { mutationFn: never }).execute(undefined);
     expect(client.getMutationCache().findAll({ status: "pending" })).toHaveLength(2);
     expect(client.getMutationCache().findAll(UNSENT_FILTER)).toHaveLength(1);
+  });
+
+  it.each([
+    ["brak sieci", () => new NetworkError("offline")],
+    ["błąd serwera 503", () => new ApiError(503, "Model AI jest teraz niedostępny.")],
+    ["błąd modelu 502", () => new ApiError(502, "Model AI dał nieprawidłową odpowiedź.")],
+  ])("akcja wymagająca sieci nie ponawia się (%s): błąd od razu na ekranie", async (_name, failure) => {
+    // Te same domyślne opcje co w aplikacji: zapisy kolejki ponawiają się, akcje sieciowe nie.
+    const client = new QueryClient({ defaultOptions: queryClient.getDefaultOptions() });
+    const queued = client.getDefaultOptions().mutations?.retry as (count: number, error: unknown) => boolean;
+    expect(queued(0, failure())).toBe(true);
+    const call = vi.fn(() => Promise.reject(failure()));
+    const mutation = client.getMutationCache().build(client, { ...ONLINE_MUTATION, mutationFn: call });
+    await expect(mutation.execute(undefined)).rejects.toBeInstanceOf(Error);
+    expect(call).toHaveBeenCalledTimes(1);
+    expect(mutation.state.status).toBe("error");
   });
 
   it("zapisy treningu i analiz wideo blokują zmianę planu, inne nie", () => {

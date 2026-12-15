@@ -2,7 +2,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import { type AttemptPlan, type Lift, type StartCard, type TrainingStart, api } from "../../lib/api";
 import { toIsoDay } from "../../lib/diary";
-import { TRAINING_START_KEY } from "../../lib/offline";
+import { ONLINE_MUTATION, TRAINING_START_KEY } from "../../lib/offline";
 import { LIFT_SHORT, fmt, ladderText, longDay, rangeText } from "../../lib/training";
 import { NoteBlocks, NoteSections } from "./Notes";
 
@@ -170,6 +170,7 @@ function MeetDate({ data }: { data: TrainingStart }) {
   const queryClient = useQueryClient();
   const [value, setValue] = useState(data.meet.date);
   const change = useMutation<void, Error, string>({
+    ...ONLINE_MUTATION,
     mutationFn: (date) =>
       api.put<void>("/api/training/meet", { date, today: toIsoDay(new Date()) }),
     onSuccess: () => queryClient.invalidateQueries({ queryKey: ["training"] }),
