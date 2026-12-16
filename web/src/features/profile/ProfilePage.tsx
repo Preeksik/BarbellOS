@@ -692,6 +692,7 @@ const TASK_LABELS: Record<string, string> = {
   food_query: "Tłumaczenie nazw do tabel USDA",
   generic_names: "Polskie nazwy z tabel USDA",
   plan_build: "Plan treningowy z AI",
+  plan_review: "Ocena własnego planu (AI)",
 };
 
 /** Licznik kosztów AI w bieżącym miesiącu (etap 2). Koszt według cennika płatnego poziomu. */

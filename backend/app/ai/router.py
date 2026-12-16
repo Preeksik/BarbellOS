@@ -28,6 +28,7 @@ class Task(StrEnum):
     FOOD_QUERY = "food_query"  # nazwa produktu -> zapytanie do tabeli USDA
     GENERIC_NAMES = "generic_names"  # opisy rekordów USDA -> polskie nazwy w wyszukiwarce
     PLAN_BUILD = "plan_build"  # szkic tygodnia planu treningowego z kwestionariusza
+    PLAN_REVIEW = "plan_review"  # komentarz do planu ułożonego samodzielnie
 
 
 # Kolejność prób: (dostawca, poziom). Dostawca bez klucza jest pomijany, więc dopóki
@@ -46,6 +47,8 @@ ROUTES: dict[Task, tuple[tuple[str, Tier], ...]] = {
     Task.GENERIC_NAMES: (("gemini", Tier.CHEAP), ("gemini", Tier.MID), ("claude", Tier.CHEAP)),
     # Plan z AI: jak Coach, szybki model przed Flashem (szkic tygodnia, nie cały blok).
     Task.PLAN_BUILD: (("claude", Tier.MID), ("gemini", Tier.CHEAP), ("gemini", Tier.MID)),
+    # Ocena własnego planu: liczby i ostrzeżenia liczy kod, model tylko komentuje.
+    Task.PLAN_REVIEW: (("claude", Tier.MID), ("gemini", Tier.CHEAP), ("gemini", Tier.MID)),
 }
 
 # Odpowiedź niezgodna ze schematem: jedno ponowienie, potem błąd (dokumentacja 7).

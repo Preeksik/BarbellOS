@@ -1,6 +1,6 @@
 # Etap 7: Trening dla każdego
 
-Specyfikacja: `docs/DOKUMENTACJA.md`, rozdział 5 (5.8 „Wiele planów i tryb ogólny”, 5.9 „Kreator planu”).
+Specyfikacja: `docs/DOKUMENTACJA.md`, rozdział 5 (5.8 „Wiele planów i tryb ogólny”, 5.9 „Kreator planu”) i rozdział 7 (zadania AI).
 
 Cel: zakładka Trening przestaje być tylko trackerem planu AMP 2027. Użytkownik może mieć kilka planów (np. plan trójbojowy i plan ogólny na redukcję), przełączać aktywny i prowadzić plan bez zawodów, maksów treningowych i podejść. Kierunek z wizji produktu: asystent zdrowia także dla osób, które nie startują w trójboju.
 
@@ -11,6 +11,7 @@ Krok 1A (wygląd OLED Treningu, 14.12.2026) był przed tym etapem.
 | 1B | Wiele planów w bazie (aktywny, zapisane, archiwum), tryb `general` bez zawodów i TM, podpowiedź progresji, objętość tygodnia na partie i rekordy ćwiczeń, przełącznik planu i widok „Postęp” | kod gotowy 14.12.2026; sprawdzony w Chrome na zmyślonych danych, nie na iPhonie |
 | 2 | Kreator: wybór metody, kwestionariusz w 4 krokach z podpowiedziami z Profilu, deterministyczny silnik gotowych planów ogólnych bez AI (`source = "preset"`), podgląd i zapis, „+ Nowy plan” w przełączniku | kod gotowy 15.12.2026; sprawdzony w Chrome (390×844) na pustej bazie, nie na iPhonie |
 | 3 | AI: szkic planu z kwestionariusza (`source = "ai"`); model zwraca strukturę zgodną ze schematem, liczby (serie, zakresy, progresję) sprawdza i poprawia kod; plan zatwierdza użytkownik | kod gotowy 15.12.2026; sprawdzony w Chrome (390×844) z prawdziwym modelem Gemini na zmyślonym kwestionariuszu, nie na iPhonie |
+| 4 | Plan własny „Ułożę sam” (`source = "manual"`): dni i ćwiczenia z katalogu albo własne, deterministyczna analiza planu w kodzie (czas, serie na partię, proporcje, regeneracja), opcjonalna ocena AI przed zapisem | kod gotowy 17.12.2026; sprawdzony w Chrome (390×844) na pustej bazie z prawdziwym modelem Gemini (zmyślony plan), nie na iPhonie |
 
 ## Krok 1B: wiele planów i tryb general
 
@@ -80,3 +81,26 @@ Poprawki po przeglądzie (15.12.2026): akcje wymagające sieci (kreator, plan z 
 8. „Zapisz i aktywuj plan”: Trening pokazuje sesję nowego planu, pigułka ma jego nazwę, poprzedni plan jest na liście z dziennikiem; na karcie ćwiczenia jest wskazówka z planu.
 9. Profil → zużycie AI: jest pozycja „Plan treningowy z AI” z wywołaniami z tego testu.
 10. W trybie samolotowym „Ułóż plan z AI”, zmiana planu w pigułce i „Wczytaj plan z pliku” od razu pokazują „Brak połączenia z serwerem.” (bez kręcenia się w nieskończoność). Po błędzie AI „Wstecz” chowa komunikat i przycisk „Ułóż z gotowych zamiast AI”; w trakcie „AI układa plan…” „Wstecz” jest wyłączone.
+
+## Krok 4: „Ułożę sam”
+
+1. **Zasada:** całe układanie i liczby działają bez AI (pod przyszłą wersję darmową). Kod liczy czas każdej sesji, serie na partię i ostrzeżenia o układzie; opcjonalna ocena AI dostaje te fakty i tylko je komentuje (AGENTS.md, zasady 1, 2 i 8).
+2. **Silnik** (`core/plan_builder.py`): `compile_manual_plan` (`ManualPlanInput` → ten sam format co gotowe plany i plan z AI przez `_assemble`; błędy jako `ManualPlanInvalid` z komunikatem po polsku), `analyze_manual_plan` (ponad 20 serii na partię, dzień ponad 90 min, duża partia bez serii, pchanie wobec przyciągania, przód wobec tyłu uda, ta sama grupa dzień po dniu także Nd → Pn) i `manual_spec_from_plan` (plan z podglądu z powrotem w dane wejściowe, żeby ocena liczyła wszystko od nowa). Własne ćwiczenia mają partię z listy albo „Inne” (nowa pozycja w seriach na partię).
+3. **AI:** zadanie `Task.PLAN_REVIEW` (Claude Sonnet, zapasowo Gemini Flash-Lite, potem Flash), schemat `AiPlanReview` (werdykt, zdanie, do 3 mocnych stron, do 4 poprawek), polecenie `plan_review_prompt` w `ai/plan_prompts.py` (fakty z kodu, tydzień i własne nazwy jako dane użytkownika, zakaz przeliczania i diagnoz).
+4. **API:** `GET /api/training/builder/catalog`, `POST /api/training/builder/manual/preview` (422 przy błędnym planie), `POST /api/training/builder/manual/review` (`async def`, `release` + `run_logged`, 429/503/502 z komunikatem, że plan można zapisać bez oceny), `commit` przyjmuje `source: "manual"`.
+5. **Frontend:** karta „Ułożę sam” działa (wszystkie trzy metody aktywne). `ManualBuilder.tsx` (nazwa, długość bloku, data startu, zwijane „Cel i staż”, karty dni z dniami tygodnia, ćwiczenia z polami Serie / Powt. / RPE i przyciskami ↑ ↓ ×), `ExercisePicker.tsx` (szukanie bez polskich znaków, pigułki partii, własne ćwiczenie), podgląd w istniejącym `PlanPreview.tsx` z „Wróć do edycji” i fioletową kartą „Oceń plan z AI”. Podgląd i ocena używają `ONLINE_MUTATION`. Zużycie AI w Profilu ma pozycję „Ocena własnego planu (AI)”.
+
+## Co sprawdzić na iPhonie (krok 4)
+
+1. „Nowa wersja aplikacji” → Trening → pigułka planu → „+ Nowy plan”: trzy aktywne karty, „Ułożę sam” bez „Wkrótce”.
+2. „Ułożę sam”: ekran „Własny plan” z dwoma dniami (Pn, Cz). Nic nie wychodzi poza ekran w poziomie, przycisk „Pokaż podgląd” jest na dole i jest wyłączony z komunikatem „„Dzień 1” nie ma ćwiczeń.”.
+3. Stuknij datę startu: systemowy wybór daty iOS. Rozwiń „Cel i staż”, wybierz cel i staż.
+4. „+ Dodaj ćwiczenie”: wpisz „wioslowanie” (bez polskich znaków) i przewiń pigułki partii w bok palcem. Stuknij dwa ćwiczenia: przy obu pojawia się „Dodane”, wybór zostaje otwarty. Dodaj własne ćwiczenie z partią „Plecy”, potem „Gotowe”: ekran wraca do tego samego dnia.
+5. W karcie dnia zmień serie i RPE (klawiatura numeryczna), przesuń ćwiczenie strzałkami ↑ / ↓, usuń jedno ×. Przyciski łatwo trafić kciukiem.
+6. Zmień dzień tygodnia drugiego dnia: dzień zajęty przez pierwszy jest przekreślony i nie da się go wybrać. „+ Dodaj dzień” dodaje dzień w wolnym dniu tygodnia.
+7. „Pokaż podgląd”: „Podgląd własnego planu”, serie na partię, szacunek minut i ostrzeżenia (np. brak pośladków).
+8. „Oceń plan z AI”: „AI ocenia plan…”, potem werdykt z kolorem, zdanie, „Mocne strony” i „Do poprawy”. W nagłówku nie pojawia się „niewysłane”.
+9. „Wróć do edycji”: plan jest taki, jak był. Popraw coś i „Pokaż podgląd”: stara ocena zniknęła, można ocenić ponownie.
+10. W trybie samolotowym „Pokaż podgląd” i „Oceń plan z AI” od razu pokazują „Brak połączenia z serwerem.” (bez kręcenia się); plan w edycji zostaje.
+11. Odhacz ćwiczenie w trybie samolotowym, wróć do podglądu: „Zapisz i aktywuj plan” jest wyłączony z komunikatem o czekających zapisach. Po włączeniu sieci zapis działa.
+12. „Zapisz i aktywuj plan”: Trening pokazuje sesję nowego planu, własne ćwiczenie ma kartę (bez wskazówki techniki), poprzedni plan jest na liście z dziennikiem. Profil → zużycie AI ma „Ocena własnego planu (AI)”.

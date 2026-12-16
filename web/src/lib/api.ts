@@ -936,8 +936,54 @@ export interface BuilderPreview {
   ai_run_id?: number;
 }
 
-/** Skąd plan z kreatora: gotowy schemat albo szkic z AI sprawdzony przez serwer. */
-export type BuilderSource = "preset" | "ai";
+/** Skąd plan z kreatora: gotowy schemat, szkic z AI sprawdzony przez serwer albo plan własny. */
+export type BuilderSource = "preset" | "ai" | "manual";
+
+/** Ćwiczenie z katalogu do planu własnego (`GET /api/training/builder/catalog`). */
+export interface CatalogExercise {
+  key: string;
+  name: string;
+  muscle_group: string;
+  muscle_label: string;
+  pattern: string;
+  equipment: BuilderEquipment;
+  increment_kg: number;
+  is_compound: boolean;
+  cue: string;
+}
+
+export interface BuilderCatalog {
+  exercises: CatalogExercise[];
+  groups: { id: string; label: string }[];
+}
+
+/** Ćwiczenie planu własnego wysyłane do `/manual/preview`: z katalogu albo własne. */
+export interface ManualExerciseInput {
+  exercise_key: string | null;
+  name: string | null;
+  muscle_group: string | null;
+  sets: number;
+  reps: string;
+  rpe: string | null;
+}
+
+export interface ManualPlanInput {
+  name: string;
+  weeks: BuilderWeeks;
+  start_date: string;
+  goal: BuilderGoal;
+  experience: BuilderExperience;
+  days: { title: string; weekday: number; exercises: ManualExerciseInput[] }[];
+}
+
+/** Ocena planu własnego przez AI: komentarz do liczb policzonych przez serwer. */
+export interface PlanReview {
+  verdict: "solid" | "needs_tweaks" | "risky";
+  headline: string;
+  strengths: string[];
+  suggestions: string[];
+  ai_run_id: number;
+}
 
 export interface BuilderCommitResult {
   plan_id: number;

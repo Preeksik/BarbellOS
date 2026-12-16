@@ -1,9 +1,30 @@
 import { describe, expect, it } from "vitest";
 
-import type { Profile } from "./api";
+import type { CatalogExercise, Profile } from "./api";
 import type { GeneralPlan } from "./api";
 import {
   FEEDBACK_MAX,
+  MANUAL_MAX_DAYS,
+  MANUAL_MAX_EXERCISES,
+  type ManualDraft,
+  VERDICTS,
+  addDay,
+  addExercise,
+  customExercise,
+  filterCatalog,
+  filterGroups,
+  foldText,
+  freeWeekday,
+  fromCatalog,
+  manualError,
+  manualPayload,
+  moveExercise,
+  moved,
+  newManualDraft,
+  removeDay,
+  removeExercise,
+  reviewPayload,
+  updateExercise,
   aiPayload,
   canRefine,
   defaultAnswers,
@@ -220,5 +241,144 @@ describe("plan z AI (krok 3)", () => {
     expect(submitLabel("preset", true)).toBe("Układam plan…");
     expect(notesHint("ai")).toMatch(/AI weźmie te uwagi pod uwagę/);
     expect(notesHint("preset")).toMatch(/nie czytają uwag/);
+  });
+});
+
+const cat = (key: string, name: string, muscle_group: string, muscle_label: string): CatalogExercise => ({
+  key,
+  name,
+  muscle_group,
+  muscle_label,
+  pattern: "isolation",
+  equipment: "full_gym",
+  increment_kg: 2.5,
+  is_compound: false,
+  cue: "",
+});
+
+const CATALOG = [
+  cat("bench_press", "Wyciskanie sztangi leżąc", "chest", "Klatka"),
+  cat("barbell_row", "Wiosłowanie sztangą w opadzie", "back", "Plecy"),
+  cat("db_row", "Wiosłowanie hantlą jednorącz", "back", "Plecy"),
+  cat("standing_calf_raise", "Wspięcia na palce stojąc na maszynie", "calves", "Łydki"),
+];
+const GROUPS = [
+  { id: "chest", label: "Klatka" },
+  { id: "back", label: "Plecy" },
+  { id: "calves", label: "Łydki" },
+  { id: "biceps", label: "Biceps" },
+  { id: "other", label: "Inne" },
+];
+
+function filled(): ManualDraft {
+  let draft = newManualDraft("2026-12-17"); // czwartek
+  draft = addExercise(draft, draft.days[0].id, fromCatalog(CATALOG[0]));
+  draft = addExercise(draft, draft.days[0].id, fromCatalog(CATALOG[1]));
+  draft = addExercise(draft, draft.days[1].id, customExercise("  Wiosło   z gumą ", GROUPS[1]));
+  return draft;
+}
+
+describe("plan własny (krok 4)", () => {
+  it("wyszukuje w katalogu bez polskich znaków i po partii", () => {
+    expect(foldText("  Łydki   ŻÓŁTE ")).toBe("lydki zolte");
+    expect(filterCatalog(CATALOG, "wioslowanie", null).map((e) => e.key)).toEqual(["barbell_row", "db_row"]);
+    expect(filterCatalog(CATALOG, "hantla wiosł", null).map((e) => e.key)).toEqual(["db_row"]);
+    expect(filterCatalog(CATALOG, "lydki", null).map((e) => e.key)).toEqual(["standing_calf_raise"]);
+    expect(filterCatalog(CATALOG, "", "chest").map((e) => e.key)).toEqual(["bench_press"]);
+    expect(filterCatalog(CATALOG, "wiosl", "chest")).toEqual([]);
+    expect(filterGroups({ exercises: CATALOG, groups: GROUPS }).map((g) => g.id)).toEqual(["chest", "back", "calves"]);
+  });
+
+  it("nowy plan ma dwa dni (Pn i Cz) i start w najbliższy poniedziałek", () => {
+    const draft = newManualDraft("2026-12-17");
+    expect(draft.start_date).toBe("2026-12-21");
+    expect(draft.days.map((d) => [d.title, d.weekday])).toEqual([
+      ["Dzień 1", 0],
+      ["Dzień 2", 3],
+    ]);
+    expect(manualError(draft)).toBe("„Dzień 1” nie ma ćwiczeń.");
+  });
+
+  it("dodaje dni w wolne dni tygodnia, najwyżej sześć, i nie usuwa ostatniego", () => {
+    expect(freeWeekday([0, 3])).toBe(5); // So: dwa dni od Cz i od Pn (przez Nd)
+    expect(freeWeekday([])).toBe(0);
+    expect(freeWeekday([0, 1, 2, 3, 4, 5, 6])).toBeNull();
+    let draft = newManualDraft("2026-12-17");
+    for (let i = 0; i < 10; i += 1) draft = addDay(draft);
+    expect(draft.days).toHaveLength(MANUAL_MAX_DAYS);
+    expect(new Set(draft.days.map((d) => d.weekday)).size).toBe(MANUAL_MAX_DAYS);
+    expect(draft.days[2].title).toBe("Dzień 3");
+    let one = newManualDraft("2026-12-17");
+    one = removeDay(one, one.days[1].id);
+    expect(removeDay(one, one.days[0].id).days).toHaveLength(1);
+  });
+
+  it("zmienia kolejność ćwiczeń przyciskami i nie wychodzi poza listę", () => {
+    expect(moved(["a", "b", "c"], 2, -1)).toEqual(["a", "c", "b"]);
+    expect(moved(["a", "b", "c"], 0, 1)).toEqual(["b", "a", "c"]);
+    expect(moved(["a", "b", "c"], 0, -1)).toEqual(["a", "b", "c"]);
+    expect(moved(["a", "b", "c"], 2, 1)).toEqual(["a", "b", "c"]);
+    const draft = filled();
+    const day = draft.days[0];
+    const after = moveExercise(draft, day.id, 1, -1);
+    expect(after.days[0].exercises.map((e) => e.exercise_key)).toEqual(["barbell_row", "bench_press"]);
+    expect(draft.days[0].exercises[0].exercise_key).toBe("bench_press"); // bez mutacji
+  });
+
+  it("nie dodaje tego samego ćwiczenia dwa razy ani ponad limit dnia", () => {
+    let draft = filled();
+    const dayId = draft.days[0].id;
+    draft = addExercise(draft, dayId, fromCatalog(CATALOG[0]));
+    expect(draft.days[0].exercises).toHaveLength(2);
+    draft = addExercise(draft, draft.days[1].id, customExercise("wiosło z GUMĄ", GROUPS[1]));
+    expect(draft.days[1].exercises).toHaveLength(1);
+    for (let i = 0; i < 20; i += 1) draft = addExercise(draft, dayId, customExercise(`Ćwiczenie ${i}`, GROUPS[4]));
+    expect(draft.days[0].exercises).toHaveLength(MANUAL_MAX_EXERCISES);
+  });
+
+  it("waliduje braki, które blokują podgląd", () => {
+    const draft = filled();
+    expect(manualError(draft)).toBeNull();
+    const [first] = draft.days[0].exercises;
+    const sets = (value: string) => updateExercise(draft, draft.days[0].id, first.id, { sets: value });
+    expect(manualError(sets(""))).toBe("„Wyciskanie sztangi leżąc”: liczba serii od 1 do 10.");
+    expect(manualError(sets("11"))).toMatch(/od 1 do 10/);
+    expect(manualError(sets("2.5"))).toMatch(/od 1 do 10/);
+    expect(manualError(updateExercise(draft, draft.days[0].id, first.id, { reps: " " }))).toMatch(/wpisz powtórzenia/);
+    const sameDay = { ...draft, days: draft.days.map((d) => ({ ...d, weekday: 2 })) };
+    expect(manualError(sameDay)).toBe("Dwa dni treningowe mają ten sam dzień tygodnia.");
+    const empty = removeExercise(draft, draft.days[1].id, draft.days[1].exercises[0].id);
+    expect(manualError({ ...empty, days: empty.days.map((d, i) => (i === 1 ? { ...d, title: "Nogi" } : d)) })).toBe(
+      "„Nogi” nie ma ćwiczeń.",
+    );
+  });
+
+  it("wysyła plan w kształcie, jakiego oczekuje serwer", () => {
+    const draft = { ...filled(), name: "  Mój plan  " };
+    const withRpe = updateExercise(draft, draft.days[0].id, draft.days[0].exercises[1].id, { rpe: " ", sets: "4" });
+    const payload = manualPayload({ ...withRpe, days: withRpe.days.map((d, i) => (i === 1 ? { ...d, title: " " } : d)) });
+    expect(payload.name).toBe("Mój plan");
+    expect(payload.days[0].exercises).toEqual([
+      { exercise_key: "bench_press", name: null, muscle_group: null, sets: 3, reps: "8-10", rpe: "8" },
+      { exercise_key: "barbell_row", name: null, muscle_group: null, sets: 4, reps: "8-10", rpe: null },
+    ]);
+    expect(payload.days[1]).toEqual({
+      title: "Dzień 2",
+      weekday: 3,
+      exercises: [{ exercise_key: null, name: "Wiosło z gumą", muscle_group: "back", sets: 3, reps: "8-10", rpe: "8" }],
+    });
+  });
+
+  it("prośba o ocenę AI: plan z podglądu, cel, staż i przycięte uwagi", () => {
+    const plan = { meta: { name: "x", mode: "general", start_date: "2026-12-21", source: "manual" }, weeks: [] } as GeneralPlan;
+    expect(previewSource(plan)).toBe("manual");
+    expect(reviewPayload(plan, { goal: "strength", experience: "beginner", notes: "  " })).toEqual({
+      plan,
+      goal: "strength",
+      experience: "beginner",
+      notes: null,
+    });
+    expect(reviewPayload(plan, { goal: "strength", experience: "beginner", notes: "x".repeat(600) }).notes).toHaveLength(500);
+    expect(Object.keys(VERDICTS)).toEqual(["solid", "needs_tweaks", "risky"]);
   });
 });

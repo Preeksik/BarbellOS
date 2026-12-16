@@ -84,7 +84,7 @@ button.bmethod.bpreset {
 
 .bmethod.bown .bicon {
   background: var(--surface-2);
-  color: var(--muted);
+  color: var(--text);
 }
 
 .btext {
@@ -111,21 +111,12 @@ button.bmethod.bpreset {
   line-height: 1.4;
 }
 
-.bmethod[aria-disabled="true"] .btitle {
-  color: var(--muted);
-}
-
-.bsoon {
-  padding: 1px 7px;
-  border-radius: 6px;
-  background: var(--surface-2);
-  color: var(--muted);
-  font-size: 0.75rem;
-  font-weight: 700;
-}
-
 button.bmethod.bai {
   box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--ai) 40%, transparent);
+}
+
+button.bmethod.bown {
+  box-shadow: inset 0 0 0 1px var(--line);
 }
 
 /* ---------- kwestionariusz ---------- */
@@ -674,4 +665,345 @@ button.bfix {
   background: color-mix(in srgb, var(--ai) 18%, var(--surface));
   color: var(--ai);
   font-weight: 600;
+}
+
+/* ---------- plan własny (etap 7, krok 4): karty dni, ćwiczenia, wybór z katalogu ---------- */
+/* Zielony = akcje (dodaj, podgląd), fiolet tylko w ocenie AI i w uwagach dla AI. */
+
+.mbuilder {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  min-width: 0;
+}
+
+.mgoal {
+  border-radius: var(--radius);
+  background: var(--surface);
+}
+
+.mgoal summary {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  min-height: 48px;
+  padding: 13px 14px;
+  color: var(--text);
+  font-weight: 600;
+  cursor: pointer;
+  list-style: none;
+}
+
+.mgoal summary::-webkit-details-marker {
+  display: none;
+}
+
+.mgoal summary::after {
+  content: "+";
+  margin-left: auto;
+  color: var(--muted);
+}
+
+.mgoal[open] summary::after {
+  content: "−";
+}
+
+.mgoal summary small {
+  color: var(--ai);
+  font-size: 0.8rem;
+  font-weight: 500;
+}
+
+.mgoal summary:focus-visible {
+  outline: 2px solid var(--text);
+  outline-offset: 2px;
+}
+
+.mgoalbody {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  padding: 0 14px 14px;
+}
+
+.mday {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 12px;
+  border-radius: var(--radius-card);
+  background: var(--surface);
+}
+
+.mdayhead {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+input.mdaytitle {
+  flex: 1;
+  min-width: 0;
+  font-family: var(--font-display);
+  font-size: 1.2rem;
+  font-weight: 600;
+}
+
+button.micon {
+  flex: 0 0 44px;
+  width: 44px;
+  min-height: 44px;
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius);
+  background: var(--surface-2);
+  color: var(--text);
+  font-size: 1.1rem;
+  line-height: 1;
+}
+
+button.micon:disabled {
+  color: var(--muted);
+  opacity: 0.45;
+}
+
+.mday .bweek button.bwd {
+  background: var(--surface-2);
+}
+
+.mday .bweek button.bwd.mtaken {
+  color: var(--muted);
+  opacity: 0.35;
+  text-decoration: line-through;
+}
+
+.mexes {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.mex {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 10px;
+  border-radius: var(--radius);
+  background: var(--bg);
+}
+
+.mexhead {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.mexname {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-width: 0;
+  font-size: 0.95rem;
+  font-weight: 600;
+  line-height: 1.25;
+  overflow-wrap: anywhere;
+}
+
+.mexname small {
+  color: var(--muted);
+  font-size: 0.78rem;
+  font-weight: 500;
+}
+
+.mexdose {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 6px;
+}
+
+.mexdose label {
+  gap: 2px;
+  min-width: 0;
+}
+
+.mexdose span {
+  color: var(--muted);
+  font-size: 0.75rem;
+}
+
+.mexdose input {
+  width: 100%;
+  min-width: 0;
+  padding: 8px 10px;
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+}
+
+button.madd,
+button.madday {
+  min-height: 48px;
+  border: 0;
+  background: var(--surface-2);
+  color: var(--green);
+  font-weight: 600;
+}
+
+button.madday {
+  background: var(--surface);
+}
+
+button.madd:disabled {
+  color: var(--muted);
+}
+
+input.msearch {
+  width: 100%;
+}
+
+/* Pigułki partii przewijają się w poziomie wewnątrz rzędu, nie poszerzają ekranu. */
+.mfilters {
+  display: flex;
+  gap: 8px;
+  margin: 0 -16px;
+  padding: 0 16px 2px;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+
+.mfilters::-webkit-scrollbar {
+  display: none;
+}
+
+.mfilters button.bchip {
+  flex: 0 0 auto;
+}
+
+.mnote {
+  margin: 0;
+  font-size: 0.9rem;
+}
+
+.mpick {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+button.mpickrow {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  width: 100%;
+  min-height: 52px;
+  padding: 8px 14px;
+  border: 0;
+  border-radius: var(--radius);
+  background: var(--surface);
+  color: var(--text);
+  text-align: left;
+}
+
+button.mpickrow:disabled .mpickmeta {
+  color: var(--green);
+}
+
+.mpickname {
+  min-width: 0;
+  font-size: 0.95rem;
+  overflow-wrap: anywhere;
+}
+
+.mpickmeta {
+  flex: 0 0 auto;
+  color: var(--muted);
+  font-size: 0.8rem;
+}
+
+.mcustom {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 14px;
+  border-radius: var(--radius-card);
+  background: var(--surface);
+}
+
+/* Globalny select ma tło karty; w karcie potrzebuje tła pola, żeby było go widać. */
+.mcustom select {
+  background: var(--field);
+}
+
+.mcustom h3 {
+  margin: 0;
+  font-size: 0.95rem;
+  font-weight: 600;
+}
+
+.mcustom p {
+  margin: 0;
+  font-size: 0.88rem;
+}
+
+/* Ocena AI w podglądzie planu własnego. */
+.breview {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 16px;
+  border-radius: var(--radius-card);
+  background: var(--surface);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--ai) 45%, transparent);
+}
+
+.breview h3 {
+  margin: 0;
+  color: var(--ai);
+  font-size: 0.95rem;
+  font-weight: 600;
+}
+
+.breview h4 {
+  margin: 6px 0 0;
+  font-size: 0.85rem;
+  font-weight: 600;
+}
+
+.breview p {
+  margin: 0;
+}
+
+.bverdict {
+  align-self: flex-start;
+  padding: 3px 10px;
+  border-radius: 999px;
+  font-size: 0.85rem;
+  font-weight: 700;
+}
+
+.bverdict.bvok {
+  background: color-mix(in srgb, var(--ok) 18%, var(--surface));
+  color: var(--ok);
+}
+
+.bverdict.bvwarn {
+  background: color-mix(in srgb, var(--warn) 18%, var(--surface));
+  color: var(--warn);
+}
+
+.bverdict.bvrisk {
+  background: color-mix(in srgb, var(--error) 18%, var(--surface));
+  color: var(--error);
+}
+
+.bheadline {
+  font-size: 0.98rem;
+  font-weight: 600;
+  line-height: 1.4;
 }

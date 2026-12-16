@@ -15,6 +15,9 @@ Kolejność:
 4. Serie z mnożnika (staż, cel, inny sport) i priorytetu, potem przycięcie do czasu sesji:
    najpierw serie i ćwiczenia izolowane, na końcu ruchy podstawowe.
 5. Dni tygodnia z najmniejszą liczbą kolizji z innym sportem, tygodnie z rozładowaniem.
+
+Na końcu pliku: szkic z AI (krok 3, `compile_ai_blueprint`) i plan ułożony samodzielnie
+(krok 4, `compile_manual_plan` i `analyze_manual_plan`). Wszystkie trzy kończą się w `_assemble`.
 """
 
 import datetime as dt
@@ -30,7 +33,7 @@ from app.core.exercise_catalog import (
     equipment_allows,
     is_allowed,
 )
-from app.core.progression import MUSCLE_GROUPS
+from app.core.progression import MUSCLE_GROUPS, OTHER_GROUP, group_label, parse_range
 
 GOALS = ("hypertrophy", "strength", "fat_loss", "general_fitness", "sport_support")
 EXPERIENCE = ("beginner", "intermediate", "advanced")
@@ -1058,8 +1061,9 @@ def _assemble(
 ) -> BuildResult:
     """Tydzień bazowy (ćwiczenia dni i ich dni tygodnia) -> plik planu ogólnego i podsumowanie.
 
-    Wspólne dla gotowych planów i planów z AI. `schedule` to pary (dzień tygodnia 0–6, indeks
-    dnia w `days`); kolejność i kody A, B… wynikają z odległości od daty startu.
+    Wspólne dla gotowych planów, planów z AI i planów ułożonych samodzielnie. `schedule` to
+    pary (dzień tygodnia 0–6, indeks dnia w `days`); kolejność i kody A, B… wynikają
+    z odległości od daty startu.
     """
     deloads = _deload_weeks(answers.weeks)
     blocks = {"b1": {"name": "Blok 1", "focus": _focus(answers.goal)}}
@@ -1115,7 +1119,8 @@ def _assemble(
         },
         "blocks": blocks,
         "exercises": {
-            e.name: {"key": e.key, "muscle_group": e.muscle_group, "cue": e.cue}
+            # Własne ćwiczenie (plan ułożony samodzielnie) nie ma klucza katalogu ani wskazówki.
+            e.name: {"key": e.key or None, "muscle_group": e.muscle_group, "cue": e.cue or None}
             for e in sorted(used, key=lambda e: e.name)
         },
         "notes": {"rules": rules(report)},
@@ -1136,7 +1141,9 @@ def _assemble(
         sessions_per_week=answers.days_per_week,
         est_minutes=max(minutes),
         weekly_sets=tuple(
-            WeeklySets(g, MUSCLE_GROUPS[g], totals[g]) for g in MUSCLE_GROUPS if totals.get(g)
+            WeeklySets(g, group_label(g) or "", totals[g])
+            for g in (*MUSCLE_GROUPS, OTHER_GROUP)
+            if totals.get(g)
         ),
         adaptations=tuple(report.adaptations),
     )
@@ -1160,7 +1167,12 @@ def _item(item: Item, constraints: Constraints, deload: bool) -> dict:
         "muscle_group": item.exercise.muscle_group,
         "increment_kg": item.exercise.increment_kg,
     }
-    if item.exercise.pattern != "core":
+    if isinstance(item, ManualItem):
+        # Własny plan: krok ciężaru i RPE od użytkownika; bez RPE nie ma go też w rozładowaniu.
+        out["increment_kg"] = item.increment_kg
+        if item.rpe:
+            out["rpe"] = DELOAD_RPE[role_index] if deload else item.rpe
+    elif item.exercise.pattern != "core":
         out["rpe"] = DELOAD_RPE[role_index] if deload else constraints.rpe[item.role]
     if note := getattr(item, "note", None):
         out["note"] = note  # karta ćwiczenia pokazuje ją zamiast wskazówki z katalogu
@@ -1533,3 +1545,384 @@ def compile_ai_blueprint(
         rules=rules,
     )
     return replace(result, rationale=rationale or None)
+
+
+# ---------------------------------------------------------------- plan własny (etap 7, krok 4)
+#
+# Użytkownik sam wybiera dni, ćwiczenia (z katalogu albo własne), serie, powtórzenia i RPE.
+# Kod niczego nie zmienia po cichu: błędne dane to `ManualPlanInvalid` z komunikatem, a uwagi
+# o układzie (objętość, czas, brakujące partie, proporcje, regeneracja) to ostrzeżenia
+# z `analyze_manual_plan`. Ta sama analiza zasila opcjonalną ocenę AI, więc model niczego
+# nie liczy sam. Działa bez AI.
+
+
+class ManualPlanInvalid(ValueError):
+    """Planu ułożonego samodzielnie nie da się zapisać (komunikat dla użytkownika)."""
+
+
+@dataclass(frozen=True)
+class ManualExercise:
+    """Ćwiczenie z katalogu (`exercise_key`) albo własne (`name` i partia)."""
+
+    exercise_key: str | None = None
+    name: str | None = None
+    muscle_group: str | None = None  # własne ćwiczenie; inna wartość niż partia = „Inne”
+    sets: int = 3
+    reps: str = "8-10"
+    rpe: str | None = None
+    increment_kg: float | None = None  # brak = krok z katalogu, dla własnego 2,5 kg
+    note: str | None = None
+
+
+@dataclass(frozen=True)
+class ManualDay:
+    title: str
+    weekday: int  # 0 = poniedziałek
+    exercises: tuple[ManualExercise, ...]
+
+
+@dataclass(frozen=True)
+class ManualPlanInput:
+    name: str
+    weeks: int
+    start_date: dt.date
+    days: tuple[ManualDay, ...]
+    goal: str = "hypertrophy"  # czas przerw, opis bloku i kontekst oceny AI
+    experience: str = "intermediate"
+
+
+@dataclass
+class ManualItem(AiItem):
+    rpe: str | None = None
+    increment_kg: float = 2.5
+
+
+MANUAL_MAX_DAYS = 6
+MANUAL_MAX_EXERCISES = 12
+MANUAL_SETS = (1, 10)
+MANUAL_NAME_MAX = 128
+MANUAL_INCREMENT_MAX = 50.0
+DEFAULT_INCREMENT_KG = 2.5
+# Szacunek czasu nie ma budżetu sesji; ta wartość ustawia tylko rozgrzewkę (8 min).
+MANUAL_SESSION_MINUTES = 60
+WEEKDAY_SHORT = ("Pn", "Wt", "Śr", "Cz", "Pt", "So", "Nd")
+_MANUAL_REPS = re.compile(
+    r"^(\d{1,3})(?:\s*[-–—]\s*(\d{1,3}))?(?:\s*(s|sek|min|m))?$", re.IGNORECASE
+)
+_CATALOG_BY_NAME = {e.name.casefold(): e for e in CATALOG}
+
+# Analiza układu
+HIGH_WEEKLY_SETS = 20  # serii tygodniowo na partię
+LONG_DAY_MINUTES = 90
+CONSECUTIVE_MIN_SETS = 4  # tyle serii partii w dniu to już praca, po której trzeba odpocząć
+BIG_GROUPS = ("quads", "hamstrings", "glutes", "back", "chest", "shoulders")
+FAMILIES = {
+    "Nogi": ("quads", "hamstrings", "glutes"),
+    "Plecy": ("back",),
+    "Klatka": ("chest",),
+    "Barki": ("shoulders",),
+}
+
+
+def _manual_reps(raw: object) -> str | None:
+    """„8-10”, „5”, „30-45 s”, „20 m”; inny zapis albo zakres od większej liczby to brak."""
+    match = _MANUAL_REPS.match(" ".join(str(raw or "").split()))
+    if not match:
+        return None
+    low, high = int(match[1]), int(match[2] or match[1])
+    if not 1 <= low <= high:
+        return None
+    text = f"{low}-{high}" if high != low else str(low)
+    return f"{text} {match[3].lower()}" if match[3] else text
+
+
+def _manual_rpe(raw: object) -> str | None:
+    """RPE od 1 do 10: liczba albo zakres („8”, „7-8”, „7,5”)."""
+    text = " ".join(str(raw or "").split()).replace("–", "-").replace("—", "-")
+    span = parse_range(text)
+    if span is None or not 1 <= span[0] <= span[1] <= 10:
+        return None
+    return text.replace(" ", "")
+
+
+def _manual_exercise(
+    exercise: ManualExercise, title: str, custom: dict[str, ExerciseDef]
+) -> tuple[ExerciseDef, bool]:
+    """Ćwiczenie z katalogu albo własne; zwraca (definicja, czy własne)."""
+    if exercise.exercise_key:
+        known = BY_KEY.get(exercise.exercise_key)
+        if known is None:
+            raise ManualPlanInvalid(
+                f"Dzień „{title}”: nieznane ćwiczenie z katalogu ({exercise.exercise_key})."
+            )
+        return known, False
+    name = _text(exercise.name, AI_NAME_MAX)
+    if not name:
+        raise ManualPlanInvalid(f"Dzień „{title}”: ćwiczenie bez nazwy.")
+    if known := _CATALOG_BY_NAME.get(name.casefold()):
+        return known, False  # nazwa z katalogu: ta sama karta, wskazówka i partia
+    group = exercise.muscle_group if exercise.muscle_group in MUSCLE_GROUPS else OTHER_GROUP
+    # To samo własne ćwiczenie w kilku dniach ma jedną definicję (partię z pierwszego).
+    defined = custom.setdefault(
+        name.casefold(),
+        ExerciseDef(
+            key="",
+            name=name,
+            muscle_group=group,
+            pattern="custom",
+            equipment="dumbbells_only",
+            avoid_injuries=frozenset(),
+            increment_kg=DEFAULT_INCREMENT_KG,
+            is_compound=False,
+            cue="",
+        ),
+    )
+    return defined, True
+
+
+def _manual_role(ex: ExerciseDef, custom: bool, main_taken: bool) -> str:
+    """Rola do szacunku czasu: pierwszy ruch wielostawowy dnia jest główny."""
+    if custom:
+        return "secondary"  # nie wiemy, czy wielostawowe: czas pośrodku
+    if ex.is_compound and ex.pattern != "core":
+        return "secondary" if main_taken else "main"
+    return "accessory"
+
+
+def _trainings(n: int) -> str:
+    return "trening" if n == 1 else "treningi" if 2 <= n <= 4 else "treningów"
+
+
+def compile_manual_plan(spec: ManualPlanInput) -> BuildResult:
+    """Plan ułożony samodzielnie -> plik planu ogólnego, podsumowanie i ostrzeżenia."""
+    if spec.weeks not in BLOCK_WEEKS:
+        raise ManualPlanInvalid("Długość bloku to 4, 6, 8 albo 12 tygodni.")
+    if spec.goal not in GOALS or spec.experience not in EXPERIENCE:
+        raise ManualPlanInvalid("Nieznany cel albo staż.")
+    if not 1 <= len(spec.days) <= MANUAL_MAX_DAYS:
+        raise ManualPlanInvalid(f"Plan ma od 1 do {MANUAL_MAX_DAYS} dni treningowych.")
+    seen_weekdays: set[int] = set()
+    for d in spec.days:
+        if not 0 <= d.weekday <= 6:
+            raise ManualPlanInvalid("Dzień tygodnia to liczba od 0 (poniedziałek) do 6.")
+        if d.weekday in seen_weekdays:
+            raise ManualPlanInvalid(
+                "Dwa dni treningowe wypadają w ten sam dzień tygodnia "
+                f"({WEEKDAY_SHORT[d.weekday]})."
+            )
+        seen_weekdays.add(d.weekday)
+
+    custom: dict[str, ExerciseDef] = {}
+    days: list[list[Item]] = []
+    titles: list[str] = []
+    for n, d in enumerate(spec.days, 1):
+        title = _text(d.title, AI_TITLE_MAX) or f"Dzień {n}"
+        if not d.exercises:
+            raise ManualPlanInvalid(f"„{title}” nie ma ćwiczeń.")
+        if len(d.exercises) > MANUAL_MAX_EXERCISES:
+            raise ManualPlanInvalid(
+                f"Dzień „{title}” ma więcej niż {MANUAL_MAX_EXERCISES} ćwiczeń."
+            )
+        items: list[Item] = []
+        names: set[str] = set()
+        main_taken = False
+        for exercise in d.exercises:
+            ex, is_custom = _manual_exercise(exercise, title, custom)
+            where = f"„{ex.name}” ({title})"
+            if ex.name in names:
+                raise ManualPlanInvalid(f"„{ex.name}” jest dwa razy w dniu „{title}”.")
+            names.add(ex.name)
+            if not MANUAL_SETS[0] <= exercise.sets <= MANUAL_SETS[1]:
+                raise ManualPlanInvalid(f"{where}: liczba serii od 1 do 10.")
+            reps = _manual_reps(exercise.reps)
+            if reps is None:
+                raise ManualPlanInvalid(
+                    f"{where}: powtórzenia zapisz jako liczbę albo zakres, np. 5, 8-10 albo "
+                    "30-45 s."
+                )
+            rpe = None
+            if str(exercise.rpe or "").strip():
+                rpe = _manual_rpe(exercise.rpe)
+                if rpe is None:
+                    raise ManualPlanInvalid(
+                        f"{where}: RPE to liczba albo zakres od 1 do 10, np. 8 albo 7-8."
+                    )
+            increment = exercise.increment_kg
+            if increment is None:
+                increment = ex.increment_kg
+            elif not 0 < increment <= MANUAL_INCREMENT_MAX:
+                raise ManualPlanInvalid(f"{where}: krok ciężaru od 0 do 50 kg.")
+            role = _manual_role(ex, is_custom, main_taken)
+            main_taken = main_taken or role == "main"
+            items.append(
+                ManualItem(
+                    exercise=ex,
+                    slot="manual",
+                    role=role,
+                    sets=exercise.sets,
+                    reps=reps,
+                    note=_text(exercise.note, AI_NOTE_MAX) or None,
+                    rpe=rpe,
+                    increment_kg=float(increment),
+                )
+            )
+        days.append(items)
+        titles.append(title)
+
+    n = len(days)
+    answers = BuilderAnswers(
+        goal=spec.goal,
+        experience=spec.experience,
+        days_per_week=n,
+        session_minutes=MANUAL_SESSION_MINUTES,
+        equipment="full_gym",
+        start_date=spec.start_date,
+        weeks=spec.weeks,
+    )
+
+    def rules(report: Report) -> list[dict]:
+        why = [
+            _p(
+                f"Własny układ: {n} {_trainings(n)} w tygodniu, cel: "
+                f"{GOAL_LABELS[spec.goal].lower()}. Ćwiczenia, serie, powtórzenia i RPE "
+                "ustawiłeś sam; aplikacja liczy czas sesji i serie na partię i podpowiada "
+                "progresję na karcie ćwiczenia."
+            )
+        ]
+        if report.adaptations:
+            why.append(_list(*report.adaptations))
+        return [{"title": "O planie", "blocks": why}, _progression_rules(), *_common_rules()]
+
+    result = _assemble(
+        days,
+        titles,
+        [(d.weekday, i) for i, d in enumerate(spec.days)],
+        answers,
+        compute_constraints(answers),
+        Report(),
+        name=_text(spec.name, MANUAL_NAME_MAX) or "Własny plan",
+        split_label=f"Własny plan {n}×",
+        source="manual",
+        archetype="manual",
+        rules=rules,
+    )
+    return replace(result, warnings=(*result.warnings, *analyze_manual_plan(result, spec)))
+
+
+def analyze_manual_plan(result: BuildResult, spec: ManualPlanInput) -> list[str]:
+    """Ostrzeżenia o układzie z policzonych liczb (bez AI): objętość, czas, brakujące duże
+    partie, proporcje pchanie/przyciąganie i przód/tył uda, ta sama partia dzień po dniu
+    (także niedziela -> poniedziałek, bo tydzień się powtarza)."""
+    warnings: list[str] = []
+    totals = {w.group: w.sets for w in result.summary.weekly_sets}
+    week = result.plan["weeks"][0]["days"]
+    start = spec.start_date.weekday()
+
+    for w in result.summary.weekly_sets:
+        if w.sets > HIGH_WEEKLY_SETS:
+            warnings.append(
+                f"{w.label}: {w.sets} serii tygodniowo to bardzo dużo (zwykle 10–20). Zmniejsz "
+                "serie albo rozłóż je na więcej dni."
+            )
+    for d in week:
+        if d["minutes"] > LONG_DAY_MINUTES:
+            warnings.append(
+                f"{WEEKDAY_SHORT[(start + d['day_offset']) % 7]} „{d['title']}” trwa ok. "
+                f"{d['minutes']} min. Powyżej {LONG_DAY_MINUTES} min trudno utrzymać jakość "
+                "serii: przenieś część ćwiczeń na inny dzień albo zmniejsz serie."
+            )
+
+    missing = [MUSCLE_GROUPS[g] for g in BIG_GROUPS if not totals.get(g)]
+    if missing:
+        warnings.append(
+            f"Bez serii w tygodniu: {', '.join(missing)}. Jeśli to nie jest celowe (np. inny "
+            "sport), dodaj choć jedno ćwiczenie."
+        )
+
+    push = totals.get("chest", 0) + totals.get("shoulders", 0)
+    pull = totals.get("back", 0)
+    if pull and push >= 6 and push > 2 * pull:
+        warnings.append(
+            f"Pchanie (klatka i barki: {push} serii) przeważa ponad dwa razy nad plecami "
+            f"({pull}). Dodaj wiosłowanie albo podciąganie dla równowagi barków."
+        )
+    quads, hams = totals.get("quads", 0), totals.get("hamstrings", 0)
+    if hams and quads >= 6 and quads > 2 * hams:
+        warnings.append(
+            f"Przód uda ({quads} serii czworogłowych) przeważa ponad dwa razy nad tyłem "
+            f"({hams} serii dwugłowych). Dodaj uginanie nóg albo martwy ciąg na prostych nogach."
+        )
+    elif quads and hams >= 6 and hams > 2 * quads:
+        warnings.append(
+            f"Tył uda ({hams} serii dwugłowych) przeważa ponad dwa razy nad przodem ({quads} "
+            "serii czworogłowych). Dodaj przysiad, wykroki albo prostowanie nóg."
+        )
+
+    by_weekday: dict[int, tuple[str, dict[str, int]]] = {}
+    for d in week:
+        load: dict[str, int] = {}
+        for e in d["exercises"]:
+            for family, groups in FAMILIES.items():
+                if e.get("muscle_group") in groups:
+                    load[family] = load.get(family, 0) + int(e["sets"])
+        by_weekday[(start + d["day_offset"]) % 7] = (d["title"], load)
+    for weekday in sorted(by_weekday):
+        following = (weekday + 1) % 7
+        if following not in by_weekday:
+            continue
+        (first, a), (second, b) = by_weekday[weekday], by_weekday[following]
+        for family in FAMILIES:
+            if (
+                a.get(family, 0) >= CONSECUTIVE_MIN_SETS
+                and b.get(family, 0) >= CONSECUTIVE_MIN_SETS
+            ):
+                warnings.append(
+                    f"{family} dzień po dniu: {WEEKDAY_SHORT[weekday]} „{first}” i "
+                    f"{WEEKDAY_SHORT[following]} „{second}”. Mięśnie potrzebują zwykle ok. 48 h: "
+                    "rozsuń te dni albo odciąż jeden z nich."
+                )
+    return warnings
+
+
+def manual_spec_from_plan(
+    plan: Mapping, goal: str = "hypertrophy", experience: str = "intermediate"
+) -> ManualPlanInput:
+    """Plan z podglądu (od przeglądarki) z powrotem w dane wejściowe. Ocena AI liczy z nich
+    podsumowanie i ostrzeżenia od nowa, zamiast wierzyć liczbom z przeglądarki."""
+    try:
+        meta = plan["meta"]
+        start = dt.date.fromisoformat(str(meta["start_date"]))
+        catalog = plan.get("exercises") or {}
+        days = []
+        for d in plan["weeks"][0]["days"]:
+            exercises = []
+            for e in d["exercises"]:
+                name = str(e["name"])
+                key = (catalog.get(name) or {}).get("key")
+                common = {
+                    "sets": int(e["sets"]),
+                    "reps": str(e["reps"]),
+                    "rpe": e.get("rpe"),
+                    "increment_kg": e.get("increment_kg"),
+                    "note": e.get("note"),
+                }
+                if key in BY_KEY:
+                    exercises.append(ManualExercise(exercise_key=key, **common))
+                else:
+                    exercises.append(
+                        ManualExercise(name=name, muscle_group=e.get("muscle_group"), **common)
+                    )
+            weekday = (start.weekday() + int(d["day_offset"])) % 7
+            days.append(ManualDay(str(d.get("title") or ""), weekday, tuple(exercises)))
+        return ManualPlanInput(
+            name=str(meta.get("name") or ""),
+            weeks=len(plan["weeks"]),
+            start_date=start,
+            days=tuple(days),
+            goal=goal,
+            experience=experience,
+        )
+    except (KeyError, IndexError, TypeError, ValueError, AttributeError) as exc:
+        raise ManualPlanInvalid(
+            "Plan z podglądu ma nieprawidłowy format. Wróć do edycji i pokaż podgląd ponownie."
+        ) from exc

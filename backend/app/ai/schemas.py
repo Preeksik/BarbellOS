@@ -241,3 +241,23 @@ class AiPlanBlueprint(BaseModel):
     days: list[AiDay]
     progression_note: str = Field(description="1–2 zdania po polsku o progresji.")
     deload_note: str = Field(description="1–2 zdania po polsku o tygodniu rozładowania.")
+
+
+class PlanVerdict(StrEnum):
+    SOLID = "solid"
+    NEEDS_TWEAKS = "needs_tweaks"
+    RISKY = "risky"
+
+
+class AiPlanReview(BaseModel):
+    """Komentarz do planu ułożonego samodzielnie. Liczby (serie, czas) policzył kod."""
+
+    verdict: PlanVerdict = Field(
+        description="solid: dobry plan; needs_tweaks: warto poprawić; risky: ryzyko przeciążenia "
+        "albo poważne luki."
+    )
+    headline: str = Field(description="Jedno konkretne zdanie podsumowania po polsku.")
+    strengths: list[str] = Field(description="1–3 krótkie mocne strony planu, po polsku.")
+    suggestions: list[str] = Field(
+        description="0–4 konkretne poprawki z nazwą dnia albo ćwiczenia, po polsku."
+    )

@@ -14,7 +14,10 @@ import type {
   BuilderSource,
   BuilderSport,
   BuilderWeeks,
+  CatalogExercise,
   GeneralPlan,
+  ManualPlanInput,
+  PlanReview,
   Profile,
 } from "./api";
 import { shiftDay } from "./diary";
@@ -185,7 +188,8 @@ export function aiPayload(a: BuilderAnswers, feedback?: string | null, previousP
 /** Źródło do zapisu bierze się z planu z podglądu, nie z wybranej metody: po przejściu
  * na gotowy plan („Ułóż z gotowych zamiast AI”) zapis nie może udawać planu z AI. */
 export function previewSource(plan: GeneralPlan): BuilderSource {
-  return plan.meta.source === "ai" ? "ai" : "preset";
+  const source = plan.meta.source;
+  return source === "ai" || source === "manual" ? source : "preset";
 }
 
 /** Prośba o poprawkę ma sens od kilku znaków. */
@@ -206,3 +210,252 @@ export function notesHint(mode: BuilderMode): string {
     ? "AI weźmie te uwagi pod uwagę (np. ulubione ćwiczenia, plan dnia, ograniczenia)."
     : "Gotowe plany nie czytają uwag. Uwzględni je plan z AI.";
 }
+
+// ---------- plan własny (etap 7, krok 4) ----------
+// Szkic planu trzyma tekst pól tak, jak je wpisano (serie jako tekst, żeby dało się
+// wyczyścić pole). Zapis powtórzeń, RPE i czas sprawdza serwer (`compile_manual_plan`);
+// tu są tylko braki, które blokują podgląd.
+
+export const MANUAL_MAX_DAYS = 6;
+export const MANUAL_MAX_EXERCISES = 12;
+export const NOTES_MAX = 500;
+export const DEFAULT_SETS = "3";
+export const DEFAULT_REPS = "8-10";
+export const DEFAULT_RPE = "8";
+
+export interface DraftExercise {
+  id: string;
+  exercise_key: string | null; // null = własne ćwiczenie spoza katalogu
+  name: string;
+  muscle_group: string;
+  muscle_label: string;
+  sets: string;
+  reps: string;
+  rpe: string;
+}
+
+export interface DraftDay {
+  id: string;
+  title: string;
+  weekday: number; // 0 = poniedziałek
+  exercises: DraftExercise[];
+}
+
+export interface ManualDraft {
+  name: string;
+  weeks: BuilderWeeks;
+  start_date: string;
+  goal: BuilderGoal;
+  experience: BuilderExperience;
+  notes: string;
+  days: DraftDay[];
+}
+
+let lastId = 0;
+/** Stały identyfikator wiersza (klucz w React), niezależny od kolejności. */
+function newId(prefix: string): string {
+  lastId += 1;
+  return `${prefix}${lastId}`;
+}
+
+function day(title: string, weekday: number): DraftDay {
+  return { id: newId("d"), title, weekday, exercises: [] };
+}
+
+/** Pusty plan: dwa dni (Pn i Cz) do uzupełnienia, start w najbliższy poniedziałek. */
+export function newManualDraft(today: string): ManualDraft {
+  return {
+    name: "",
+    weeks: 8,
+    start_date: nextMonday(today),
+    goal: "hypertrophy",
+    experience: "intermediate",
+    notes: "",
+    days: [day("Dzień 1", 0), day("Dzień 2", 3)],
+  };
+}
+
+/** Wolny dzień tygodnia najdalej od zajętych (tydzień się powtarza, więc Nd sąsiaduje z Pn). */
+export function freeWeekday(taken: readonly number[]): number | null {
+  let best: number | null = null;
+  let bestGap = -1;
+  for (let wd = 0; wd < 7; wd += 1) {
+    if (taken.includes(wd)) continue;
+    const gap = taken.length === 0 ? 7 : Math.min(...taken.map((t) => Math.min(Math.abs(t - wd), 7 - Math.abs(t - wd))));
+    if (gap > bestGap) {
+      best = wd;
+      bestGap = gap;
+    }
+  }
+  return best;
+}
+
+export function addDay(draft: ManualDraft): ManualDraft {
+  const weekday = freeWeekday(draft.days.map((d) => d.weekday));
+  if (weekday === null || draft.days.length >= MANUAL_MAX_DAYS) return draft;
+  return { ...draft, days: [...draft.days, day(`Dzień ${draft.days.length + 1}`, weekday)] };
+}
+
+export function removeDay(draft: ManualDraft, dayId: string): ManualDraft {
+  if (draft.days.length <= 1) return draft;
+  return { ...draft, days: draft.days.filter((d) => d.id !== dayId) };
+}
+
+export function updateDay(draft: ManualDraft, dayId: string, patch: Partial<Omit<DraftDay, "id">>): ManualDraft {
+  return { ...draft, days: draft.days.map((d) => (d.id === dayId ? { ...d, ...patch } : d)) };
+}
+
+function withExercises(draft: ManualDraft, dayId: string, change: (list: DraftExercise[]) => DraftExercise[]): ManualDraft {
+  return { ...draft, days: draft.days.map((d) => (d.id === dayId ? { ...d, exercises: change(d.exercises) } : d)) };
+}
+
+/** Dodaje ćwiczenie na koniec dnia; pomija drugie takie samo i ponad limit. */
+export function addExercise(draft: ManualDraft, dayId: string, exercise: DraftExercise): ManualDraft {
+  return withExercises(draft, dayId, (list) =>
+    list.length >= MANUAL_MAX_EXERCISES || list.some((e) => sameExercise(e, exercise)) ? list : [...list, exercise],
+  );
+}
+
+export function updateExercise(
+  draft: ManualDraft,
+  dayId: string,
+  exerciseId: string,
+  patch: Partial<Pick<DraftExercise, "sets" | "reps" | "rpe">>,
+): ManualDraft {
+  return withExercises(draft, dayId, (list) => list.map((e) => (e.id === exerciseId ? { ...e, ...patch } : e)));
+}
+
+export function removeExercise(draft: ManualDraft, dayId: string, exerciseId: string): ManualDraft {
+  return withExercises(draft, dayId, (list) => list.filter((e) => e.id !== exerciseId));
+}
+
+/** Lista z elementem przesuniętym o `delta` (przyciski ↑ / ↓); poza zakresem bez zmian. */
+export function moved<T>(list: readonly T[], index: number, delta: number): T[] {
+  const target = index + delta;
+  if (index < 0 || index >= list.length || target < 0 || target >= list.length) return [...list];
+  const next = [...list];
+  [next[index], next[target]] = [next[target], next[index]];
+  return next;
+}
+
+export function moveExercise(draft: ManualDraft, dayId: string, index: number, delta: number): ManualDraft {
+  return withExercises(draft, dayId, (list) => moved(list, index, delta));
+}
+
+/** Ćwiczenie z katalogu z domyślną dawką: 3 serie, 8-10 powtórzeń, RPE 8. */
+export function fromCatalog(exercise: CatalogExercise): DraftExercise {
+  return {
+    id: newId("e"),
+    exercise_key: exercise.key,
+    name: exercise.name,
+    muscle_group: exercise.muscle_group,
+    muscle_label: exercise.muscle_label,
+    sets: DEFAULT_SETS,
+    reps: DEFAULT_REPS,
+    rpe: DEFAULT_RPE,
+  };
+}
+
+/** Własne ćwiczenie spoza katalogu: nazwa i partia (krok ciężaru 2,5 kg nada serwer). */
+export function customExercise(name: string, group: { id: string; label: string }): DraftExercise {
+  return {
+    id: newId("e"),
+    exercise_key: null,
+    name: name.trim().replace(/\s+/g, " "),
+    muscle_group: group.id,
+    muscle_label: group.label,
+    sets: DEFAULT_SETS,
+    reps: DEFAULT_REPS,
+    rpe: DEFAULT_RPE,
+  };
+}
+
+export function sameExercise(a: Pick<DraftExercise, "exercise_key" | "name">, b: Pick<DraftExercise, "exercise_key" | "name">): boolean {
+  if (a.exercise_key || b.exercise_key) return a.exercise_key === b.exercise_key && a.exercise_key !== null;
+  return foldText(a.name) === foldText(b.name);
+}
+
+/** Tekst do porównań: małe litery, bez polskich znaków i nadmiarowych spacji („Łydki” = „lydki”). */
+export function foldText(text: string): string {
+  return text
+    .toLowerCase()
+    .replace(/ł/g, "l")
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .replace(/\s+/g, " ")
+    .trim();
+}
+
+/** Ćwiczenia katalogu pasujące do wpisanych słów (w dowolnej kolejności) i wybranej partii. */
+export function filterCatalog(exercises: readonly CatalogExercise[], query: string, group: string | null): CatalogExercise[] {
+  const words = foldText(query).split(" ").filter(Boolean);
+  return exercises.filter((e) => {
+    if (group && e.muscle_group !== group) return false;
+    const haystack = foldText(`${e.name} ${e.muscle_label}`);
+    return words.every((w) => haystack.includes(w));
+  });
+}
+
+/** Partie do pigułek filtru: tylko te, które mają ćwiczenia w katalogu, w kolejności z serwera. */
+export function filterGroups(catalog: { exercises: readonly CatalogExercise[]; groups: { id: string; label: string }[] }) {
+  const used = new Set(catalog.exercises.map((e) => e.muscle_group));
+  return catalog.groups.filter((g) => used.has(g.id));
+}
+
+const dayName = (d: DraftDay, index: number) => d.title.trim() || `Dzień ${index + 1}`;
+
+/** Co blokuje podgląd planu własnego; `null` = można wysłać (resztę sprawdzi serwer). */
+export function manualError(draft: ManualDraft): string | null {
+  if (draft.days.length === 0) return "Dodaj co najmniej jeden dzień treningowy.";
+  const weekdays = draft.days.map((d) => d.weekday);
+  if (new Set(weekdays).size !== weekdays.length) return "Dwa dni treningowe mają ten sam dzień tygodnia.";
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(draft.start_date)) return "Wybierz datę startu.";
+  for (const [index, d] of draft.days.entries()) {
+    if (d.exercises.length === 0) return `„${dayName(d, index)}” nie ma ćwiczeń.`;
+    for (const e of d.exercises) {
+      const sets = Number(e.sets);
+      if (!/^\d+$/.test(e.sets.trim()) || sets < 1 || sets > 10) return `„${e.name}”: liczba serii od 1 do 10.`;
+      if (!e.reps.trim()) return `„${e.name}”: wpisz powtórzenia, np. 8-10.`;
+    }
+  }
+  return null;
+}
+
+/** Plan własny do `POST /api/training/builder/manual/preview`. */
+export function manualPayload(draft: ManualDraft): ManualPlanInput {
+  return {
+    name: draft.name.trim(),
+    weeks: draft.weeks,
+    start_date: draft.start_date,
+    goal: draft.goal,
+    experience: draft.experience,
+    days: draft.days.map((d, index) => ({
+      title: dayName(d, index),
+      weekday: d.weekday,
+      exercises: d.exercises.map((e) => ({
+        exercise_key: e.exercise_key,
+        name: e.exercise_key ? null : e.name,
+        muscle_group: e.exercise_key ? null : e.muscle_group,
+        sets: Number(e.sets),
+        reps: e.reps.trim(),
+        rpe: e.rpe.trim() || null,
+      })),
+    })),
+  };
+}
+
+/** Prośba o ocenę AI: plan z podglądu (serwer i tak liczy go od nowa), cel, staż i uwagi. */
+export function reviewPayload(plan: GeneralPlan, draft: Pick<ManualDraft, "goal" | "experience" | "notes">) {
+  return {
+    plan,
+    goal: draft.goal,
+    experience: draft.experience,
+    notes: draft.notes.trim().slice(0, NOTES_MAX) || null,
+  };
+}
+
+export const VERDICTS: Record<PlanReview["verdict"], { label: string; tone: "ok" | "warn" | "risk" }> = {
+  solid: { label: "Solidny plan", tone: "ok" },
+  needs_tweaks: { label: "Warto dopracować", tone: "warn" },
+  risky: { label: "Ryzykowny układ", tone: "risk" },
+};

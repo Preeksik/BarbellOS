@@ -1,19 +1,20 @@
 import { PlanImport } from "../PlanImport";
 
 /**
- * Wybór metody nowego planu: gotowe plany, plan z AI, własny plan (później) i import
- * z pliku. Nieaktywna metoda jest opisana, ale nie da się jej stuknąć.
+ * Wybór metody nowego planu: gotowe plany, plan z AI, plan własny i import z pliku.
  */
 export function BuilderStart({
   first,
   onPreset,
   onAi,
+  onManual,
   onClose,
   onImported,
 }: {
   first: boolean;
   onPreset: () => void;
   onAi: () => void;
+  onManual: () => void;
   onClose?: () => void;
   onImported: () => void;
 }) {
@@ -62,18 +63,19 @@ export function BuilderStart({
           </span>
         </button>
 
-        <div className="bmethod bown" aria-disabled="true">
+        <button type="button" className="bmethod bown" onClick={onManual}>
           <svg className="bicon" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2}>
             <path d="M4 20h4L19 9l-4-4L4 16z" strokeLinejoin="round" />
             <path d="M13.5 6.5l4 4" />
           </svg>
           <span className="btext">
-            <span className="btitle">
-              Ułożę sam <span className="bsoon">Wkrótce</span>
+            <span className="btitle">Ułożę sam</span>
+            <span className="bdesc">
+              Własne dni i ćwiczenia z katalogu albo spoza niego. Aplikacja policzy czas i serie
+              na partię i powie, co poprawić. Ocena AI tylko na życzenie.
             </span>
-            <span className="bdesc">Własne dni i ćwiczenia z katalogu.</span>
           </span>
-        </div>
+        </button>
       </div>
 
       <PlanImport label="Wczytaj plan z pliku JSON" onImported={onImported} />

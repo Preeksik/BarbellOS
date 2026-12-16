@@ -1,17 +1,38 @@
 import { useIsMutating, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useRef, useState } from "react";
-import { type BuilderAnswers, type BuilderCommitResult, type BuilderPreview, type ProfileResponse, api } from "../../../lib/api";
-import { type BuilderMode, aiPayload, defaultAnswers, previewSource, toPayload } from "../../../lib/builder";
+import {
+  type BuilderAnswers,
+  type BuilderCatalog,
+  type BuilderCommitResult,
+  type BuilderPreview,
+  type PlanReview,
+  type ProfileResponse,
+  api,
+} from "../../../lib/api";
+import {
+  type BuilderMode,
+  type ManualDraft,
+  aiPayload,
+  defaultAnswers,
+  manualPayload,
+  newManualDraft,
+  previewSource,
+  reviewPayload,
+  toPayload,
+} from "../../../lib/builder";
 import { toIsoDay } from "../../../lib/diary";
 import { ONLINE_MUTATION, PLAN_WRITES_FILTER, PROFILE_QUERY_KEY, resetAfterPlanChange } from "../../../lib/offline";
 import { BuilderStart } from "./BuilderStart";
+import { ManualBuilder } from "./ManualBuilder";
 import { PlanPreview } from "./PlanPreview";
 import { PlanWizard } from "./PlanWizard";
 
-type Stage = "start" | "wizard" | "preview";
+type Stage = "start" | "wizard" | "manual" | "preview";
 type PreviewRequest = { answers: BuilderAnswers; mode: BuilderMode; feedback?: string; previous?: BuilderPreview };
 
 const AI_USAGE_KEY = ["ai-usage"];
+const CATALOG_KEY = ["training-builder-catalog"];
+const DAY_MS = 24 * 60 * 60 * 1000;
 
 /** Podgląd planu: gotowy (bez AI) albo szkic z AI sprawdzony i rozwinięty przez serwer. */
 function fetchPreview({ answers, mode, feedback, previous }: PreviewRequest): Promise<BuilderPreview> {
@@ -22,8 +43,8 @@ function fetchPreview({ answers, mode, feedback, previous }: PreviewRequest): Pr
 }
 
 /**
- * Nowy plan treningowy (etap 7, kroki 2 i 3): wybór metody, kwestionariusz i podgląd planu
- * gotowego albo z AI. Etapy są stanem komponentu, nie adresem (zasada 11). Plan liczy serwer
+ * Nowy plan treningowy (etap 7, kroki 2–4): wybór metody, kwestionariusz albo plan własny
+ * i podgląd planu gotowego, z AI albo własnego. Etapy są stanem komponentu, nie adresem (zasada 11). Plan liczy serwer
  * (`core/plan_builder.py`); podgląd i zapis wymagają sieci, więc nie idą przez kolejkę offline.
  */
 export function PlanBuilder({
@@ -48,6 +69,8 @@ export function PlanBuilder({
   // Pokazany podgląd trzymany osobno: przy „Popraw plan” zostaje na ekranie do nowej wersji.
   const [shown, setShown] = useState<BuilderPreview | null>(null);
   const [feedback, setFeedback] = useState("");
+  // Plan własny zostaje w stanie po „Wróć do edycji” i po zamknięciu podglądu.
+  const [draft, setDraft] = useState<ManualDraft | null>(null);
   const pending = useIsMutating(PLAN_WRITES_FILTER);
 
   const profile = useQuery({
@@ -56,6 +79,14 @@ export function PlanBuilder({
   });
   // Bez Profilu (brak sieci, błąd, nie wypełniony) kreator startuje z domyślnymi odpowiedziami.
   const profileSettled = profile.data !== undefined || profile.isError || profile.fetchStatus === "paused";
+
+  // Katalog zmienia się tylko z nową wersją aplikacji; z pamięci podręcznej działa też bez sieci.
+  const catalog = useQuery({
+    queryKey: CATALOG_KEY,
+    queryFn: () => api.get<BuilderCatalog>("/api/training/builder/catalog"),
+    enabled: stage === "manual",
+    staleTime: DAY_MS,
+  });
 
   useEffect(() => {
     if (stage !== "wizard" || answers || !profileSettled) return;
@@ -96,6 +127,19 @@ export function PlanBuilder({
     onSettled: (_data, _error, request) => countAiCall(request),
   });
 
+  const manualPreview = useMutation<BuilderPreview, Error, ManualDraft>({
+    ...ONLINE_MUTATION,
+    mutationFn: (plan) => api.post<BuilderPreview>("/api/training/builder/manual/preview", manualPayload(plan)),
+    onSuccess: show,
+  });
+  // Ocena dotyczy pokazanej wersji: znika po powrocie do edycji (`review.reset()`).
+  const review = useMutation<PlanReview, Error, { preview: BuilderPreview; plan: ManualDraft }>({
+    ...ONLINE_MUTATION,
+    mutationFn: ({ preview, plan }) =>
+      api.post<PlanReview>("/api/training/builder/manual/review", reviewPayload(preview.plan, plan)),
+    onSettled: () => void queryClient.invalidateQueries({ queryKey: AI_USAGE_KEY }),
+  });
+
   const commit = useMutation<BuilderCommitResult, Error, BuilderPreview>({
     ...ONLINE_MUTATION,
     mutationFn: (data) =>
@@ -128,6 +172,11 @@ export function PlanBuilder({
           first={first}
           onPreset={() => open("preset")}
           onAi={() => open("ai")}
+          onManual={() => {
+            setDraft((current) => current ?? newManualDraft(toIsoDay(new Date())));
+            manualPreview.reset();
+            setStage("manual");
+          }}
           onClose={onClose}
           onImported={onDone}
         />
@@ -172,10 +221,32 @@ export function PlanBuilder({
     );
   }
 
-  const isAi = shown ? previewSource(shown.plan) === "ai" : false;
+  if (stage === "manual" && draft) {
+    return (
+      <div ref={rootRef} className="builder">
+        <ManualBuilder
+          draft={draft}
+          onChange={setDraft}
+          catalog={catalog.data}
+          catalogError={catalog.isError && !catalog.data ? "Nie udało się wczytać katalogu ćwiczeń. Sprawdź połączenie." : null}
+          busy={manualPreview.isPending}
+          error={manualPreview.error?.message ?? null}
+          onSubmit={() => manualPreview.mutate(draft)}
+          onClose={() => {
+            manualPreview.reset();
+            if (onClose) onClose();
+            else setStage("start");
+          }}
+        />
+      </div>
+    );
+  }
+
+  const source = shown ? previewSource(shown.plan) : "preset";
+  const isAi = source === "ai";
   return (
     <div ref={rootRef} className="builder">
-      {shown && answers && (
+      {shown && (
         <PlanPreview
           preview={shown}
           name={name}
@@ -184,7 +255,7 @@ export function PlanBuilder({
           saving={commit.isPending}
           error={commit.error?.message ?? null}
           refine={
-            isAi
+            isAi && answers
               ? {
                   value: feedback,
                   onChange: setFeedback,
@@ -194,10 +265,22 @@ export function PlanBuilder({
                 }
               : undefined
           }
+          review={
+            source === "manual" && draft
+              ? {
+                  data: review.data,
+                  busy: review.isPending,
+                  error: review.error?.message ?? null,
+                  onSubmit: () => review.mutate({ preview: shown, plan: draft }),
+                }
+              : undefined
+          }
+          backLabel={source === "manual" ? "Wróć do edycji" : "Zmień odpowiedzi"}
           onBack={() => {
             commit.reset();
             refine.reset();
-            setStage("wizard");
+            review.reset();
+            setStage(source === "manual" ? "manual" : "wizard");
           }}
           onSave={() => commit.mutate(shown)}
           onClose={onClose}

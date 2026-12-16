@@ -1,10 +1,11 @@
-import type { BuilderPreview } from "../../../lib/api";
-import { FEEDBACK_MAX, canRefine, setsShare, weekdayLabel } from "../../../lib/builder";
+import type { BuilderPreview, PlanReview } from "../../../lib/api";
+import { FEEDBACK_MAX, VERDICTS, canRefine, previewSource, setsShare, weekdayLabel } from "../../../lib/builder";
 import { PLAN_WRITES_WAITING } from "../PlanImport";
 
 /**
  * Podgląd planu z kreatora przed zapisem: nazwa do zmiany, podsumowanie, co dopasowano,
  * ostrzeżenia, serie na partię w tygodniu i dni pierwszego tygodnia. Wszystko policzył serwer.
+ * Plan z AI ma uzasadnienie i poprawkę, plan własny opcjonalną ocenę AI.
  */
 export function PlanPreview({
   preview,
@@ -17,6 +18,8 @@ export function PlanPreview({
   onSave,
   onClose,
   refine,
+  review,
+  backLabel = "Zmień odpowiedzi",
 }: {
   preview: BuilderPreview;
   name: string;
@@ -36,17 +39,28 @@ export function PlanPreview({
     busy: boolean;
     error: string | null;
   };
+  /** Tylko plan własny: komentarz AI do liczb policzonych przez serwer. */
+  review?: {
+    data: PlanReview | undefined;
+    onSubmit: () => void;
+    busy: boolean;
+    error: string | null;
+  };
+  backLabel?: string;
 }) {
   const { summary, warnings, plan } = preview;
   const maxSets = Math.max(0, ...summary.weekly_sets.map((g) => g.sets));
   const week = plan.weeks[0];
-  const ai = Boolean(refine);
-  const blocked = saving || Boolean(refine?.busy);
+  const source = previewSource(plan);
+  const blocked = saving || Boolean(refine?.busy) || Boolean(review?.busy);
+  const verdict = review?.data ? VERDICTS[review.data.verdict] : null;
 
   return (
     <>
       <header className="bhead">
-        <span className="bstepno">{ai ? "Podgląd planu z AI" : "Podgląd planu"}</span>
+        <span className="bstepno">
+          {source === "ai" ? "Podgląd planu z AI" : source === "manual" ? "Podgląd własnego planu" : "Podgląd planu"}
+        </span>
         {onClose && (
           <button type="button" className="link bclose" onClick={onClose}>
             Zamknij
@@ -89,7 +103,7 @@ export function PlanPreview({
 
       {summary.adaptations.length > 0 && (
         <section className="bblock">
-          <h3>Co dopasowaliśmy</h3>
+          <h3>{source === "manual" ? "W planie" : "Co dopasowaliśmy"}</h3>
           <ul className="badapt">
             {summary.adaptations.map((text) => (
               <li key={text}>{text}</li>
@@ -180,12 +194,57 @@ export function PlanPreview({
         </section>
       )}
 
+      {review && (
+        <section className="breview" aria-live="polite">
+          <h3>Oceń plan z AI</h3>
+          {review.data && verdict ? (
+            <>
+              <p className={`bverdict bv${verdict.tone}`}>{verdict.label}</p>
+              {review.data.headline && <p className="bheadline">{review.data.headline}</p>}
+              {review.data.strengths.length > 0 && (
+                <>
+                  <h4>Mocne strony</h4>
+                  <ul className="badapt">
+                    {review.data.strengths.map((text) => (
+                      <li key={text}>{text}</li>
+                    ))}
+                  </ul>
+                </>
+              )}
+              {review.data.suggestions.length > 0 && (
+                <>
+                  <h4>Do poprawy</h4>
+                  <ul className="bwarns">
+                    {review.data.suggestions.map((text) => (
+                      <li key={text}>{text}</li>
+                    ))}
+                  </ul>
+                </>
+              )}
+              <p className="bwait">Po zmianach w edycji możesz ocenić plan ponownie.</p>
+            </>
+          ) : (
+            <>
+              <p className="bwait">
+                {review.busy
+                  ? "AI ocenia plan, to trwa zwykle kilkanaście sekund."
+                  : "Opcjonalnie. AI skomentuje dobór ćwiczeń, kolejność i regenerację; serie i czas policzyła już aplikacja."}
+              </p>
+              {review.error && <p className="error">{review.error}</p>}
+              <button type="button" className="bfix" disabled={review.busy || saving} onClick={review.onSubmit}>
+                {review.busy ? "AI ocenia plan…" : "Oceń plan z AI"}
+              </button>
+            </>
+          )}
+        </section>
+      )}
+
       <div className="bfoot">
         {pending > 0 && <p className="muted">{PLAN_WRITES_WAITING}</p>}
         {error && <p className="error">{error}</p>}
         <div className="bactions">
           <button type="button" className="bback" disabled={blocked} onClick={onBack}>
-            Zmień odpowiedzi
+            {backLabel}
           </button>
           <button type="button" className="bgo" disabled={blocked || pending > 0} onClick={onSave}>
             {saving ? "Zapisuję…" : "Zapisz i aktywuj plan"}
