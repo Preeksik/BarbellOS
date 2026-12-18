@@ -727,6 +727,8 @@ export interface TrainingWeek {
   banner: { phase_name: string; suggestions: { lift: "S" | "B" | "D"; kg: number }[] } | null;
   sessions: TrainingSession[];
   gyms: string[];
+  /** Różne siłownie: przycisk „Siłownia” w sesji. Brak pola (stara kopia) = jak dotąd. */
+  track_gym?: boolean;
 }
 
 export interface TrainingWeekSummary {
@@ -853,6 +855,8 @@ export interface TrainingStart {
 export interface TrainingEquipment {
   plates_25: boolean;
   collars: boolean;
+  /** Różne siłownie (ustawienie użytkownika, nie planu; 18.12.2026). */
+  track_gym: boolean;
   has_plan: boolean;
   plan_name?: string | null;
 }

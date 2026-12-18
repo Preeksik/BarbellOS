@@ -1,11 +1,18 @@
 import { QueryClient, QueryObserver } from "@tanstack/react-query";
 import { describe, expect, it, vi } from "vitest";
-import { ApiError, NetworkError, type TechniqueResult, type TrainingWeek } from "./api";
+import {
+  ApiError,
+  NetworkError,
+  type TechniqueResult,
+  type TrainingEquipment,
+  type TrainingWeek,
+} from "./api";
 import {
   GC_TIME_MS,
   MEET_WEEK_KEY,
   ONLINE_MUTATION,
   TECHNIQUE_RESULTS_KEY,
+  TRAINING_EQUIPMENT_KEY,
   UNSENT_FILTER,
   WEIGHT_KEY,
   isPlanWrite,
@@ -68,6 +75,23 @@ describe("kolejka zapisów offline", () => {
     const left = queryClient.getQueryData<TechniqueResult[]>(TECHNIQUE_RESULTS_KEY)!;
     expect(left.map((r) => r.id)).toEqual(["b"]);
     queryClient.removeQueries({ queryKey: TECHNIQUE_RESULTS_KEY });
+  });
+
+  it("wybór siłowni widać od razu, a talerze i zaciski zostają", async () => {
+    const before: TrainingEquipment = {
+      plates_25: false,
+      collars: true,
+      track_gym: false,
+      has_plan: false,
+    };
+    queryClient.setQueryData(TRAINING_EQUIPMENT_KEY, before);
+    const preview = queryClient.getMutationDefaults(mutationKeys.trainingEquipment).onMutate as (
+      body: { track_gym: boolean },
+    ) => unknown;
+
+    await preview({ track_gym: true });
+    expect(queryClient.getQueryData(TRAINING_EQUIPMENT_KEY)).toEqual({ ...before, track_gym: true });
+    queryClient.removeQueries({ queryKey: TRAINING_EQUIPMENT_KEY });
   });
 });
 

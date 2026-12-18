@@ -660,12 +660,14 @@ queryClient.setMutationDefaults(mutationKeys.trainingTm, {
 
 export const TRAINING_EQUIPMENT_KEY = ["training", "equipment"] as const;
 
+/** Brak pola = bez zmiany na serwerze (stare zapisy w kolejce mają tylko talerze i zaciski). */
 export interface TrainingEquipmentInput {
-  plates_25: boolean;
-  collars: boolean;
+  plates_25?: boolean;
+  collars?: boolean;
+  track_gym?: boolean;
 }
 
-// Talerze przelicza serwer: po wysłaniu odświeżają się tygodnie treningu.
+// Talerze i „Ostatnio” przelicza serwer: po wysłaniu odświeżają się tygodnie treningu.
 queryClient.setMutationDefaults(mutationKeys.trainingEquipment, {
   scope: TRAINING_SCOPE,
   mutationFn: (body: TrainingEquipmentInput) => api.put<void>("/api/training/equipment", body),

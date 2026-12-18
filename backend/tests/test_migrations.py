@@ -5,6 +5,7 @@ a migracjami. Ten test przechodzi tę samą drogę co prawdziwa instalacja na SQ
 `alembic upgrade head`, a potem zapisy przez API.
 """
 
+import datetime as dt
 import uuid
 from pathlib import Path
 
@@ -254,3 +255,72 @@ def check_existing_plan_becomes_active(url: str, prepare=None) -> None:
 
 def test_existing_plan_becomes_active(tmp_path):
     check_existing_plan_becomes_active(f"sqlite:///{tmp_path / 'plan.db'}")
+
+
+def check_track_gym_from_session_log(
+    url: str, gyms: list[str | None], expected: bool, prepare=None
+):
+    """Migracja 0025: „Różne siłownie” włączone, gdy dziennik ma co najmniej dwie różne
+    siłownie po normalizacji (wielkość liter, spacje); puste nazwy się nie liczą.
+
+    Wspólne dla SQLite (tutaj) i Postgresa (`test_postgres.py`, w CI). `prepare` czyści bazę.
+    """
+    import sqlalchemy as sa
+
+    engine = create_engine(url)
+    if prepare:
+        prepare(engine)
+    config = Config(str(BACKEND / "alembic.ini"))
+    config.set_main_option("script_location", str(BACKEND / "app" / "db" / "migrations"))
+    config.set_main_option("sqlalchemy.url", url)
+    config.attributes["configure_logging"] = False
+    command.upgrade(config, "0024")
+
+    plan = sa.table(
+        "plan",
+        *(sa.column(c) for c in ("id", "name", "mode", "source")),
+        sa.column("data", sa.JSON),
+        sa.column("is_active", sa.Boolean),
+        sa.column("created_at", sa.DateTime(timezone=True)),
+    )
+    log = sa.table(
+        "session_log",
+        *(sa.column(c) for c in ("plan_id", "session_key", "gym")),
+        sa.column("updated_at", sa.DateTime(timezone=True)),
+    )
+    with engine.begin() as conn:
+        conn.execute(
+            plan.insert().values(
+                id=1,
+                name="Plan",
+                data={"meta": {}},
+                mode="powerlifting",
+                source="import",
+                is_active=True,
+                created_at=dt.datetime.now(dt.UTC),
+            )
+        )
+        for i, gym in enumerate(gyms):
+            conn.execute(
+                log.insert().values(
+                    plan_id=1, session_key=f"t01-D{i}", gym=gym, updated_at=dt.datetime.now(dt.UTC)
+                )
+            )
+    command.upgrade(config, "head")
+
+    with engine.connect() as conn:
+        rows = conn.execute(text("SELECT id, track_gym FROM training_settings")).all()
+        assert [(row.id, bool(row.track_gym)) for row in rows] == [(1, expected)]
+    engine.dispose()
+
+
+TRACK_GYM_CASES = [
+    (["Siłownia A", "Siłownia B"], True),
+    (["Siłownia A", " siłownia  a ", "", None], False),  # ta sama po normalizacji
+    ([], False),
+]
+
+
+@pytest.mark.parametrize(("gyms", "expected"), TRACK_GYM_CASES)
+def test_track_gym_from_session_log(tmp_path, gyms, expected):
+    check_track_gym_from_session_log(f"sqlite:///{tmp_path / 'gyms.db'}", gyms, expected)

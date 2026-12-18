@@ -633,28 +633,36 @@ function SessionTools({ week, session }: { week: TrainingWeek; session: Training
   const fixed = session.exercises.some((e) => e.kind === "att");
   // Zaczęty albo zrobiony trening już ma swój dzień (dzień zapisu).
   const movable = !fixed && session.status === "none";
+  // Jedna siłownia (Profil, 18.12.2026): bez przycisku; zapisane siłownie zostają w dzienniku.
+  const gymTool = week.track_gym !== false;
   const toggle = (next: "gym" | "move") => setPanel(panel === next ? null : next);
   return (
     <>
-      <div className="sesstools">
-        <button
-          type="button"
-          className="tchip gymchip"
-          aria-expanded={panel === "gym"}
-          onClick={() => toggle("gym")}
-        >
-          <span className="tchiplabel">Siłownia:</span>
-          <span className="tchipvalue">{session.gym ?? "wybierz"}</span>
-          <Chevron />
-        </button>
-        {movable && (
-          <button type="button" className="tchip" aria-expanded={panel === "move"} onClick={() => toggle("move")}>
-            Przełóż
-            <Chevron />
-          </button>
-        )}
-      </div>
-      {panel === "gym" && <GymField week={week} session={session} onDone={() => setPanel(null)} />}
+      {(gymTool || movable) && (
+        <div className="sesstools">
+          {gymTool && (
+            <button
+              type="button"
+              className="tchip gymchip"
+              aria-expanded={panel === "gym"}
+              onClick={() => toggle("gym")}
+            >
+              <span className="tchiplabel">Siłownia:</span>
+              <span className="tchipvalue">{session.gym ?? "wybierz"}</span>
+              <Chevron />
+            </button>
+          )}
+          {movable && (
+            <button type="button" className="tchip" aria-expanded={panel === "move"} onClick={() => toggle("move")}>
+              Przełóż
+              <Chevron />
+            </button>
+          )}
+        </div>
+      )}
+      {gymTool && panel === "gym" && (
+        <GymField week={week} session={session} onDone={() => setPanel(null)} />
+      )}
       <MoveSession
         week={week}
         session={session}

@@ -30,6 +30,7 @@ from app.db.models import (
     SessionMove,
     SetLog,
     TechniqueResult,
+    TrainingSettings,
     utcnow,
 )
 from app.db.session import get_db
@@ -71,13 +72,18 @@ class MoveIn(BaseModel):
 
 
 class EquipmentIn(BaseModel):
-    """Sprzęt na siłowni: od niego zależą talerze na stronę sztangi."""
+    """Sprzęt na siłowni i wybór siłowni. Brak pola = bez zmiany (zapisy z kolejki offline
+    sprzed 18.12.2026 mają tylko talerze i zaciski)."""
 
-    plates_25: bool = True  # bez talerzy 25 kg liczymy od 20 kg
-    collars: bool = False  # zaciski 2 × 2,5 kg
+    plates_25: bool | None = None  # bez talerzy 25 kg liczymy od 20 kg
+    collars: bool | None = None  # zaciski 2 × 2,5 kg
+    track_gym: bool | None = None  # różne siłownie (ustawienie użytkownika, nie planu)
 
 
-class EquipmentOut(EquipmentIn):
+class EquipmentOut(BaseModel):
+    plates_25: bool
+    collars: bool
+    track_gym: bool  # także bez planu
     has_plan: bool
     plan_name: str | None = None  # wgrany plan (Profil pokazuje go przy imporcie)
 
@@ -216,6 +222,9 @@ class WeekOut(BaseModel):
     banner: BannerOut | None
     sessions: list[SessionOut]
     gyms: list[str]  # znane siłownie, od ostatnio odwiedzonej
+    # Różne siłownie (Profil). Domyślnie True: stara kopia w pamięci telefonu bez tego pola
+    # zachowuje się jak dotąd, więc bez podbijania CACHE_VERSION.
+    track_gym: bool = True
 
 
 class WeekSummary(BaseModel):
@@ -425,6 +434,10 @@ class Loaded:
         return core.known_gyms(self.season, self.logs)
 
     @cached_property
+    def track_gym(self) -> bool:
+        return tracks_gym(self._db)
+
+    @cached_property
     def points(self) -> list[core.LiftPoint]:
         return core.lift_points(self.season, self.logs)
 
@@ -503,7 +516,10 @@ def _exercise_out(
     e1 = core.entry_e1rm(ex, entry)
     last = hint = None
     if ex.get("kind") == "acc" or data.general:
-        gym = (data.logs.get(slot.key) or {}).get("gym") or (data.gyms[0] if data.gyms else "")
+        # Jedna siłownia: ostatni wynik bez względu na klub i bez nazwy klubu na karcie.
+        gym = ""
+        if data.track_gym:
+            gym = (data.logs.get(slot.key) or {}).get("gym") or (data.gyms[0] if data.gyms else "")
         found = core.last_result(data.season, data.logs, ex["name"], gym, slot)
         if found:
             last = LastOut(
@@ -511,7 +527,7 @@ def _exercise_out(
                 reps=found["reps"],
                 rpe=found["rpe"],
                 date=found["shown"],
-                gym=found["gym"],
+                gym=found["gym"] if data.track_gym else "",
             )
         if data.general and (h := progression.progression_hint(ex, found)):
             hint = HintOut(kind=h.kind, kg=h.kg, reps=h.reps, text=h.text)
@@ -788,6 +804,7 @@ def get_week(index: int, db: Session = Depends(get_db)) -> WeekOut:
         banner=_banner(data, index),
         sessions=[_session_out(data, week, slot) for slot in week.sessions],
         gyms=data.gyms,
+        track_gym=data.track_gym,
     )
 
 
@@ -865,6 +882,15 @@ def put_session_date(key: str, body: MoveIn, db: Session = Depends(get_db)) -> R
     return Response(status_code=204)
 
 
+TRAINING_SETTINGS_ID = 1
+
+
+def tracks_gym(db: Session) -> bool:
+    """Różne siłownie (Profil). Bez wiersza: jedna siłownia."""
+    row = db.get(TrainingSettings, TRAINING_SETTINGS_ID)
+    return bool(row and row.track_gym)
+
+
 @router.get("/equipment", response_model=EquipmentOut)
 def get_equipment(db: Session = Depends(get_db)) -> EquipmentOut:
     plan = active_plan(db)
@@ -874,20 +900,34 @@ def get_equipment(db: Session = Depends(get_db)) -> EquipmentOut:
         plan_name=plan.name if plan else None,
         plates_25=settings.plates_25 if settings else True,
         collars=settings.collars if settings else False,
+        track_gym=tracks_gym(db),
     )
 
 
 @router.put("/equipment", status_code=204)
 def put_equipment(body: EquipmentIn, db: Session = Depends(get_db)) -> Response:
-    """Talerze 25 kg i zaciski aktywnego planu w całości. Powtórka niczego nie zmienia."""
-    plan = active_plan(db)
-    if plan is None:
-        raise HTTPException(404, "Najpierw wgraj plan treningowy.")
-    settings = db.get(PlanSettings, plan.id)
-    if settings is None:
-        settings = PlanSettings(plan_id=plan.id, tm={}, adj={})
-        db.add(settings)
-    settings.plates_25, settings.collars = body.plates_25, body.collars
+    """Talerze i zaciski aktywnego planu oraz wybór siłowni; pole bez wartości zostaje.
+    Powtórka niczego nie zmienia. Wybór siłowni działa też bez planu."""
+    if body.track_gym is not None:
+        row = db.get(TrainingSettings, TRAINING_SETTINGS_ID)
+        if row is None:
+            row = TrainingSettings(id=TRAINING_SETTINGS_ID)
+            db.add(row)
+        row.track_gym = body.track_gym
+    if body.plates_25 is not None or body.collars is not None:
+        plan = active_plan(db)
+        if plan is None:
+            if body.track_gym is None:
+                raise HTTPException(404, "Najpierw wgraj plan treningowy.")
+        else:
+            settings = db.get(PlanSettings, plan.id)
+            if settings is None:
+                settings = PlanSettings(plan_id=plan.id, tm={}, adj={})
+                db.add(settings)
+            if body.plates_25 is not None:
+                settings.plates_25 = body.plates_25
+            if body.collars is not None:
+                settings.collars = body.collars
     db.commit()
     return Response(status_code=204)
 

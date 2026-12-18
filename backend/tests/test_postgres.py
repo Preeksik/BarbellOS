@@ -26,8 +26,10 @@ from .conftest import PASSWORD
 from .test_copy_db import source as source  # noqa: F401 - fixture z danymi w SQLite
 from .test_migrations import (
     BACKEND,
+    TRACK_GYM_CASES,
     check_existing_plan_becomes_active,
     check_old_ai_entries_become_products,
+    check_track_gym_from_session_log,
 )
 
 URL = os.environ.get("POSTGRES_TEST_URL")
@@ -142,3 +144,14 @@ def test_existing_plan_becomes_active_on_postgres():
             connection.execute(text("drop schema public cascade; create schema public"))
 
     check_existing_plan_becomes_active(_url(URL), prepare=clean)
+
+
+@pytest.mark.parametrize(("gyms", "expected"), TRACK_GYM_CASES)
+def test_track_gym_from_session_log_on_postgres(gyms, expected):
+    """Migracja 0025 na Postgresie (boolean): tak jak przy wdrożeniu na Neon."""
+
+    def clean(engine):
+        with engine.begin() as connection:
+            connection.execute(text("drop schema public cascade; create schema public"))
+
+    check_track_gym_from_session_log(_url(URL), gyms, expected, prepare=clean)

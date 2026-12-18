@@ -96,7 +96,9 @@ def test_season_view(logged_in):
 
 def test_week_view_banner_and_last(logged_in):
     put_plan(logged_in, logs=OLD_LOGS)
+    assert logged_in.put("/api/training/equipment", json={"track_gym": True}).status_code == 204
     week = logged_in.get("/api/training/week/1").json()
+    assert week["track_gym"] is True
     assert week["focus"] == "Nowy blok: ciężkie single."
     # Pierwszy tydzień fazy 2: z singla 160 na RPE 8 wychodzi TM 172,5 (obecny 165).
     assert week["banner"] == {
@@ -169,6 +171,7 @@ def test_equipment_changes_plates(logged_in):
     assert logged_in.get("/api/training/equipment").json() == {
         "plates_25": True,
         "collars": False,
+        "track_gym": False,
         "has_plan": False,
         "plan_name": None,
     }
@@ -181,6 +184,7 @@ def test_equipment_changes_plates(logged_in):
     assert logged_in.put("/api/training/equipment", json=body).status_code == 204
     assert logged_in.get("/api/training/equipment").json() == {
         **body,
+        "track_gym": False,
         "has_plan": True,
         "plan_name": "Plan testowy",
     }
@@ -189,6 +193,62 @@ def test_equipment_changes_plates(logged_in):
     # Ponowny import planu nie zmienia sprzętu.
     put_plan(logged_in)
     assert logged_in.get("/api/training/equipment").json()["plates_25"] is False
+
+
+def test_track_gym_is_a_user_setting_saved_without_plan(logged_in):
+    """Wybór siłowni (18.12.2026) zapisuje się także bez planu; brak pola = bez zmiany."""
+    url = "/api/training/equipment"
+    assert logged_in.put(url, json={"track_gym": True}).status_code == 204
+    assert logged_in.put(url, json={"track_gym": True}).status_code == 204  # powtórka z kolejki
+    assert logged_in.get(url).json()["track_gym"] is True
+    # Bez planu talerze i zaciski nie mają gdzie się zapisać, ale wybór siłowni przechodzi.
+    both = {"plates_25": False, "collars": True, "track_gym": False}
+    assert logged_in.put(url, json=both).status_code == 204
+    assert logged_in.get(url).json()["track_gym"] is False
+
+    put_plan(logged_in)
+    assert logged_in.put(url, json={"plates_25": False, "collars": True}).status_code == 204
+    assert logged_in.put(url, json={"track_gym": True}).status_code == 204
+    assert logged_in.get(url).json() | {"plan_name": None} == {
+        "plates_25": False,  # przełącznik siłowni nie rusza sprzętu planu
+        "collars": True,
+        "track_gym": True,
+        "has_plan": True,
+        "plan_name": None,
+    }
+    # Stary zapis z kolejki offline (bez `track_gym`) nie zmienia wyboru siłowni.
+    assert logged_in.put(url, json={"plates_25": True, "collars": False}).status_code == 204
+    assert logged_in.get(url).json()["track_gym"] is True
+
+
+def test_one_gym_takes_last_result_from_any_gym(logged_in):
+    """Jedna siłownia: „Ostatnio” to ostatni wynik bez względu na klub i bez nazwy klubu.
+    Różne siłownie: najpierw wynik z tej samej siłowni (jak przed 18.12.2026)."""
+    logs = {
+        "t01-D1": {"e": {"2": {"kg": 22.5, "reps": 15}}, "gym": "Siłownia B"},
+        "t01-D2": {"e": {"0": {"kg": 25, "reps": 12, "rpe": 8}}, "gym": "Siłownia A"},
+    }
+    put_plan(logged_in, logs=logs)
+    session = {"gym": "Siłownia B"}
+    assert logged_in.put("/api/training/sessions/t02-D1", json=session).status_code == 204
+
+    def face_pull_last() -> tuple[bool, dict]:
+        week = logged_in.get("/api/training/week/1").json()
+        return week["track_gym"], week["sessions"][0]["exercises"][1]["last"]
+
+    track, last = face_pull_last()
+    assert track is False
+    assert (last["kg"], last["gym"]) == (25, "")  # nowszy wynik z innej siłowni
+
+    assert logged_in.put("/api/training/equipment", json={"track_gym": True}).status_code == 204
+    track, last = face_pull_last()
+    assert track is True
+    assert (last["kg"], last["gym"]) == (22.5, "Siłownia B")
+
+    # Zapisane siłownie zostają w dzienniku niezależnie od ustawienia.
+    assert logged_in.put("/api/training/equipment", json={"track_gym": False}).status_code == 204
+    week = logged_in.get("/api/training/week/1").json()
+    assert week["sessions"][0]["gym"] == "Siłownia B"
 
 
 def test_warmup_before_first_exercise_of_lift(logged_in):

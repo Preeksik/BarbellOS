@@ -145,6 +145,7 @@ export function ProfilePage() {
 /**
  * Sprzęt na siłowni (25.11.2026): bez talerzy 25 kg talerze na stronę liczą się od 20 kg,
  * a zaciski dokładają 2 × 2,5 kg. Domyślnie są talerze 25 kg i nie ma zacisków.
+ * Wybór siłowni (18.12.2026) należy do użytkownika, nie do planu, więc jest też bez planu.
  */
 function EquipmentCard() {
   const equipment = useQuery({
@@ -156,8 +157,10 @@ function EquipmentCard() {
   });
   const data = equipment.data;
   if (!data) return null;
-  const choose = (patch: Partial<TrainingEquipmentInput>) =>
+  const choose = (patch: TrainingEquipmentInput) =>
     put.mutate({ plates_25: data.plates_25, collars: data.collars, ...patch });
+  // Sam przełącznik siłowni: bez planu talerze i zaciski nie mają gdzie się zapisać.
+  const chooseGym = (track_gym: boolean) => put.mutate({ track_gym });
   return (
     <section className="card">
       <h2>Trening</h2>
@@ -212,6 +215,26 @@ function EquipmentCard() {
           <p className="muted">Od tego zależą talerze na stronę przy każdym ćwiczeniu.</p>
         </>
       )}
+      <fieldset className="segmented">
+        <legend>Siłownia przy treningu</legend>
+        {[
+          { value: false, label: "Jedna siłownia" },
+          { value: true, label: "Różne siłownie" },
+        ].map(({ value, label }) => (
+          <label key={label} className={data.track_gym === value ? "active" : ""}>
+            <input
+              type="radio"
+              name="trackgym"
+              checked={data.track_gym === value}
+              onChange={() => chooseGym(value)}
+            />
+            {label}
+          </label>
+        ))}
+      </fieldset>
+      <p className="muted">
+        Włącz, jeśli trenujesz w kilku klubach i chcesz oddzielne „Ostatnio” dla wyciągów i maszyn.
+      </p>
     </section>
   );
 }

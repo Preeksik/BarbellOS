@@ -503,6 +503,16 @@ class CoachSettings(Base):
     share_health: Mapped[bool] = mapped_column(default=False)
 
 
+class TrainingSettings(Base):
+    """Ustawienia treningu użytkownika (nie planu, więc zostają po przełączeniu planu)."""
+
+    __tablename__ = "training_settings"
+
+    id: Mapped[int] = mapped_column(primary_key=True)  # zawsze 1
+    # Różne siłownie: przycisk „Siłownia” w sesji i „Ostatnio” najpierw z tej samej siłowni.
+    track_gym: Mapped[bool] = mapped_column(default=False)
+
+
 class CoachNote(Base):
     """Komentarz Coacha: jeden na dzień i zakres, kolejny zastępuje poprzedni."""
 
