@@ -24,6 +24,7 @@ import {
   removeDay,
   removeExercise,
   reviewPayload,
+  sameExercise,
   updateExercise,
   aiPayload,
   canRefine,
@@ -332,6 +333,11 @@ describe("plan własny (krok 4)", () => {
     expect(draft.days[0].exercises).toHaveLength(2);
     draft = addExercise(draft, draft.days[1].id, customExercise("wiosło z GUMĄ", GROUPS[1]));
     expect(draft.days[1].exercises).toHaveLength(1);
+    // Własne ćwiczenie o nazwie z katalogu to to samo ćwiczenie (serwer i tak by je odrzucił).
+    draft = addExercise(draft, dayId, customExercise(" wyciskanie SZTANGI leżąc ", GROUPS[4]));
+    expect(draft.days[0].exercises).toHaveLength(2);
+    expect(sameExercise(fromCatalog(CATALOG[0]), { exercise_key: null, name: "Wyciskanie sztangi lezac" })).toBe(true);
+    expect(sameExercise(fromCatalog(CATALOG[0]), fromCatalog(CATALOG[1]))).toBe(false);
     for (let i = 0; i < 20; i += 1) draft = addExercise(draft, dayId, customExercise(`Ćwiczenie ${i}`, GROUPS[4]));
     expect(draft.days[0].exercises).toHaveLength(MANUAL_MAX_EXERCISES);
   });

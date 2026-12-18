@@ -370,8 +370,10 @@ export function customExercise(name: string, group: { id: string; label: string 
   };
 }
 
+/** To samo ćwiczenie: ten sam klucz katalogu, a gdy choć jedno jest własne, ta sama nazwa
+ * (własna nazwa równa nazwie z katalogu to dla serwera ćwiczenie z katalogu). */
 export function sameExercise(a: Pick<DraftExercise, "exercise_key" | "name">, b: Pick<DraftExercise, "exercise_key" | "name">): boolean {
-  if (a.exercise_key || b.exercise_key) return a.exercise_key === b.exercise_key && a.exercise_key !== null;
+  if (a.exercise_key && b.exercise_key) return a.exercise_key === b.exercise_key;
   return foldText(a.name) === foldText(b.name);
 }
 

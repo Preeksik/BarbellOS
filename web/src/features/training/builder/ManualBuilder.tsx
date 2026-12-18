@@ -282,8 +282,8 @@ export function ManualBuilder({
                     </label>
                     <label>
                       <span>RPE</span>
+                      {/* Zwykła klawiatura jak w „Powt.”: numeryczna na iOS nie ma minusa do zakresu 7-8. */}
                       <input
-                        inputMode="decimal"
                         maxLength={7}
                         placeholder="—"
                         value={exercise.rpe}

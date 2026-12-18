@@ -95,8 +95,8 @@ Poprawki po przeglądzie (15.12.2026): akcje wymagające sieci (kreator, plan z 
 1. „Nowa wersja aplikacji” → Trening → pigułka planu → „+ Nowy plan”: trzy aktywne karty, „Ułożę sam” bez „Wkrótce”.
 2. „Ułożę sam”: ekran „Własny plan” z dwoma dniami (Pn, Cz). Nic nie wychodzi poza ekran w poziomie, przycisk „Pokaż podgląd” jest na dole i jest wyłączony z komunikatem „„Dzień 1” nie ma ćwiczeń.”.
 3. Stuknij datę startu: systemowy wybór daty iOS. Rozwiń „Cel i staż”, wybierz cel i staż.
-4. „+ Dodaj ćwiczenie”: wpisz „wioslowanie” (bez polskich znaków) i przewiń pigułki partii w bok palcem. Stuknij dwa ćwiczenia: przy obu pojawia się „Dodane”, wybór zostaje otwarty. Dodaj własne ćwiczenie z partią „Plecy”, potem „Gotowe”: ekran wraca do tego samego dnia.
-5. W karcie dnia zmień serie i RPE (klawiatura numeryczna), przesuń ćwiczenie strzałkami ↑ / ↓, usuń jedno ×. Przyciski łatwo trafić kciukiem.
+4. „+ Dodaj ćwiczenie”: wpisz „wioslowanie” (bez polskich znaków) i przewiń pigułki partii w bok palcem. Stuknij dwa ćwiczenia: przy obu pojawia się „Dodane”, wybór zostaje otwarty. Dodaj własne ćwiczenie z partią „Plecy”, potem „Gotowe”: ekran wraca do tego samego dnia. Wpisanie jako własnego ćwiczenia nazwy już dodanej z katalogu pokazuje „To ćwiczenie już jest w tym dniu.”
+5. W karcie dnia zmień serie (klawiatura numeryczna) i RPE (zwykła klawiatura, da się wpisać zakres 7-8), przesuń ćwiczenie strzałkami ↑ / ↓, usuń jedno ×. Przyciski łatwo trafić kciukiem.
 6. Zmień dzień tygodnia drugiego dnia: dzień zajęty przez pierwszy jest przekreślony i nie da się go wybrać. „+ Dodaj dzień” dodaje dzień w wolnym dniu tygodnia.
 7. „Pokaż podgląd”: „Podgląd własnego planu”, serie na partię, szacunek minut i ostrzeżenia (np. brak pośladków).
 8. „Oceń plan z AI”: „AI ocenia plan…”, potem werdykt z kolorem, zdanie, „Mocne strony” i „Do poprawy”. W nagłówku nie pojawia się „niewysłane”.
