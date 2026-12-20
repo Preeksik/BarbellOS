@@ -979,3 +979,73 @@ export async function resetAfterPlanChange(client: QueryClient = queryClient): P
     ...dependent.map((queryKey) => client.invalidateQueries({ queryKey })),
   ]);
 }
+
+// ---------- konta (etap 8): wylogowanie i zmiana konta bez przecieku danych ----------
+
+export const SESSION_KEY = ["me"] as const;
+/** Id konta, którego dane leżą w pamięci telefonu (IndexedDB i TanStack Query). */
+export const ACCOUNT_STORAGE_KEY = "barbellos-account";
+
+type AccountStorage = Pick<Storage, "getItem" | "setItem" | "removeItem">;
+
+interface AccountDeps {
+  store?: Pick<Persister, "removeClient">;
+  storage?: AccountStorage;
+}
+
+/**
+ * Usuwa z telefonu wszystko, co należało do konta: dane w pamięci, kolejkę zapisów
+ * i kopię w IndexedDB. Następna osoba na tym samym telefonie nie zobaczy ani jednego wpisu.
+ */
+export async function clearAccountData(
+  client: QueryClient = queryClient,
+  { store = persister, storage = localStorage }: AccountDeps = {},
+): Promise<void> {
+  client.getMutationCache().clear();
+  client.clear();
+  await store.removeClient();
+  storage.removeItem(ACCOUNT_STORAGE_KEY);
+}
+
+/**
+ * Zapamiętuje konto z odpowiedzi „me” albo logowania. Gdy w pamięci są dane INNEGO konta
+ * (ktoś zalogował się na tym telefonie bez wylogowania poprzedniej osoby), najpierw je
+ * czyści razem z niewysłanymi zapisami: inaczej poszłyby na serwer z sesją nowego konta.
+ * Zwraca `true`, gdy dane zostały wyczyszczone (aplikacja powinna się wtedy przeładować).
+ */
+export async function rememberAccount(
+  userId: number,
+  client: QueryClient = queryClient,
+  deps: AccountDeps = {},
+): Promise<boolean> {
+  const storage = deps.storage ?? localStorage;
+  const previous = storage.getItem(ACCOUNT_STORAGE_KEY);
+  const switched = previous !== null && previous !== String(userId);
+  if (switched) await clearAccountData(client, deps);
+  storage.setItem(ACCOUNT_STORAGE_KEY, String(userId));
+  return switched;
+}
+
+interface LogoutDeps extends AccountDeps {
+  send?: () => Promise<unknown>;
+  reload?: () => void;
+}
+
+/**
+ * Wylogowanie: najpierw serwer usuwa sesję (ciasteczko HttpOnly, JavaScript go nie skasuje),
+ * potem telefon usuwa dane konta i przeładowuje aplikację. Przeładowanie zatrzymuje też
+ * ponawiane w tle zapisy, których nie da się anulować inaczej. Bez sieci rzuca błąd i niczego
+ * nie usuwa: sesja zostałaby na serwerze, a dane pobrałyby się z powrotem.
+ */
+export async function logoutAndClear(
+  client: QueryClient = queryClient,
+  {
+    send = () => api.post("/api/auth/logout"),
+    reload = () => window.location.reload(),
+    ...deps
+  }: LogoutDeps = {},
+): Promise<void> {
+  await send();
+  await clearAccountData(client, deps);
+  reload();
+}

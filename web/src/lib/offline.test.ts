@@ -8,6 +8,7 @@ import {
   type TrainingWeek,
 } from "./api";
 import {
+  ACCOUNT_STORAGE_KEY,
   GC_TIME_MS,
   MEET_WEEK_KEY,
   ONLINE_MUTATION,
@@ -15,8 +16,11 @@ import {
   TRAINING_EQUIPMENT_KEY,
   UNSENT_FILTER,
   WEIGHT_KEY,
+  clearAccountData,
   isPlanWrite,
+  logoutAndClear,
   pendingPlanWrites,
+  rememberAccount,
   resetAfterPlanChange,
   type TrainingMoveInput,
   mutationKeys,
@@ -189,3 +193,86 @@ describe("zmiana aktywnego planu (etap 7)", () => {
     expect(pendingPlanWrites(client)).toBe(2);
   });
 });
+
+describe("konta na jednym telefonie (etap 8)", () => {
+  /** Telefon z danymi konta: dane w pamięci, niewysłany zapis i zapamiętane konto. */
+  function phoneWithData(accountId: string | null) {
+    const client = new QueryClient();
+    client.setQueryData(["diary", "2026-12-20"], { entries: ["owsianka"] });
+    client.setQueryData(["me"], { authenticated: true, auth_required: true, user: { id: 1 } });
+    void client
+      .getMutationCache()
+      .build(client, { mutationKey: ["diary", "put"], mutationFn: () => new Promise<void>(() => undefined) })
+      .execute(undefined)
+      .catch(() => undefined);
+    const saved = new Map<string, string>(accountId === null ? [] : [[ACCOUNT_STORAGE_KEY, accountId]]);
+    const storage = {
+      getItem: (key: string) => saved.get(key) ?? null,
+      setItem: (key: string, value: string) => void saved.set(key, value),
+      removeItem: (key: string) => void saved.delete(key),
+    };
+    const store = { removeClient: vi.fn(async () => undefined) };
+    return { client, saved, storage, store };
+  }
+
+  function isEmpty(client: QueryClient): boolean {
+    return client.getQueryCache().getAll().length === 0 && client.getMutationCache().getAll().length === 0;
+  }
+
+  it("czyszczenie usuwa dane, kolejkę zapisów i kopię w IndexedDB", async () => {
+    const { client, saved, storage, store } = phoneWithData("1");
+    expect(client.isMutating()).toBe(1);
+
+    await clearAccountData(client, { store, storage });
+    expect(isEmpty(client)).toBe(true);
+    expect(store.removeClient).toHaveBeenCalledOnce();
+    expect(saved.has(ACCOUNT_STORAGE_KEY)).toBe(false);
+  });
+
+  it("pierwsze i to samo konto niczego nie czyszczą", async () => {
+    const { client, saved, storage, store } = phoneWithData(null);
+    // Pierwsze uruchomienie po wdrożeniu: dane właściciela zostają.
+    expect(await rememberAccount(1, client, { store, storage })).toBe(false);
+    expect(saved.get(ACCOUNT_STORAGE_KEY)).toBe("1");
+    expect(await rememberAccount(1, client, { store, storage })).toBe(false);
+    expect(client.getQueryData(["diary", "2026-12-20"])).toBeDefined();
+    expect(client.isMutating()).toBe(1);
+    expect(store.removeClient).not.toHaveBeenCalled();
+  });
+
+  it("inne konto na tym samym telefonie: dane i zapisy poprzedniego znikają", async () => {
+    const { client, saved, storage, store } = phoneWithData("1");
+
+    expect(await rememberAccount(2, client, { store, storage })).toBe(true);
+    expect(isEmpty(client)).toBe(true); // niewysłany zapis nie pójdzie z sesją konta 2
+    expect(store.removeClient).toHaveBeenCalledOnce();
+    expect(saved.get(ACCOUNT_STORAGE_KEY)).toBe("2");
+  });
+
+  it("wylogowanie najpierw kończy sesję na serwerze, potem czyści telefon", async () => {
+    const { client, storage, store } = phoneWithData("1");
+    const order: string[] = [];
+    const send = vi.fn(async () => void order.push("serwer"));
+    store.removeClient.mockImplementation(async () => void order.push("IndexedDB"));
+    const reload = vi.fn(() => void order.push("przeładowanie"));
+
+    await logoutAndClear(client, { send, reload, store, storage });
+    expect(order).toEqual(["serwer", "IndexedDB", "przeładowanie"]);
+    expect(isEmpty(client)).toBe(true);
+  });
+
+  it("wylogowanie bez sieci niczego nie usuwa", async () => {
+    const { client, storage, store } = phoneWithData("1");
+    const send = vi.fn(async () => {
+      throw new NetworkError();
+    });
+    const reload = vi.fn();
+
+    await expect(logoutAndClear(client, { send, reload, store, storage })).rejects.toBeInstanceOf(NetworkError);
+    expect(client.getQueryData(["diary", "2026-12-20"])).toBeDefined();
+    expect(client.isMutating()).toBe(1);
+    expect(store.removeClient).not.toHaveBeenCalled();
+    expect(reload).not.toHaveBeenCalled();
+  });
+});
+

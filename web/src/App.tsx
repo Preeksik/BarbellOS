@@ -11,7 +11,7 @@ import { TrainingPage } from "./features/training/TrainingPage";
 import { type MealSlot, type Session, api } from "./lib/api";
 import { applyUpdate, useUpdateReady } from "./lib/appUpdate";
 import { toIsoDay } from "./lib/diary";
-import { UNSENT_FILTER } from "./lib/offline";
+import { SESSION_KEY, UNSENT_FILTER, rememberAccount } from "./lib/offline";
 
 // Zakładki są stanem, a nie adresami URL: iOS potrafi ponownie pytać o zgodę na kamerę
 // po zmianie adresu wewnątrz zainstalowanej aplikacji (dokumentacja 3.3).
@@ -69,12 +69,22 @@ export function App() {
   const [day, setDay] = useState(() => toIsoDay(new Date()));
   const [adding, setAdding] = useState<MealSlot | null>(null);
   const restoring = useIsRestoring();
-  const session = useQuery({ queryKey: ["me"], queryFn: () => api.get<Session>("/api/auth/me") });
+  const session = useQuery({ queryKey: SESSION_KEY, queryFn: () => api.get<Session>("/api/auth/me") });
   const unsent = useMutationState({ filters: UNSENT_FILTER }).length;
   const updateReady = useUpdateReady();
 
   const needsLogin = session.data?.auth_required && !session.data.authenticated;
   const main = useRef<HTMLElement>(null);
+
+  // Dane w telefonie należą do zalogowanego konta (etap 8). Inne konto z serwera niż to
+  // zapamiętane: dane poprzedniego znikają, a aplikacja wczytuje się od nowa.
+  const userId = session.data?.user?.id;
+  useEffect(() => {
+    if (userId === undefined) return;
+    void rememberAccount(userId).then((switched) => {
+      if (switched) window.location.reload();
+    });
+  }, [userId]);
 
   // Nowy ekran (zakładka albo dodawanie) zaczyna się od góry, a nie od miejsca przewinięcia.
   useEffect(() => {

@@ -1,6 +1,8 @@
-# BarbellOS — dokumentacja techniczna v0.58
+# BarbellOS — dokumentacja techniczna v0.59
 
-Stan: 18.12.2026.
+Stan: 20.12.2026.
+
+Zmiany w v0.59: etap 8, krok 1: konta na zaproszenia (3.5). Logowanie e-mailem i hasłem, rejestracja z jednorazowym kodem zaproszenia, dotychczasowy właściciel jako konto #1 (`pro`, administrator) bez ponownego logowania na iPhonie, zmiana hasła, wylogowanie czyszczące dane telefonu i IndexedDB, karty „Konto” i „Zaproszenia” w Profilu. Nowe tabele `app_user` i `invite_code` (8), nowa zmienna `OWNER_EMAIL`. Dane kont nie są jeszcze rozdzielone (kroki 2 i 3, `docs/etap-8.md`).
 
 Zmiany w v0.58: wybór siłowni jest opcjonalny (5.4): Profil → „Trening” → „Siłownia przy treningu”, „Jedna siłownia” (domyślnie) albo „Różne siłownie”. Przy jednej siłowni sesja nie ma przycisku „Siłownia”, a „Ostatnio” to ostatni wynik bez względu na klub. Ustawienie należy do użytkownika, nie do planu (tabela `training_settings`, 8); migracja włącza „Różne siłownie”, gdy dziennik ma już co najmniej dwie różne siłownie.
 
@@ -255,13 +257,17 @@ Podtrzymanie rozwiązuje przy okazji minutowe czekanie przy otwieraniu aplikacji
 
 ### 3.5 Logowanie i bezpieczeństwo
 
-- Aplikacja jest w publicznym internecie i trzyma dane zdrowotne, więc wymaga logowania: jedno konto, hasło, ciasteczko sesji ustawiane przez serwer (`HttpOnly`, `Secure`).
+- Aplikacja jest w publicznym internecie i trzyma dane zdrowotne, więc wymaga logowania: e-mail i hasło (scrypt), ciasteczko sesji ustawiane przez serwer (`HttpOnly`, `Secure`) z identyfikatorem konta.
+- **Konta (od etapu 8, 20.12.2026)** zakłada się tylko z jednorazowym kodem zaproszenia (`XXXX-XXXX-XXXX`, domyślnie ważny 14 dni), który tworzy administrator w Profilu → „Zaproszenia”. Kod decyduje o planie konta: `free` albo `pro`. Hasło ma 10–128 znaków, e-mail jest zapisywany małymi literami. Logowanie i rejestracja mają limit 5 nieudanych prób na 15 minut (z adresu IP i osobno na e-mail); zły e-mail i złe hasło dają ten sam komunikat w tym samym czasie.
+- **Konto #1** to dotychczasowy właściciel (`pro`, administrator). Zakłada je aplikacja przy pustej tabeli kont: e-mail z `OWNER_EMAIL` (domyślnie `owner@barbellos.local`; po wpisaniu własnego adresu konto go przejmuje), hasło startowe z `APP_PASSWORD_HASH`. Hasło zmienione w aplikacji ma pierwszeństwo przed zmienną. Ciasteczko sprzed kont należy do konta #1, więc iPhone właściciela nie musi logować się ponownie. Lokalnie bez hasła wszystko należy do konta #1.
+- **Wylogowanie** kończy sesję na serwerze i usuwa z telefonu dane, kolejkę zapisów offline i kopię w IndexedDB; przy niewysłanych zapisach jest zablokowane (wymuszenie po potwierdzeniu odrzuca kolejkę). Gdy na telefonie zaloguje się inne konto niż to, którego dane są w pamięci, dane i zapisy poprzedniego znikają przed pierwszym pobraniem. Zablokowane konto (`disabled_at`) traci sesję przy następnym żądaniu.
+- Do czasu etapu 8, kroki 2 i 3, dane nie są jeszcze rozdzielone między konta (`docs/etap-8.md`).
 - Endpoint dla Skrótów ma osobny, długi token w nagłówku `Authorization`, z prawem wyłącznie do zapisu próbek zdrowotnych.
 - Kopia zapasowa bazy: codzienny zrzut (`pg_dump`) poza serwer. Eksport wszystkich danych do JSON z poziomu aplikacji.
 
 **Repozytorium jest publiczne**, więc obowiązują cztery reguły:
 
-1. Żadnych sekretów w repo. Klucze API, hasło, token Skrótów i adres bazy są w pliku `.env` (wpisanym do `.gitignore`) oraz w panelu hostingu. W repo leży tylko `.env.example` z pustymi wartościami.
+1. Żadnych sekretów w repo. Klucze API, hasło, token Skrótów, adres bazy i e-mail właściciela (`OWNER_EMAIL`) są w pliku `.env` (wpisanym do `.gitignore`) oraz w panelu hostingu. W repo leży tylko `.env.example` z pustymi wartościami.
 2. Żadnych danych osobistych w repo: zrzutów bazy, eksportów dziennika, zdjęć posiłków, danych zdrowotnych.
 3. `seed/plan_amp_2027.json` zawiera Twoje maksy treningowe i cele. To jedyny osobisty plik, który świadomie publikujemy — jeśli wolisz, trzymamy go poza repo i wgrywamy przez ekran importu.
 4. Commity podpisujesz adresem `noreply` z GitHuba, żeby prywatny e-mail nie trafił do publicznej historii.
@@ -1009,6 +1015,10 @@ health_sample(type, starts_at, ends_at NULL, value, unit, source, received_at,
               PRIMARY KEY(type, starts_at, source))   -- surowe z ingestu; kroki, sen, HRV
                                                       -- i tętno dnia liczy z nich kod (6.2, 6.3)
 
+app_user(id PK, email UNIQUE, password_hash, tier, is_admin,   -- konta (3.5); tier 'free' | 'pro';
+         ingest_token_hash NULL, created_at, disabled_at NULL)  -- #1 = właściciel, admin
+invite_code(code PK, tier, note NULL, created_by → app_user,    -- jednorazowe zaproszenie
+            created_at, expires_at NULL, used_by NULL → app_user, used_at NULL)
 ai_run(id PK, task, provider, model, input_tokens, output_tokens, cost_usd, status, created_at)
 coach_note(id PK, date, scope, text, body JSONB, facts JSONB, created_at, ai_run_id,
            UNIQUE(date, scope))         -- 'day' | 'week'; facts: zdania, które dostał model
@@ -1076,6 +1086,7 @@ CLAUDE.md         import @AGENTS.md + rzeczy specyficzne dla Claude Code
 | **4. Trening** | Przeniesienie planu i dziennika, migracja wpisów. Kroki: `docs/etap-4.md` | Trenujesz z nowej aplikacji, stary plik idzie do archiwum |
 | **5. Coach** | Podsumowanie dnia i tygodnia. Kroki: `docs/etap-5.md` | Podsumowanie mówi coś, czego sam byś nie zauważył |
 | **7. Trening dla każdego** | Wiele planów i tryb ogólny (krok 1B), kwestionariusz i gotowe plany (2), szkic planu z AI (3). Kroki: `docs/etap-7.md` | Plan ogólny prowadzi się w aplikacji tak samo wygodnie jak plan trójbojowy |
+| **8. Wielu użytkowników** | Konta na zaproszenia (krok 1), izolacja Treningu, Zdrowia i Coacha (2), izolacja Diety i Profilu z hybrydową bazą produktów (3), limity AI Free/Pro i token Skrótów na konto (4). Kroki: `docs/etap-8.md` | Druga osoba używa aplikacji i nie widzi ani jednego wpisu właściciela |
 | **6. Mikroskładniki** | Dopasowanie do tabel USDA, dziedziczenie, szacunek AI jako zapas, widok tygodnia (zrobione przed etapem 3). Kroki: `docs/etap-6.md` | Pokrycie witamin i minerałów z oznaczeniem pewności |
 
 Kolejność od 18.11.2026: etapy 1, 2 i 6 (dieta, AI, witaminy) są zrobione; dalej wdrożenie, trening (4), Coach (5), a regeneracja (3) na końcu, gdy dotrze opaska.

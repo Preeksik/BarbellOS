@@ -27,6 +27,7 @@ from .test_copy_db import source as source  # noqa: F401 - fixture z danymi w SQ
 from .test_migrations import (
     BACKEND,
     TRACK_GYM_CASES,
+    check_accounts_after_migration,
     check_existing_plan_becomes_active,
     check_old_ai_entries_become_products,
     check_track_gym_from_session_log,
@@ -155,3 +156,13 @@ def test_track_gym_from_session_log_on_postgres(gyms, expected):
             connection.execute(text("drop schema public cascade; create schema public"))
 
     check_track_gym_from_session_log(_url(URL), gyms, expected, prepare=clean)
+
+
+def test_accounts_after_migration_on_postgres():
+    """Migracja 0026 na Postgresie: licznik id po koncie #1 z jawnym id (jak na Neon)."""
+
+    def clean(engine):
+        with engine.begin() as connection:
+            connection.execute(text("drop schema public cascade; create schema public"))
+
+    check_accounts_after_migration(_url(URL), prepare=clean)

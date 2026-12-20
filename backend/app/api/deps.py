@@ -4,23 +4,56 @@ from collections.abc import Callable
 from functools import lru_cache
 
 from fastapi import Depends, HTTPException, Request
+from sqlalchemy.orm import Session
 
+from app.accounts import ensure_owner_user
 from app.ai.claude import ClaudeProvider
 from app.ai.gemini import GeminiProvider
 from app.ai.provider import Tier
 from app.ai.router import AiRouter
 from app.config import Settings, get_settings
+from app.db.models import AppUser
+from app.db.session import get_db
 from app.fdc.client import FdcClient
 from app.off.client import FoodDraft, fetch_product, search_products
 from app.security import token_matches
 
 
-def require_user(request: Request, settings: Settings = Depends(get_settings)) -> None:
-    """Sesja z ciasteczka. Lokalnie bez ustawionego hasła logowanie jest pomijane."""
+def session_user_id(request: Request, db: Session, settings: Settings) -> int | None:
+    """Id konta z ciasteczka sesji.
+
+    Ciasteczko sprzed kont (etap 8) ma tylko `user = True`: należało do właściciela, więc
+    oznacza konto #1 i od razu dostaje `user_id`. iPhone właściciela nie musi logować się
+    ponownie po wdrożeniu.
+    """
+    user_id = request.session.get("user_id")
+    if user_id is None and request.session.get("user") is True:
+        user_id = ensure_owner_user(db, settings).id
+        request.session.pop("user", None)
+        request.session["user_id"] = user_id
+    return user_id if isinstance(user_id, int) else None
+
+
+def require_user(
+    request: Request,
+    db: Session = Depends(get_db),
+    settings: Settings = Depends(get_settings),
+) -> AppUser:
+    """Zalogowane konto. Lokalnie bez ustawionego hasła: konto właściciela bez logowania."""
     if settings.auth_disabled:
-        return
-    if not request.session.get("user"):
+        return ensure_owner_user(db, settings)
+    user_id = session_user_id(request, db, settings)
+    user = db.get(AppUser, user_id) if user_id is not None else None
+    if user is None or user.disabled_at is not None:
+        request.session.clear()
         raise HTTPException(401, "Wymagane logowanie.")
+    return user
+
+
+def require_admin(user: AppUser = Depends(require_user)) -> AppUser:
+    if not user.is_admin:
+        raise HTTPException(403, "Tylko administrator może to zrobić.")
+    return user
 
 
 def require_ingest_token(request: Request, settings: Settings = Depends(get_settings)) -> None:

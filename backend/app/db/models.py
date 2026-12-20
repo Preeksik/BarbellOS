@@ -527,3 +527,33 @@ class CoachNote(Base):
     facts: Mapped[list | None] = mapped_column(JsonType)  # fakty, które dostał model
     created_at: Mapped[datetime | None] = mapped_column(TZDateTime, default=utcnow)
     ai_run_id: Mapped[int | None] = mapped_column(ForeignKey("ai_run.id"))
+
+
+class AppUser(Base):
+    """Konto (etap 8). Konto #1 to dotychczasowy właściciel (`ensure_owner_user`)."""
+
+    __tablename__ = "app_user"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    email: Mapped[str] = mapped_column(String(254), unique=True, index=True)  # małe litery
+    password_hash: Mapped[str] = mapped_column(Text, default="")  # scrypt$… z app.security
+    tier: Mapped[str] = mapped_column(String(16), default="free")  # free | pro
+    is_admin: Mapped[bool] = mapped_column(default=False)
+    ingest_token_hash: Mapped[str | None] = mapped_column(String(128))  # etap 8, krok 4
+    created_at: Mapped[datetime] = mapped_column(TZDateTime, default=utcnow)
+    disabled_at: Mapped[datetime | None] = mapped_column(TZDateTime)
+
+
+class InviteCode(Base):
+    """Jednorazowy kod zaproszenia; plan (`tier`) przechodzi na zakładane konto."""
+
+    __tablename__ = "invite_code"
+
+    code: Mapped[str] = mapped_column(String(32), primary_key=True)
+    tier: Mapped[str] = mapped_column(String(16), default="free")
+    note: Mapped[str | None] = mapped_column(String(120))  # dla admina, np. imię znajomego
+    created_by: Mapped[int] = mapped_column(ForeignKey("app_user.id"))
+    created_at: Mapped[datetime] = mapped_column(TZDateTime, default=utcnow)
+    expires_at: Mapped[datetime | None] = mapped_column(TZDateTime)
+    used_by: Mapped[int | None] = mapped_column(ForeignKey("app_user.id"))
+    used_at: Mapped[datetime | None] = mapped_column(TZDateTime)

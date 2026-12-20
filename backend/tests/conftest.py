@@ -154,6 +154,14 @@ def fresh_search_limiter(monkeypatch):
     monkeypatch.setattr("app.api.diet.search_limiter", RateLimiter(limit=8, window_s=60.0))
 
 
+@pytest.fixture(autouse=True)
+def fresh_login_limiter(monkeypatch):
+    """Każdy test zaczyna z pustym limitem prób logowania i rejestracji (etap 8)."""
+    from app.security import LoginLimiter
+
+    monkeypatch.setattr("app.api.auth.limiter", LoginLimiter())
+
+
 @pytest.fixture
 def client(settings, db_factory, off_calls, label_ai, off_search):
     from app.off.client import FoodDraft

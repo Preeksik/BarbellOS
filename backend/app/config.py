@@ -10,6 +10,8 @@ from pydantic import field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 DEV_SECRET = "dev-only-change-me"
+# Konto #1 przed wpisaniem OWNER_EMAIL (etap 8): wdrożenie startuje bez nowej zmiennej.
+DEFAULT_OWNER_EMAIL = "owner@barbellos.local"
 
 
 class Settings(BaseSettings):
@@ -20,7 +22,10 @@ class Settings(BaseSettings):
     environment: str = "dev"  # dev | prod
     database_url: str = "sqlite:///./barbellos.db"
     secret_key: str = DEV_SECRET
+    # Hasło konta #1 przy jego zakładaniu (etap 8). Hasło zmienione w aplikacji ma pierwszeństwo.
     app_password_hash: str = ""
+    # E-mail konta #1 (właściciela). Domyślny adres zastępuje się, gdy wpiszesz swój.
+    owner_email: str = DEFAULT_OWNER_EMAIL
     ingest_token: str = ""
     default_timezone: str = "Europe/Warsaw"
     static_dir: str = ""
@@ -67,6 +72,14 @@ class Settings(BaseSettings):
         if len(cleaned) >= 2 and cleaned[0] == cleaned[-1] and cleaned[0] in "'\"":
             cleaned = cleaned[1:-1].strip()
         return cleaned
+
+    @field_validator("owner_email", mode="before")
+    @classmethod
+    def _clean_owner_email(cls, value):
+        """Puste OWNER_EMAIL (np. z `.env.example`) znaczy adres domyślny."""
+        if not isinstance(value, str):
+            return value
+        return value.strip().lower() or DEFAULT_OWNER_EMAIL
 
     @property
     def password_hash_looks_valid(self) -> bool:

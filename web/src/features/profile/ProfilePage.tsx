@@ -30,6 +30,7 @@ import { THEME_CHOICES, setTheme, useTheme } from "../../lib/theme";
 import { tdeeSource, usedValues } from "../../lib/steps";
 import { formatKcal } from "../diet/macros";
 import { PlanImport } from "../training/PlanImport";
+import { AccountCard, InvitesCard } from "./AccountCards";
 import { Diagnostics } from "./Diagnostics";
 
 /**
@@ -133,6 +134,10 @@ export function ProfilePage() {
       <CoachPrivacyCard />
 
       <ThemeCard />
+
+      <AccountCard />
+
+      <InvitesCard />
 
       <details className="card diagnostics">
         <summary>Diagnostyka: serwer i instalacja</summary>

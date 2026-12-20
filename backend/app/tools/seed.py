@@ -2,6 +2,7 @@
 
 Bezpieczne do wielokrotnego uruchamiania: słownik mikroskładników jest aktualizowany,
 a plan treningowy wgrywany tylko wtedy, gdy plik istnieje i planu jeszcze nie ma.
+Konto #1 (właściciel) powstaje przy pustej tabeli kont (etap 8).
 """
 
 import json
@@ -11,6 +12,8 @@ from pathlib import Path
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from app.accounts import ensure_owner_user
+from app.config import get_settings
 from app.db.models import Nutrient, Plan, PlanSettings
 from app.db.session import get_engine
 
@@ -44,10 +47,11 @@ def seed_plan(db: Session, seed_dir: Path) -> str:
 def main() -> None:
     seed_dir = Path(os.environ.get("SEED_DIR", DEFAULT_SEED_DIR))
     with Session(get_engine()) as db:
+        owner_email = ensure_owner_user(db, get_settings()).email
         count = seed_nutrients(db, seed_dir)
         plan_status = seed_plan(db, seed_dir)
         db.commit()
-    print(f"Mikroskładniki: {count}. Plan treningowy: {plan_status}.")
+    print(f"Konto #1: {owner_email}. Mikroskładniki: {count}. Plan treningowy: {plan_status}.")
 
 
 if __name__ == "__main__":

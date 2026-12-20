@@ -52,9 +52,32 @@ export const api = {
 
 // ---------- typy odpowiedzi (docelowo generowane z /api/openapi.json) ----------
 
+export type AccountTier = "free" | "pro";
+
+/** Zalogowane konto (etap 8). */
+export interface SessionUser {
+  id: number;
+  email: string;
+  tier: AccountTier;
+  is_admin: boolean;
+}
+
 export interface Session {
   authenticated: boolean;
   auth_required: boolean;
+  /** Brak u niezalogowanego (i w odpowiedzi serwera sprzed etapu 8). */
+  user?: SessionUser | null;
+}
+
+/** Kod zaproszenia na liście administratora. */
+export interface Invite {
+  code: string;
+  tier: AccountTier;
+  note: string | null;
+  created_at: string;
+  expires_at: string | null;
+  used_at: string | null;
+  used_by_email: string | null;
 }
 
 export type MacroKey =

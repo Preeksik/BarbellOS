@@ -324,3 +324,46 @@ TRACK_GYM_CASES = [
 @pytest.mark.parametrize(("gyms", "expected"), TRACK_GYM_CASES)
 def test_track_gym_from_session_log(tmp_path, gyms, expected):
     check_track_gym_from_session_log(f"sqlite:///{tmp_path / 'gyms.db'}", gyms, expected)
+
+
+def check_accounts_after_migration(url: str, prepare=None) -> None:
+    """Migracja 0026: konto #1 zakłada aplikacja z jawnym id 1, a następne konto dostaje
+    id 2 (Postgres nie przesuwa licznika przy jawnym id); e-mail jest unikalny.
+
+    Wspólne dla SQLite (tutaj) i Postgresa (`test_postgres.py`, w CI). `prepare` czyści bazę.
+    """
+    from sqlalchemy.exc import IntegrityError
+
+    from app.accounts import ensure_owner_user
+    from app.config import Settings
+    from app.db.models import AppUser, InviteCode
+
+    engine = create_engine(url)
+    if prepare:
+        prepare(engine)
+    config = Config(str(BACKEND / "alembic.ini"))
+    config.set_main_option("script_location", str(BACKEND / "app" / "db" / "migrations"))
+    config.set_main_option("sqlalchemy.url", url)
+    config.attributes["configure_logging"] = False
+    command.upgrade(config, "head")
+
+    settings = Settings(_env_file=None, owner_email="ja@example.com", app_password_hash="h")
+    factory = sessionmaker(engine, expire_on_commit=False)
+    with factory() as db:
+        assert ensure_owner_user(db, settings).id == 1
+        friend = AppUser(email="kolega@example.com", password_hash="h")
+        db.add(friend)
+        db.commit()
+        assert friend.id == 2 and friend.tier == "free" and friend.is_admin is False
+        db.add(InviteCode(code="ABCD-EFGH-JKMN", created_by=1, used_by=friend.id))
+        db.commit()
+        db.add(AppUser(email="kolega@example.com", password_hash="h"))
+        with pytest.raises(IntegrityError):
+            db.commit()
+    command.downgrade(config, "0025")
+    assert "app_user" not in inspect(engine).get_table_names()
+    engine.dispose()
+
+
+def test_accounts_after_migration(tmp_path):
+    check_accounts_after_migration(f"sqlite:///{tmp_path / 'accounts.db'}")

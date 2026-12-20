@@ -18,7 +18,8 @@ def test_password_hash_roundtrip():
 
 
 def test_login_flow(client):
-    assert client.get("/api/auth/me").json() == {"authenticated": False, "auth_required": True}
+    me = client.get("/api/auth/me").json()
+    assert me == {"authenticated": False, "auth_required": True, "user": None}
     assert client.post("/api/auth/login", json={"password": "zle"}).status_code == 401
     assert client.post("/api/auth/login", json={"password": PASSWORD}).status_code == 200
     assert client.get("/api/auth/me").json()["authenticated"] is True

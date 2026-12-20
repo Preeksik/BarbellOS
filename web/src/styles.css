@@ -3020,3 +3020,88 @@ button.tap:focus-visible {
   stroke-width: 6;
   stroke-linecap: round;
 }
+
+/* ---------- etap 8: konta, logowanie i zaproszenia ---------- */
+
+.loginform form,
+.account form {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.acctrow,
+.invitehead {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.acctemail {
+  min-width: 0;
+  overflow-wrap: anywhere;
+  font-weight: 600;
+}
+
+/* Plan konta: Free spokojnie, Pro w kolorze talerza 25 kg. */
+.tierbadge {
+  flex: 0 0 auto;
+  padding: 2px 10px;
+  border-radius: var(--radius);
+  background: var(--surface-2);
+  color: var(--muted);
+  font-size: 0.85rem;
+  font-weight: 600;
+}
+
+.tierbadge.pro {
+  background: var(--plate-yellow);
+  color: var(--on-chalk);
+}
+
+.acctpassword form {
+  margin-top: 12px;
+}
+
+.invitelist {
+  display: flex;
+  flex-direction: column;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.inviterow {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 12px 0;
+  border-top: 1px solid var(--line);
+}
+
+.inviterow.spent .invitecode {
+  color: var(--muted);
+}
+
+.invitecode {
+  font-family: var(--font-display);
+  font-size: 1.25rem;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  letter-spacing: 0.04em;
+}
+
+.invitenote {
+  color: var(--text);
+}
+
+.inviteactions {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+}
+
+.inviteactions button {
+  min-height: 44px;
+}
