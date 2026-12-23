@@ -12,7 +12,7 @@ from fastapi import APIRouter, Depends, HTTPException, Query, Response
 from pydantic import BaseModel, Field, ValidationError
 from sqlalchemy.orm import Session
 
-from app.api.deps import require_user
+from app.api.deps import current_user_id, require_user
 from app.api.training import Loaded
 from app.core import meet
 from app.core import season as core
@@ -68,9 +68,9 @@ def _notes(data: Loaded) -> Mapping:
     return notes if isinstance(notes, Mapping) else {}
 
 
-def _powerlifting(db: Session) -> Loaded:
+def _powerlifting(db: Session, user_id: int) -> Loaded:
     """Aktywny plan trójbojowy. Plan ogólny (etap 7) nie ma maksów, testu ani zawodów."""
-    data = Loaded(db)
+    data = Loaded(db, user_id)
     if data.general:
         raise HTTPException(409, "Ten plan nie ma maksów ani zawodów (plan ogólny).")
     return data
@@ -141,8 +141,8 @@ class TmIn(BaseModel):
 
 
 @router.get("/maxes", response_model=MaxesOut)
-def get_maxes(db: Session = Depends(get_db)) -> MaxesOut:
-    data = _powerlifting(db)
+def get_maxes(db: Session = Depends(get_db), user_id: int = Depends(current_user_id)) -> MaxesOut:
+    data = _powerlifting(db, user_id)
     notes = _notes(data).get("maxes") or {}
     points = data.points
     phases_info: dict[int, list[core.WeekSlot]] = {}
@@ -211,9 +211,14 @@ def get_maxes(db: Session = Depends(get_db)) -> MaxesOut:
 
 
 @router.put("/tm/{phase}", status_code=204)
-def put_tm(phase: int, body: TmIn, db: Session = Depends(get_db)) -> Response:
+def put_tm(
+    phase: int,
+    body: TmIn,
+    db: Session = Depends(get_db),
+    user_id: int = Depends(current_user_id),
+) -> Response:
     """TM fazy w całości (`setTm`). Wartość równa domyślnej nie zostaje zapisana ręcznie."""
-    data = _powerlifting(db)
+    data = _powerlifting(db, user_id)
     if phase not in {w.phase for w in data.season}:
         raise HTTPException(404, "Nie ma takiej fazy w planie.")
     data.settings.tm = meet.with_tm(data.plan, data.settings.tm, phase, body.model_dump())
@@ -353,8 +358,8 @@ def _result(data: Loaded, label: str, week: int | None, last: bool, context: str
 
 
 @router.get("/start", response_model=StartOut)
-def get_start(db: Session = Depends(get_db)) -> StartOut:
-    data = _powerlifting(db)
+def get_start(db: Session = Depends(get_db), user_id: int = Depends(current_user_id)) -> StartOut:
+    data = _powerlifting(db, user_id)
     notes = _notes(data).get("start") or {}
     meta = data.plan["meta"]
     meet_name = meta.get("meet_name") or "Zawody"
@@ -409,9 +414,11 @@ class MeetIn(BaseModel):
 
 
 @router.put("/meet", status_code=204)
-def put_meet(body: MeetIn, db: Session = Depends(get_db)) -> Response:
+def put_meet(
+    body: MeetIn, db: Session = Depends(get_db), user_id: int = Depends(current_user_id)
+) -> Response:
     """Data zawodów i dopasowanie długości planu (`computeAdj`). Wymaga sieci."""
-    data = _powerlifting(db)
+    data = _powerlifting(db, user_id)
     meta = data.plan["meta"]
     rng = meta.get("meet_date_range")
     if isinstance(rng, list) and len(rng) == 2:
@@ -448,5 +455,5 @@ class RulesOut(BaseModel):
 
 
 @router.get("/rules", response_model=RulesOut)
-def get_rules(db: Session = Depends(get_db)) -> RulesOut:
-    return RulesOut(sections=_sections(_notes(Loaded(db)).get("rules")))
+def get_rules(db: Session = Depends(get_db), user_id: int = Depends(current_user_id)) -> RulesOut:
+    return RulesOut(sections=_sections(_notes(Loaded(db, user_id)).get("rules")))

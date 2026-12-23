@@ -20,7 +20,7 @@ from app.ai.coach_prompts import coach_prompt
 from app.ai.provider import AiResult
 from app.ai.router import AiRouter, AllProvidersFailed, FailureKind, Task
 from app.ai.schemas import CoachArea, CoachComment
-from app.api.deps import get_ai_router, require_user
+from app.api.deps import current_user_id, get_ai_router, require_user
 from app.api.training import Loaded, load_or_none
 from app.api.weight import meet_limit, template, threshold, weights_for
 from app.config import Settings, get_settings
@@ -47,7 +47,6 @@ router = APIRouter(prefix="/api/coach", tags=["coach"], dependencies=[Depends(re
 log = logging.getLogger(__name__)
 
 Scope = Literal["day", "week"]
-SETTINGS_ID = 1
 WEIGHT_HISTORY_DAYS = 35  # okno trendu (do 21 dni) i pierwsza średnia z 7 dni
 MAX_OBSERVATIONS = 4
 MAX_STEPS = 2
@@ -101,8 +100,8 @@ class SettingsBody(BaseModel):
     share_health: bool
 
 
-def _share_health(db: Session) -> bool:
-    row = db.get(CoachSettings, SETTINGS_ID)
+def _share_health(db: Session, user_id: int) -> bool:
+    row = db.get(CoachSettings, user_id)
     return bool(row and row.share_health)
 
 
@@ -155,17 +154,21 @@ def _micros(db: Session, end: dt.date) -> list[core.Micro]:
     ]
 
 
-def _meet(db: Session, data: Loaded | None) -> core.Meet | None:
+def _meet(db: Session, user_id: int, data: Loaded | None) -> core.Meet | None:
     limit = meet_limit(data)
-    return core.Meet(data.meet, limit, threshold(db)) if limit and data.meet else None
+    return core.Meet(data.meet, limit, threshold(db, user_id)) if limit and data.meet else None
 
 
 def _meet_day(
-    db: Session, data: Loaded | None, end: dt.date, weights: dict[dt.date, Measurement]
+    db: Session,
+    user_id: int,
+    data: Loaded | None,
+    end: dt.date,
+    weights: dict[dt.date, Measurement],
 ) -> tuple[float, float] | None:
     if data is None or data.meet is None:  # plan ogólny nie ma zawodów
         return None
-    for day in plan_days(template(db), data.meet, weights, []):
+    for day in plan_days(template(db, user_id), data.meet, weights, []):
         if day.date == end and day.weight_kg and day.target_kg is not None:
             return day.weight_kg, day.target_kg
     return None
@@ -182,6 +185,7 @@ def _pace(db: Session, end: dt.date) -> float | None:
 
 def _fluids(
     db: Session,
+    user_id: int,
     data: Loaded | None,
     entries: list[MealEntry],
     start: dt.date,
@@ -199,17 +203,22 @@ def _fluids(
     }
     goals = {
         day: goal.goal_ml
-        for day, goal in fluid_goals(db, data, start, end, zone).items()
+        for day, goal in fluid_goals(db, user_id, data, start, end, zone).items()
         if goal.goal_ml is not None
     }
     return drunk, goals
 
 
 def _caffeine(
-    db: Session, entries: list[MealEntry], start: dt.date, end: dt.date, zone: ZoneInfo
+    db: Session,
+    user_id: int,
+    entries: list[MealEntry],
+    start: dt.date,
+    end: dt.date,
+    zone: ZoneInfo,
 ) -> dict[dt.date, core.CaffeineInput]:
     """Kofeina dni, w których była, z godziną ostatniej w czasie lokalnym (4.14)."""
-    doses = repo.caffeine_doses_between(db, start, end)
+    doses = repo.caffeine_doses_between(db, user_id, start, end)
     out = {}
     for i in range((end - start).days + 1):
         day = start + dt.timedelta(days=i)
@@ -233,17 +242,22 @@ def _today(zone: ZoneInfo) -> dt.date:
     return dt.datetime.now(zone).date()
 
 
-def _facts(db: Session, scope: Scope, end: dt.date, zone: ZoneInfo) -> list[core.Fact]:
+def _facts(
+    db: Session, user_id: int, scope: Scope, end: dt.date, zone: ZoneInfo
+) -> list[core.Fact]:
     start = end - dt.timedelta(days=core.HISTORY_DAYS - 1)
     # Średnie kroków i regeneracji patrzą 28 dni przed tygodniem.
     health_start = end - dt.timedelta(days=core.WEEK_DAYS + core.HISTORY_DAYS)
     today = _today(zone)
     steps = {  # dzisiejszy dzień jeszcze trwa: jego kroki zaniżyłyby wynik
-        day: n for day, n in load_daily_steps(db, health_start, end, zone).items() if day < today
+        day: n
+        for day, n in load_daily_steps(db, user_id, health_start, end, zone).items()
+        if day < today
     }
     # Noc po ostatnim dniu (sen poranka `end` + 1) jest do zależności kofeiny i snu.
-    sleep, hrv, resting = load_nights(db, health_start, end + dt.timedelta(days=1), zone)
-    data = load_or_none(db)
+    last_night = end + dt.timedelta(days=1)
+    sleep, hrv, resting = load_nights(db, user_id, health_start, last_night, zone)
+    data = load_or_none(db, user_id)
     entries = repo.meal_entries_between(db, start, end)
     totals = day_totals(
         [start + dt.timedelta(days=i) for i in range(core.HISTORY_DAYS)],
@@ -260,9 +274,10 @@ def _facts(db: Session, scope: Scope, end: dt.date, zone: ZoneInfo) -> list[core
             goals_by_version[version] = rows_to_goals(repo.target_rows(db, version))
         return goals_by_version[version]
 
-    measured = weights_for(db, data, end - dt.timedelta(days=WEIGHT_HISTORY_DAYS - 1), end, zone)
+    weights_from = end - dt.timedelta(days=WEIGHT_HISTORY_DAYS - 1)
+    measured = weights_for(db, user_id, data, weights_from, end, zone)
     weights = {day: m.kg for day, m in measured.items()}
-    fluids, fluid_goal = _fluids(db, data, entries, start, end, zone)
+    fluids, fluid_goal = _fluids(db, user_id, data, entries, start, end, zone)
     built = core.CoachInput(
         end=end,
         days=[core.DayInput(d.date, d.entries, d.totals, goals(d.date)) for d in totals],
@@ -274,28 +289,32 @@ def _facts(db: Session, scope: Scope, end: dt.date, zone: ZoneInfo) -> list[core
             {d.date: d.totals["kcal"] for d in totals if d.entries > 0}, weight_trend(weights)
         ),
         pace_kg_week=_pace(db, end),
-        meet=_meet(db, data),
-        meet_day=_meet_day(db, data, end, measured),
+        meet=_meet(db, user_id, data),
+        meet_day=_meet_day(db, user_id, data, end, measured),
         steps=steps,
         sleep=sleep,
         hrv=hrv,
         resting_hr=resting,
         fluids=fluids,
         fluid_goals=fluid_goal,
-        caffeine=_caffeine(db, entries, start, end, zone),
+        caffeine=_caffeine(db, user_id, entries, start, end, zone),
     )
     return core.day_facts(built) if scope == "day" else core.week_facts(built)
 
 
-def _note(db: Session, scope: Scope, date: dt.date) -> CoachNote | None:
+def _note(db: Session, user_id: int, scope: Scope, date: dt.date) -> CoachNote | None:
     return db.scalars(
-        select(CoachNote).where(CoachNote.scope == scope, CoachNote.date == date)
+        select(CoachNote).where(
+            CoachNote.user_id == user_id, CoachNote.scope == scope, CoachNote.date == date
+        )
     ).first()
 
 
-def _out(db: Session, scope: Scope, date: dt.date, facts: list[core.Fact]) -> CoachOut:
-    share = _share_health(db)
-    row = _note(db, scope, date)
+def _out(
+    db: Session, user_id: int, scope: Scope, date: dt.date, facts: list[core.Fact]
+) -> CoachOut:
+    share = _share_health(db, user_id)
+    row = _note(db, user_id, scope, date)
     note = None
     if row is not None and row.body is not None:
         sent = [f.text for f in core.facts_for_model(facts, share)]
@@ -320,16 +339,20 @@ def _zone(settings: Settings = Depends(get_settings)) -> ZoneInfo:
 
 
 @router.get("/settings", response_model=SettingsBody)
-def get_coach_settings(db: Session = Depends(get_db)) -> SettingsBody:
-    return SettingsBody(share_health=_share_health(db))
+def get_coach_settings(
+    db: Session = Depends(get_db), user_id: int = Depends(current_user_id)
+) -> SettingsBody:
+    return SettingsBody(share_health=_share_health(db, user_id))
 
 
 @router.put("/settings", status_code=204)
-def put_settings(body: SettingsBody, db: Session = Depends(get_db)) -> None:
+def put_settings(
+    body: SettingsBody, db: Session = Depends(get_db), user_id: int = Depends(current_user_id)
+) -> None:
     """Zgoda na dane zdrowotne w komentarzach (idempotentne)."""
-    row = db.get(CoachSettings, SETTINGS_ID)
+    row = db.get(CoachSettings, user_id)
     if row is None:
-        db.add(CoachSettings(id=SETTINGS_ID, share_health=body.share_health))
+        db.add(CoachSettings(user_id=user_id, share_health=body.share_health))
     else:
         row.share_health = body.share_health
     db.commit()
@@ -337,10 +360,14 @@ def put_settings(body: SettingsBody, db: Session = Depends(get_db)) -> None:
 
 @router.get("/{scope}/{date}", response_model=CoachOut)
 def get_coach(
-    scope: Scope, date: dt.date, db: Session = Depends(get_db), zone: ZoneInfo = Depends(_zone)
+    scope: Scope,
+    date: dt.date,
+    db: Session = Depends(get_db),
+    zone: ZoneInfo = Depends(_zone),
+    user_id: int = Depends(current_user_id),
 ) -> CoachOut:
     """Fakty i zapisany komentarz. Nie wywołuje modelu. Tydzień to 7 dni do `date` włącznie."""
-    return _out(db, scope, date, _facts(db, scope, date, zone))
+    return _out(db, user_id, scope, date, _facts(db, user_id, scope, date, zone))
 
 
 def _clean(result: AiResult) -> CoachComment:
@@ -358,18 +385,19 @@ def _clean(result: AiResult) -> CoachComment:
 
 
 def _prepare(
-    db: Session, scope: Scope, date: dt.date, zone: ZoneInfo
+    db: Session, user_id: int, scope: Scope, date: dt.date, zone: ZoneInfo
 ) -> tuple[list[core.Fact], list[core.Fact]]:
     """Fakty i to, co idzie do modelu. Kończy transakcję: połączenie wraca do puli przed
     czekaniem na model (`services/ai_calls.py`)."""
-    facts = _facts(db, scope, date, zone)
-    sent = core.facts_for_model(facts, _share_health(db))
+    facts = _facts(db, user_id, scope, date, zone)
+    sent = core.facts_for_model(facts, _share_health(db, user_id))
     release(db)
     return facts, sent
 
 
 def _save(
     db: Session,
+    user_id: int,
     scope: Scope,
     date: dt.date,
     facts: list[core.Fact],
@@ -377,9 +405,9 @@ def _save(
     note: CoachComment,
     run_id: int,
 ) -> CoachOut:
-    row = _note(db, scope, date)
+    row = _note(db, user_id, scope, date)
     if row is None:
-        row = CoachNote(date=date, scope=scope)
+        row = CoachNote(user_id=user_id, date=date, scope=scope)
         db.add(row)
     row.text = note.headline
     row.body = {
@@ -392,7 +420,7 @@ def _save(
     row.created_at = utcnow()
     row.ai_run_id = run_id
     db.commit()
-    return _out(db, scope, date, facts)
+    return _out(db, user_id, scope, date, facts)
 
 
 @router.post("/{scope}/{date}", response_model=CoachOut)
@@ -402,12 +430,13 @@ async def comment(
     db: Session = Depends(get_db),
     ai: AiRouter = Depends(get_ai_router),
     zone: ZoneInfo = Depends(_zone),
+    user_id: int = Depends(current_user_id),
 ) -> CoachOut:
     """Nowy komentarz modelu do faktów; zastępuje poprzedni dla tego dnia i zakresu.
 
     Asynchroniczny: czekanie na model nie trzyma wątku, a praca z bazą idzie przez pulę.
     """
-    facts, sent = await run_in_threadpool(_prepare, db, scope, date, zone)
+    facts, sent = await run_in_threadpool(_prepare, db, user_id, scope, date, zone)
     if not sent:
         raise HTTPException(422, "Za mało danych: nie ma czego skomentować.")
     task = Task.DAY_SUMMARY if scope == "day" else Task.WEEK_REVIEW
@@ -417,7 +446,7 @@ async def comment(
             result = await ai.run(task, coach_prompt(scope, sent, problems), CoachComment)
         except AllProvidersFailed as exc:
             log.warning("Komentarz Coacha nieudany: %s", exc)
-            await run_in_threadpool(log_failures, db, task, exc)
+            await run_in_threadpool(log_failures, db, user_id, task, exc)
             status, message = AI_FAILURES[exc.kind]
             raise HTTPException(status, message) from exc
         note = _clean(result)
@@ -428,6 +457,7 @@ async def comment(
         run = await run_in_threadpool(
             repo.log_ai_run,
             db,
+            user_id,
             task,
             result.provider,
             result.model,
@@ -442,4 +472,4 @@ async def comment(
         raise HTTPException(
             502, "Model użył liczb albo tematów spoza faktów, więc odrzuciłem jego komentarz."
         )
-    return await run_in_threadpool(_save, db, scope, date, facts, sent, note, run.id)
+    return await run_in_threadpool(_save, db, user_id, scope, date, facts, sent, note, run.id)

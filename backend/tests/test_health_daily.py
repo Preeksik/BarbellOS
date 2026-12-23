@@ -150,6 +150,7 @@ def test_health_weight_counts_in_profile(logged_in, today, db_factory):
     with db_factory() as db:
         db.add_all(
             HealthSample(
+                user_id=1,
                 type="weight",
                 starts_at=at(1, 6) - dt.timedelta(days=n),
                 source="OKOK",

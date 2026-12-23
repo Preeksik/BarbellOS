@@ -408,6 +408,7 @@ def test_usage_for_month(logged_in, label_ai, db_factory):
     with db_factory() as db:
         db.add(
             AiRun(
+                user_id=1,
                 task="meal_photo",
                 provider="gemini",
                 model="gemini-3.8-flash",

@@ -258,6 +258,7 @@ def ready(logged_in, db_factory):
         for n in range(20):
             db.add(
                 HealthSample(
+                    user_id=1,
                     type="weight",
                     starts_at=dt.datetime(2026, 10, 9, 6, tzinfo=dt.UTC) + dt.timedelta(days=n),
                     source="OKOK",
@@ -457,6 +458,7 @@ def test_coach_sees_steps_from_apple_health(logged_in, label_ai, db_factory, mon
         for n in range(14):
             db.add(
                 HealthSample(
+                    user_id=1,
                     type="steps",
                     starts_at=dt.datetime(2026, 11, 23, tzinfo=dt.UTC) + dt.timedelta(days=n),
                     source="health_day",
@@ -466,6 +468,7 @@ def test_coach_sees_steps_from_apple_health(logged_in, label_ai, db_factory, mon
             )
         db.add(  # dzisiaj: dzień trwa i się nie liczy
             HealthSample(
+                user_id=1,
                 type="steps",
                 starts_at=dt.datetime(2026, 12, 6, 9, tzinfo=dt.UTC),
                 source="health_day",
@@ -637,6 +640,7 @@ def test_coach_sees_fluids_and_caffeine(logged_in, db_factory):
             minutes = 360 if late else 450
             db.add(
                 HealthSample(
+                    user_id=1,
                     type="sleep",
                     starts_at=start,
                     ends_at=start + dt.timedelta(minutes=minutes),

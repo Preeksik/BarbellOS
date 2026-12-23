@@ -9,7 +9,7 @@ from alembic.config import Config
 from sqlalchemy import create_engine, select
 from sqlalchemy.orm import Session
 
-from app.db.models import DailyTarget, Food, MealEntry, Nutrient
+from app.db.models import AppUser, BodyWeight, DailyTarget, Food, MealEntry, Nutrient
 from app.tools.copy_db import _url, copy, plan_copy
 
 from .test_migrations import BACKEND
@@ -89,6 +89,23 @@ def test_skips_tables_seeded_by_the_server(source, tmp_path):
     assert plan["nutrient"].startswith("pominięta: serwer wgrywa ją sam")
     assert "nutrient" not in copy(source, target)
     target.dispose()
+
+
+def test_refuses_accounts_missing_on_the_server(source, tmp_path):
+    """Dane należą do kont po numerze (etap 8): bez konta w celu nie miałyby właściciela."""
+    target = migrated_engine(tmp_path / "serwer.db")
+    with Session(source) as db:
+        db.add(BodyWeight(user_id=1, date=date(2026, 11, 18), kg=78))
+        db.commit()
+    assert copy(source, target)["body_weight"] == 1  # konto #1 jest po obu stronach
+    with Session(source) as db:
+        db.add(AppUser(email="kolega@example.com", password_hash="h"))
+        db.commit()
+    empty = migrated_engine(tmp_path / "pusty.db")
+    with pytest.raises(SystemExit, match="konta, których nie ma w bazie docelowej"):
+        plan_copy(source, empty)
+    target.dispose()
+    empty.dispose()
 
 
 def test_refuses_different_migration_versions(source, tmp_path):

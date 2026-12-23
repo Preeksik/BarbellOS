@@ -15,11 +15,11 @@ from pydantic import BaseModel, Field, field_validator
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from app.api.deps import require_user
+from app.api.deps import current_user_id, require_user
 from app.api.training import Loaded
 from app.core import season as season_core
 from app.core import technique as core
-from app.db.models import TechniqueResult
+from app.db.models import Plan, TechniqueResult
 from app.db.session import get_db
 
 router = APIRouter(
@@ -154,11 +154,27 @@ class ResultOut(BaseModel):
     thumb_n: int | None
 
 
+def _own_result(db: Session, user_id: int, result_id: uuid.UUID) -> TechniqueResult | None:
+    """Zapis konta albo None. Ten sam UUID na innym koncie: 404, bez zmiany tamtego zapisu."""
+    row = db.get(TechniqueResult, result_id)
+    if row is None:
+        return None
+    plan = db.get(Plan, row.plan_id)
+    if plan is None or plan.user_id != user_id:
+        raise HTTPException(404, "Nie ma takiej analizy.")
+    return row
+
+
 @router.put("/results/{result_id}", status_code=204)
-def put_result(result_id: uuid.UUID, body: ResultIn, db: Session = Depends(get_db)) -> Response:
+def put_result(
+    result_id: uuid.UUID,
+    body: ResultIn,
+    db: Session = Depends(get_db),
+    user_id: int = Depends(current_user_id),
+) -> Response:
     """Zapis analizy przy ćwiczeniu. Idempotentny (UUID z telefonu), więc może czekać
     w kolejce offline; powtórka zastępuje zapis w całości."""
-    data = Loaded(db)
+    data = Loaded(db, user_id)
     slot = data.slot(body.session_key)
     exercises = slot.day.get("exercises") or []
     if body.ex_index >= len(exercises):
@@ -166,7 +182,7 @@ def put_result(result_id: uuid.UUID, body: ResultIn, db: Session = Depends(get_d
     expected = LIFT_OF_EXERCISE.get(exercises[body.ex_index].get("lift") or "")
     if expected and expected != body.lift:
         raise HTTPException(422, "Ta analiza dotyczy innego boju niż to ćwiczenie.")
-    row = db.get(TechniqueResult, result_id)
+    row = _own_result(db, user_id, result_id)
     if row is None:
         row = TechniqueResult(id=result_id)
         db.add(row)
@@ -181,9 +197,11 @@ def put_result(result_id: uuid.UUID, body: ResultIn, db: Session = Depends(get_d
 
 
 @router.delete("/results/{result_id}", status_code=204)
-def delete_result(result_id: uuid.UUID, db: Session = Depends(get_db)) -> Response:
+def delete_result(
+    result_id: uuid.UUID, db: Session = Depends(get_db), user_id: int = Depends(current_user_id)
+) -> Response:
     """Usunięcie zapisu; brak zapisu też kończy się sukcesem (powtórka z kolejki)."""
-    row = db.get(TechniqueResult, result_id)
+    row = _own_result(db, user_id, result_id)
     if row is not None:
         db.delete(row)
         db.commit()
@@ -192,10 +210,12 @@ def delete_result(result_id: uuid.UUID, db: Session = Depends(get_db)) -> Respon
 
 @router.get("/results", response_model=list[ResultOut])
 def list_results(
-    lift: LiftName | None = Query(default=None), db: Session = Depends(get_db)
+    lift: LiftName | None = Query(default=None),
+    db: Session = Depends(get_db),
+    user_id: int = Depends(current_user_id),
 ) -> list[ResultOut]:
     """Zapisane analizy od najnowszej, z główną liczbą i zmianą względem poprzedniej."""
-    data = Loaded(db)
+    data = Loaded(db, user_id)
     slots = {s.key: s for s in season_core.all_sessions(data.season)}
     query = select(TechniqueResult).where(TechniqueResult.plan_id == data.plan_row.id)
     if lift:

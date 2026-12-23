@@ -17,7 +17,7 @@ from pydantic import BaseModel, Field
 from sqlalchemy import delete, select
 from sqlalchemy.orm import Session
 
-from app.api.deps import require_user
+from app.api.deps import current_user_id, require_user
 from app.core import meet, progression
 from app.core import season as core
 from app.core.technique import result_headline
@@ -347,11 +347,11 @@ class ProgressOut(BaseModel):
 # ---------------------------------------------------------------- dane
 
 
-def active_plan(db: Session) -> Plan | None:
-    """Aktywny plan (etap 7). Bez znacznika aktywności: najstarszy niezarchiwizowany."""
+def active_plan(db: Session, user_id: int) -> Plan | None:
+    """Aktywny plan konta (etap 7). Bez znacznika aktywności: najstarszy niezarchiwizowany."""
     return db.scalars(
         select(Plan)
-        .where(Plan.archived_at.is_(None))
+        .where(Plan.user_id == user_id, Plan.archived_at.is_(None))
         .order_by(Plan.is_active.desc(), Plan.id)
         .limit(1)
     ).first()
@@ -360,12 +360,16 @@ def active_plan(db: Session) -> Plan | None:
 class Loaded:
     """Plan, ustawienia i dziennik w kształcie, którego używa `app.core.season`.
 
-    Domyślnie aktywny plan; inne plany i ich dzienniki zostają w bazie nietknięte.
+    Domyślnie aktywny plan konta; inne plany i ich dzienniki zostają w bazie nietknięte.
+    Dziennik, TM, przełożenia i analizy należą do konta przez plan (`plan.user_id`).
     """
 
-    def __init__(self, db: Session, plan: Plan | None = None):
+    def __init__(self, db: Session, user_id: int, plan: Plan | None = None):
         self._db = db
-        plan = plan or active_plan(db)
+        self.user_id = user_id
+        if plan is not None and plan.user_id != user_id:
+            raise HTTPException(404, "Nie ma takiego planu.")
+        plan = plan or active_plan(db, user_id)
         if plan is None:
             raise HTTPException(404, "Plan treningowy nie jest jeszcze wgrany.")
         self.plan_row = plan
@@ -435,7 +439,7 @@ class Loaded:
 
     @cached_property
     def track_gym(self) -> bool:
-        return tracks_gym(self._db)
+        return tracks_gym(self._db, self.user_id)
 
     @cached_property
     def points(self) -> list[core.LiftPoint]:
@@ -471,10 +475,10 @@ class Loaded:
         raise HTTPException(404, f"Nie ma sesji {key} w planie.")
 
 
-def load_or_none(db: Session) -> Loaded | None:
+def load_or_none(db: Session, user_id: int) -> Loaded | None:
     """Jak `Loaded`, ale bez błędu, gdy planu jeszcze nie wgrano."""
-    plan = active_plan(db)
-    return Loaded(db, plan) if plan is not None else None
+    plan = active_plan(db, user_id)
+    return Loaded(db, user_id, plan) if plan is not None else None
 
 
 def _entry_dict(row: SetLog) -> dict:
@@ -722,10 +726,12 @@ def _header(data: Loaded, today: dt.date) -> tuple[str, list[Countdown]]:
 
 
 @router.get("/season", response_model=SeasonOut)
-def get_season(today: dt.date, db: Session = Depends(get_db)) -> SeasonOut:
+def get_season(
+    today: dt.date, db: Session = Depends(get_db), user_id: int = Depends(current_user_id)
+) -> SeasonOut:
     """Oś sezonu, nagłówek i sesja do pokazania. `today` to data z telefonu."""
     try:
-        data = Loaded(db)
+        data = Loaded(db, user_id)
     except HTTPException as exc:
         if exc.status_code == 404:
             return SeasonOut(
@@ -784,8 +790,10 @@ def get_season(today: dt.date, db: Session = Depends(get_db)) -> SeasonOut:
 
 
 @router.get("/week/{index}", response_model=WeekOut)
-def get_week(index: int, db: Session = Depends(get_db)) -> WeekOut:
-    data = Loaded(db)
+def get_week(
+    index: int, db: Session = Depends(get_db), user_id: int = Depends(current_user_id)
+) -> WeekOut:
+    data = Loaded(db, user_id)
     if not 0 <= index < len(data.season):
         raise HTTPException(404, "Nie ma takiego tygodnia.")
     week = data.season[index]
@@ -820,9 +828,15 @@ def _session_row(db: Session, plan_id: int, key: str) -> SessionLog:
 
 
 @router.put("/sessions/{key}/entries/{index}", status_code=204)
-def put_entry(key: str, index: int, body: EntryIn, db: Session = Depends(get_db)) -> Response:
+def put_entry(
+    key: str,
+    index: int,
+    body: EntryIn,
+    db: Session = Depends(get_db),
+    user_id: int = Depends(current_user_id),
+) -> Response:
     """Wpis ćwiczenia w całości. Pusty wpis usuwa wiersz. Powtórka niczego nie zmienia."""
-    data = Loaded(db)
+    data = Loaded(db, user_id)
     slot = data.slot(key)
     if not 0 <= index < len(slot.day.get("exercises") or []):
         raise HTTPException(404, "Nie ma takiego ćwiczenia w tej sesji.")
@@ -845,9 +859,14 @@ def put_entry(key: str, index: int, body: EntryIn, db: Session = Depends(get_db)
 
 
 @router.put("/sessions/{key}", status_code=204)
-def put_session(key: str, body: SessionIn, db: Session = Depends(get_db)) -> Response:
+def put_session(
+    key: str,
+    body: SessionIn,
+    db: Session = Depends(get_db),
+    user_id: int = Depends(current_user_id),
+) -> Response:
     """Siłownia, masa ciała i notatka sesji w całości."""
-    data = Loaded(db)
+    data = Loaded(db, user_id)
     data.slot(key)
     row = _session_row(db, data.plan_row.id, key)
     row.gym = (body.gym or "").strip() or None
@@ -859,13 +878,18 @@ def put_session(key: str, body: SessionIn, db: Session = Depends(get_db)) -> Res
 
 
 @router.put("/sessions/{key}/date", status_code=204)
-def put_session_date(key: str, body: MoveIn, db: Session = Depends(get_db)) -> Response:
+def put_session_date(
+    key: str,
+    body: MoveIn,
+    db: Session = Depends(get_db),
+    user_id: int = Depends(current_user_id),
+) -> Response:
     """Przełożenie treningu na inny dzień (08.12.2026). Data z planu cofa przełożenie.
 
     Zapisuje tylko tę decyzję; kolejne sesje przesuwa kalendarz (`core.apply_moves`).
     Powtórka niczego nie zmienia, więc zapis może czekać w kolejce offline.
     """
-    data = Loaded(db)
+    data = Loaded(db, user_id)
     slot = data.slot(key)
     if errors := core.move_errors(data.planned_season, data.moves, key, body.date):
         raise HTTPException(422, " ".join(errors))
@@ -882,40 +906,41 @@ def put_session_date(key: str, body: MoveIn, db: Session = Depends(get_db)) -> R
     return Response(status_code=204)
 
 
-TRAINING_SETTINGS_ID = 1
-
-
-def tracks_gym(db: Session) -> bool:
+def tracks_gym(db: Session, user_id: int) -> bool:
     """Różne siłownie (Profil). Bez wiersza: jedna siłownia."""
-    row = db.get(TrainingSettings, TRAINING_SETTINGS_ID)
+    row = db.get(TrainingSettings, user_id)
     return bool(row and row.track_gym)
 
 
 @router.get("/equipment", response_model=EquipmentOut)
-def get_equipment(db: Session = Depends(get_db)) -> EquipmentOut:
-    plan = active_plan(db)
+def get_equipment(
+    db: Session = Depends(get_db), user_id: int = Depends(current_user_id)
+) -> EquipmentOut:
+    plan = active_plan(db, user_id)
     settings = db.get(PlanSettings, plan.id) if plan else None
     return EquipmentOut(
         has_plan=plan is not None,
         plan_name=plan.name if plan else None,
         plates_25=settings.plates_25 if settings else True,
         collars=settings.collars if settings else False,
-        track_gym=tracks_gym(db),
+        track_gym=tracks_gym(db, user_id),
     )
 
 
 @router.put("/equipment", status_code=204)
-def put_equipment(body: EquipmentIn, db: Session = Depends(get_db)) -> Response:
+def put_equipment(
+    body: EquipmentIn, db: Session = Depends(get_db), user_id: int = Depends(current_user_id)
+) -> Response:
     """Talerze i zaciski aktywnego planu oraz wybór siłowni; pole bez wartości zostaje.
     Powtórka niczego nie zmienia. Wybór siłowni działa też bez planu."""
     if body.track_gym is not None:
-        row = db.get(TrainingSettings, TRAINING_SETTINGS_ID)
+        row = db.get(TrainingSettings, user_id)
         if row is None:
-            row = TrainingSettings(id=TRAINING_SETTINGS_ID)
+            row = TrainingSettings(user_id=user_id)
             db.add(row)
         row.track_gym = body.track_gym
     if body.plates_25 is not None or body.collars is not None:
-        plan = active_plan(db)
+        plan = active_plan(db, user_id)
         if plan is None:
             if body.track_gym is None:
                 raise HTTPException(404, "Najpierw wgraj plan treningowy.")
@@ -961,10 +986,12 @@ def _old_time(value: object) -> dt.datetime | None:
 
 
 @router.put("/plan", response_model=ImportOut)
-def put_plan(body: ImportIn, db: Session = Depends(get_db)) -> ImportOut:
+def put_plan(
+    body: ImportIn, db: Session = Depends(get_db), user_id: int = Depends(current_user_id)
+) -> ImportOut:
     """Wgrywa plan i opcjonalnie dziennik ze starego pliku HTML; wgrany plan staje się aktywny.
 
-    Plan o tej samej nazwie co wgrany wcześniej (niezarchiwizowany) jest aktualizowany
+    Plan konta o tej samej nazwie co wgrany wcześniej (niezarchiwizowany) jest aktualizowany
     w miejscu: zostają jego dziennik, TM, przełożenia i analizy wideo (tak działał import
     AMP 2027). Inna nazwa to nowy plan obok poprzednich (etap 7): nic nie jest kasowane.
     Sesje z pliku zastępują te same sesje w bazie; pozostałe zostają. Wymaga sieci,
@@ -974,11 +1001,13 @@ def put_plan(body: ImportIn, db: Session = Depends(get_db)) -> ImportOut:
         raise HTTPException(422, " ".join(errors))
     name = str((body.plan.get("meta") or {}).get("name") or "Plan treningowy")[:128]
     plan = db.scalars(
-        select(Plan).where(Plan.name == name, Plan.archived_at.is_(None)).order_by(Plan.id)
+        select(Plan)
+        .where(Plan.user_id == user_id, Plan.name == name, Plan.archived_at.is_(None))
+        .order_by(Plan.id)
     ).first()
     created = plan is None
     if plan is None:
-        plan = Plan(name=name, data=body.plan, source="import")
+        plan = Plan(user_id=user_id, name=name, data=body.plan, source="import")
         db.add(plan)
     else:
         plan.data = body.plan
@@ -1016,7 +1045,7 @@ def put_plan(body: ImportIn, db: Session = Depends(get_db)) -> ImportOut:
         settings.collars = old["collars"]
     db.flush()
 
-    data = Loaded(db, plan)
+    data = Loaded(db, user_id, plan)
     slots = {s.key: s for s in core.all_sessions(data.season)}
     imported, skipped = 0, []
     for key, raw in (body.logs or {}).items():
@@ -1057,22 +1086,31 @@ def put_plan(body: ImportIn, db: Session = Depends(get_db)) -> ImportOut:
 
 
 def _activate(db: Session, plan: Plan) -> None:
-    """Jeden aktywny plan: ten; pozostałe tracą znacznik (ich dane zostają)."""
-    for other in db.scalars(select(Plan).where(Plan.is_active.is_(True))):
+    """Jeden aktywny plan konta: ten; pozostałe jego plany tracą znacznik (dane zostają)."""
+    own = select(Plan).where(Plan.user_id == plan.user_id, Plan.is_active.is_(True))
+    for other in db.scalars(own):
         if other is not plan:
             other.is_active = False
     plan.is_active, plan.archived_at = True, None
 
 
-def _plan_row(db: Session, plan_id: int) -> Plan:
+def _own_plan(db: Session, user_id: int, plan_id: int) -> Plan:
+    """Plan konta, także zarchiwizowany. Cudzy plan wygląda jak nieistniejący (404)."""
     plan = db.get(Plan, plan_id)
-    if plan is None or plan.archived_at is not None:
+    if plan is None or plan.user_id != user_id:
+        raise HTTPException(404, "Nie ma takiego planu.")
+    return plan
+
+
+def _plan_row(db: Session, user_id: int, plan_id: int) -> Plan:
+    plan = _own_plan(db, user_id, plan_id)
+    if plan.archived_at is not None:
         raise HTTPException(404, "Nie ma takiego planu.")
     return plan
 
 
 def _summary(db: Session, plan: Plan, active_id: int | None) -> PlanSummary:
-    data = Loaded(db, plan)
+    data = Loaded(db, plan.user_id, plan)
     sessions = core.all_sessions(data.season)
     done = sum(
         core.session_status(
@@ -1097,41 +1135,48 @@ def _summary(db: Session, plan: Plan, active_id: int | None) -> PlanSummary:
 
 
 @router.get("/plans", response_model=PlansOut)
-def get_plans(db: Session = Depends(get_db)) -> PlansOut:
+def get_plans(db: Session = Depends(get_db), user_id: int = Depends(current_user_id)) -> PlansOut:
     """Zapisane plany (bez zarchiwizowanych) z postępem; aktywny pierwszy."""
-    active = active_plan(db)
+    active = active_plan(db, user_id)
     active_id = active.id if active else None
-    rows = db.scalars(select(Plan).where(Plan.archived_at.is_(None)).order_by(Plan.id))
+    rows = db.scalars(
+        select(Plan).where(Plan.user_id == user_id, Plan.archived_at.is_(None)).order_by(Plan.id)
+    )
     plans = [_summary(db, row, active_id) for row in rows]
     plans.sort(key=lambda p: (not p.is_active, -p.id))
     return PlansOut(plans=plans)
 
 
 @router.put("/plans/{plan_id}/activate", status_code=204)
-def activate_plan(plan_id: int, db: Session = Depends(get_db)) -> Response:
+def activate_plan(
+    plan_id: int, db: Session = Depends(get_db), user_id: int = Depends(current_user_id)
+) -> Response:
     """Przełącza aktywny plan. Dzienniki wszystkich planów zostają. Powtórka nic nie zmienia."""
-    _activate(db, _plan_row(db, plan_id))
+    _activate(db, _plan_row(db, user_id, plan_id))
     db.commit()
     return Response(status_code=204)
 
 
 @router.delete("/plans/{plan_id}", status_code=204)
-def archive_plan(plan_id: int, db: Session = Depends(get_db)) -> Response:
+def archive_plan(
+    plan_id: int, db: Session = Depends(get_db), user_id: int = Depends(current_user_id)
+) -> Response:
     """Archiwizuje plan: znika z listy, ale dziennik, TM i analizy wideo zostają w bazie.
 
     Gdy był aktywny, aktywny staje się najnowszy z pozostałych. Ponowny import pliku o tej
     nazwie tworzy nowy plan (archiwum się nie zmienia).
     """
-    plan = db.get(Plan, plan_id)
-    if plan is None:
-        raise HTTPException(404, "Nie ma takiego planu.")
+    plan = _own_plan(db, user_id, plan_id)
     if plan.archived_at is None:
-        was_active = active_plan(db) is plan
+        was_active = active_plan(db, user_id) is plan
         plan.archived_at, plan.is_active = utcnow(), False
         db.flush()
         if was_active:
             successor = db.scalars(
-                select(Plan).where(Plan.archived_at.is_(None)).order_by(Plan.id.desc()).limit(1)
+                select(Plan)
+                .where(Plan.user_id == user_id, Plan.archived_at.is_(None))
+                .order_by(Plan.id.desc())
+                .limit(1)
             ).first()
             if successor is not None:
                 successor.is_active = True
@@ -1140,9 +1185,11 @@ def archive_plan(plan_id: int, db: Session = Depends(get_db)) -> Response:
 
 
 @router.get("/progress", response_model=ProgressOut)
-def get_progress(today: dt.date, db: Session = Depends(get_db)) -> ProgressOut:
+def get_progress(
+    today: dt.date, db: Session = Depends(get_db), user_id: int = Depends(current_user_id)
+) -> ProgressOut:
     """Serie na partię w każdym tygodniu i najlepsze wyniki ćwiczeń aktywnego planu."""
-    data = Loaded(db)
+    data = Loaded(db, user_id)
     volume = progression.weekly_volume(data.season, data.logs, data.plan)
     records = progression.exercise_records(data.season, data.logs, data.plan)
     return ProgressOut(

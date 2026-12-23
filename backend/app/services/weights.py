@@ -13,6 +13,7 @@ from app.db.models import BodyWeight, HealthSample
 
 def load_weights(
     db: Session,
+    user_id: int,
     season_weeks: list[season.WeekSlot],
     logs: dict[str, dict],
     start: dt.date,
@@ -25,13 +26,16 @@ def load_weights(
     manual = {
         row.date: row.kg
         for row in db.scalars(
-            select(BodyWeight).where(BodyWeight.date >= start, BodyWeight.date <= end)
+            select(BodyWeight).where(
+                BodyWeight.user_id == user_id, BodyWeight.date >= start, BodyWeight.date <= end
+            )
         )
     }
     samples = [
         (s.starts_at, s.value)
         for s in db.scalars(
             select(HealthSample).where(
+                HealthSample.user_id == user_id,
                 HealthSample.type == "weight",
                 HealthSample.starts_at >= first,
                 HealthSample.starts_at < last,

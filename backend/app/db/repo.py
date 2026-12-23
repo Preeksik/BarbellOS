@@ -37,8 +37,8 @@ def _utc_naive(dt: datetime) -> datetime:
     return dt.astimezone(UTC).replace(tzinfo=None) if dt.tzinfo else dt
 
 
-def upsert_health_samples(db: Session, samples: Iterable[Sample]) -> tuple[int, int]:
-    """Wstawia nowe próbki i aktualizuje istniejące. Zwraca (wstawione, zaktualizowane)."""
+def upsert_health_samples(db: Session, user_id: int, samples: Iterable[Sample]) -> tuple[int, int]:
+    """Wstawia nowe próbki konta i aktualizuje istniejące. Zwraca (wstawione, zaktualizowane)."""
     samples = list(samples)
     if not samples:
         return 0, 0
@@ -48,6 +48,7 @@ def upsert_health_samples(db: Session, samples: Iterable[Sample]) -> tuple[int, 
         _utc_naive(row.starts_at): row
         for row in db.scalars(
             select(HealthSample).where(
+                HealthSample.user_id == user_id,
                 HealthSample.type == kind,
                 HealthSample.source == source,
                 HealthSample.starts_at >= min(starts),
@@ -62,6 +63,7 @@ def upsert_health_samples(db: Session, samples: Iterable[Sample]) -> tuple[int, 
         if row is None:
             new_rows.append(
                 {
+                    "user_id": user_id,
                     "type": s.type,
                     "starts_at": s.starts_at,
                     "source": s.source,
@@ -81,20 +83,26 @@ def upsert_health_samples(db: Session, samples: Iterable[Sample]) -> tuple[int, 
     return len(new_rows), updated
 
 
-def health_summary(db: Session) -> list[dict]:
+def health_summary(db: Session, user_id: int) -> list[dict]:
     rows = db.execute(
         select(
             HealthSample.type,
             func.count(),
             func.max(HealthSample.starts_at),
             func.max(HealthSample.received_at),
-        ).group_by(HealthSample.type)
+        )
+        .where(HealthSample.user_id == user_id)
+        .group_by(HealthSample.type)
     ).all()
     out = []
     for kind, count, last_start, last_received in rows:
         last = db.scalars(
             select(HealthSample)
-            .where(HealthSample.type == kind, HealthSample.starts_at == last_start)
+            .where(
+                HealthSample.user_id == user_id,
+                HealthSample.type == kind,
+                HealthSample.starts_at == last_start,
+            )
             .limit(1)
         ).first()
         out.append(
@@ -436,42 +444,66 @@ def recent_entries(db: Session, limit: int = 300) -> list[MealEntry]:
     )
 
 
-def caffeine_doses_for_day(db: Session, day: date) -> list[CaffeineDose]:
+def caffeine_doses_for_day(db: Session, user_id: int, day: date) -> list[CaffeineDose]:
     """Tabletki i inne dawki kofeiny dnia, od najwcześniejszej."""
     return list(
         db.scalars(
-            select(CaffeineDose).where(CaffeineDose.date == day).order_by(CaffeineDose.taken_at)
+            select(CaffeineDose)
+            .where(CaffeineDose.user_id == user_id, CaffeineDose.date == day)
+            .order_by(CaffeineDose.taken_at)
         )
     )
 
 
-def caffeine_doses_between(db: Session, start: date, end: date) -> list[CaffeineDose]:
+def caffeine_doses_between(db: Session, user_id: int, start: date, end: date) -> list[CaffeineDose]:
     """Dawki kofeiny dni od `start` do `end` włącznie (Coach)."""
     return list(
         db.scalars(
             select(CaffeineDose)
-            .where(CaffeineDose.date >= start, CaffeineDose.date <= end)
+            .where(
+                CaffeineDose.user_id == user_id,
+                CaffeineDose.date >= start,
+                CaffeineDose.date <= end,
+            )
             .order_by(CaffeineDose.taken_at)
         )
     )
 
 
 def save_caffeine_dose(
-    db: Session, dose_id: uuid.UUID, day: date, taken_at: datetime, mg: float, name: str
-) -> CaffeineDose:
-    """Dodaje dawkę albo ją zmienia (UUID z telefonu: powtórka niczego nie dubluje)."""
+    db: Session,
+    user_id: int,
+    dose_id: uuid.UUID,
+    day: date,
+    taken_at: datetime,
+    mg: float,
+    name: str,
+) -> CaffeineDose | None:
+    """Dodaje dawkę albo ją zmienia (UUID z telefonu: powtórka niczego nie dubluje).
+
+    None: ten UUID ma dawka innego konta, więc nic nie zostało zapisane.
+    """
     dose = db.get(CaffeineDose, dose_id)
+    if dose is not None and dose.user_id != user_id:
+        return None
     if dose is None:
-        dose = CaffeineDose(id=dose_id)
+        dose = CaffeineDose(id=dose_id, user_id=user_id)
         db.add(dose)
     dose.date, dose.taken_at, dose.mg, dose.name = day, taken_at, mg, name
     db.commit()
     return dose
 
 
-def delete_caffeine_dose(db: Session, dose_id: uuid.UUID) -> None:
-    db.execute(delete(CaffeineDose).where(CaffeineDose.id == dose_id))
+def delete_caffeine_dose(db: Session, user_id: int, dose_id: uuid.UUID) -> bool:
+    """Usuwa dawkę. Brak dawki to sukces (powtórka z kolejki); False: dawka innego konta."""
+    dose = db.get(CaffeineDose, dose_id)
+    if dose is None:
+        return True
+    if dose.user_id != user_id:
+        return False
+    db.delete(dose)
     db.commit()
+    return True
 
 
 def drink_entries(db: Session, limit: int = 200) -> list[MealEntry]:
@@ -642,6 +674,7 @@ def delete_meal(db: Session, meal_id: uuid.UUID) -> None:
 
 def log_ai_run(
     db: Session,
+    user_id: int,
     task: str,
     provider: str,
     model: str,
@@ -649,8 +682,9 @@ def log_ai_run(
     input_tokens: int | None = None,
     output_tokens: int | None = None,
 ) -> AiRun:
-    """Zapisuje wywołanie modelu z kosztem według cennika (`core/ai_cost.py`)."""
+    """Zapisuje wywołanie modelu konta z kosztem według cennika (`core/ai_cost.py`)."""
     run = AiRun(
+        user_id=user_id,
         task=task,
         provider=provider,
         model=model,
@@ -664,8 +698,14 @@ def log_ai_run(
     return run
 
 
-def ai_runs_between(db: Session, start: datetime, end: datetime) -> list[AiRun]:
-    return list(db.scalars(select(AiRun).where(AiRun.created_at >= start, AiRun.created_at < end)))
+def ai_runs_between(db: Session, user_id: int, start: datetime, end: datetime) -> list[AiRun]:
+    return list(
+        db.scalars(
+            select(AiRun).where(
+                AiRun.user_id == user_id, AiRun.created_at >= start, AiRun.created_at < end
+            )
+        )
+    )
 
 
 # ---------- dziennik ----------

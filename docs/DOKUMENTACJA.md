@@ -1,6 +1,8 @@
-# BarbellOS — dokumentacja techniczna v0.60
+# BarbellOS — dokumentacja techniczna v0.61
 
-Stan: 23.12.2026.
+Stan: 24.12.2026.
+
+Zmiany w v0.61: etap 8, krok 2: dane osobne dla każdego konta w treningu, zdrowiu, masie ciała, Coachu i liczniku AI (3.5, 8). Kolumna `user_id` w dziesięciu tabelach (migracja `0027`; dotychczasowe dane należą do konta #1), cudzy plan, analiza wideo i dawka kofeiny zwracają 404, import z Apple Zdrowie trafia na konto #1. Dieta, cele, profil i baza produktów są wspólne do kroku 3.
 
 Zmiany w v0.60: poprawki po przeglądzie etapu 8, krok 1 (3.5): zakładki i dolny pasek pojawiają się dopiero przy znanej sesji (koniec salwy 401 przed logowaniem), dane sprzed etapu 8 zostają w telefonie tylko dla konta #1, sesja zostaje w kopii offline także po nieudanym odświeżeniu, hasło z samych spacji jest odrzucane.
 
@@ -264,8 +266,9 @@ Podtrzymanie rozwiązuje przy okazji minutowe czekanie przy otwieraniu aplikacji
 - **Konto #1** to dotychczasowy właściciel (`pro`, administrator). Zakłada je aplikacja przy pustej tabeli kont: e-mail z `OWNER_EMAIL` (domyślnie `owner@barbellos.local`; po wpisaniu własnego adresu konto go przejmuje), hasło startowe z `APP_PASSWORD_HASH`. Hasło zmienione w aplikacji ma pierwszeństwo przed zmienną. Ciasteczko sprzed kont należy do konta #1, więc iPhone właściciela nie musi logować się ponownie. Lokalnie bez hasła wszystko należy do konta #1.
 - **Wylogowanie** kończy sesję na serwerze i usuwa z telefonu dane, kolejkę zapisów offline i kopię w IndexedDB; przy niewysłanych zapisach jest zablokowane (wymuszenie po potwierdzeniu odrzuca kolejkę). Gdy na telefonie zaloguje się inne konto niż to, którego dane są w pamięci, dane i zapisy poprzedniego znikają przed pierwszym pobraniem. Dane bez zapamiętanego konta (sprzed etapu 8) należą do właściciela, więc zostają tylko przy koncie #1. Zablokowane konto (`disabled_at`) traci sesję przy następnym żądaniu.
 - **Zakładki, dolny pasek i przycisk Profil** pojawiają się dopiero przy znanej sesji: z kopii w IndexedDB (także offline) albo z `/api/auth/me`. Wcześniej widać „Wczytywanie…”, brak połączenia albo błąd z „Spróbuj ponownie”. Dzięki temu bez sesji nie idzie ani jedno zapytanie o dane.
-- Do czasu etapu 8, kroki 2 i 3, dane nie są jeszcze rozdzielone między konta (`docs/etap-8.md`).
-- Endpoint dla Skrótów ma osobny, długi token w nagłówku `Authorization`, z prawem wyłącznie do zapisu próbek zdrowotnych.
+- **Dane osobne dla konta (etap 8, krok 2, 24.12.2026):** trening, zdrowie, masa ciała, tydzień startowy, kofeina z tabletek, Coach i licznik AI. Serwer bierze `user_id` wyłącznie z sesji (`current_user_id` w `backend/app/api/deps.py`), nigdy z adresu ani treści żądania, i filtruje nim każde zapytanie. Rekord innego konta wygląda jak nieistniejący: 404, bez zmiany i bez usunięcia (także gdy UUID z telefonu już jest na innym koncie). Dziennik, TM, przełożenia i analizy wideo należą do konta przez swój plan; każde konto ma własny aktywny plan.
+- Dziennik posiłków, zapisane posiłki, suplementy, cele, profil i baza produktów są jeszcze **wspólne** do kroku 3 (`docs/etap-8.md`). Do tego czasu nie rozdawaj kodów zaproszeń.
+- Endpoint dla Skrótów ma osobny, długi token w nagłówku `Authorization`, z prawem wyłącznie do zapisu próbek zdrowotnych. Token jest jeden, więc próbki trafiają na konto #1; osobny token na konto to krok 4 etapu 8.
 - Kopia zapasowa bazy: codzienny zrzut (`pg_dump`) poza serwer. Eksport wszystkich danych do JSON z poziomu aplikacji.
 
 **Repozytorium jest publiczne**, więc obowiązują cztery reguły:
@@ -385,7 +388,7 @@ Kafelek pod Płynami (widok „Dzień”): suma kofeiny dnia w mg z paskiem do 4
 
 - **Kofeina w produkcie** to składnik słownika `caffeine` (mg na 100 g lub 100 ml, grupa `other`, bez normy). Dzięki temu idzie tą samą drogą co mikroskładniki: zapisuje się we wpisie (`meal_entry.micros`) i jest zamrożona, skaluje się przy zmianie ilości, kopiuje się z daniem, a nowa wartość w produkcie uzupełnia wcześniejsze wpisy bez kofeiny (jak witaminy w 4.2). Wpis bez danych o kofeinie ma `caffeine_mg = null` i nie liczy się jako zero.
 - **Skąd wartość:** Open Food Facts (`caffeine_100g`, g → mg), USDA (składnik 262), szacunek modelu dla posiłku ze zdjęcia lub opisu (pole `caffeine`; 0, gdy składnik jej nie ma) oraz pole „Kofeina” w „Popraw według etykiety” (źródło `label`; puste pole usuwa wartość). Napoje energetyczne podają kofeinę na etykiecie, zwykle 32 mg na 100 ml.
-- **Tabletki** to osobna tabela `caffeine_dose` z godziną wzięcia, bo tabletka nie ma kalorii i nie jest produktem: `PUT /api/diary/caffeine/{uuid}` (UUID z telefonu, powtórka niczego nie psuje) i `DELETE` (usunięcie nieistniejącej też zwraca 204). Dawka od 0 do 1000 mg (granica literówki), godzina zawsze ze strefą. Formularz pamięta ostatnią dawkę na telefonie, ma przyciski 100 i 200 mg, godzinę domyślnie „teraz” i „Cofnij” po dodaniu. Zapisy są w kolejce offline (`caffeinePut`, `caffeineDelete`), z podglądem do czasu odpowiedzi (`web/src/lib/diary.ts`).
+- **Tabletki** to osobna tabela `caffeine_dose` z godziną wzięcia, bo tabletka nie ma kalorii i nie jest produktem: `PUT /api/diary/caffeine/{uuid}` (UUID z telefonu, powtórka niczego nie psuje) i `DELETE` (usunięcie nieistniejącej też zwraca 204, a dawka innego konta 404). Dawka od 0 do 1000 mg (granica literówki), godzina zawsze ze strefą. Formularz pamięta ostatnią dawkę na telefonie, ma przyciski 100 i 200 mg, godzinę domyślnie „teraz” i „Cofnij” po dodaniu. Zapisy są w kolejce offline (`caffeinePut`, `caffeineDelete`), z podglądem do czasu odpowiedzi (`web/src/lib/diary.ts`).
 - **Suma i ostatnia kofeina** liczy serwer (`core/caffeine.py`, `caffeine_day`), pole `caffeine` w `GET /api/diary/{dzień}`. Godzina wpisu to chwila jego dodania, więc liczy się tylko wtedy, gdy wpis dodano tego samego dnia (czas lokalny); kawa dopisana do wczoraj liczy się do sumy wczoraj, ale nie ustawia godziny.
 - **Granice EFSA** (opinia z 2015 r., zdrowi dorośli): do 400 mg dziennie i do 200 mg naraz; kafelek pokazuje przekroczenie na żółto. To informacja, nie zalecenie dawki: aplikacja nie podpowiada, ile wziąć.
 - Kofeina nie jest witaminą: nie ma jej w widoku tygodnia (4.11) ani w składzie suplementów (`repo.micro_nutrients` bierze tylko witaminy i minerały). W karcie produktu jest osobnym wierszem tabeli na 100 g. Coach ma ją w osobnych faktach (od 11.12.2026, 7.3).
@@ -997,12 +1000,14 @@ meal_template(id UUID PK, name, as_dish, favorite_at NULL,
 meal_template_item(meal_id, position, food_id, amount,   -- skład: produkty i ilości, bez wartości
                    PRIMARY KEY(meal_id, position))
 
-plan(id PK, name, data JSONB,                    -- zawartość pliku planu (np. plan_amp_2027.json)
+plan(id PK, user_id → app_user, name, data JSONB,  -- zawartość pliku planu (np. plan_amp_2027.json)
      mode,                                       -- 'powerlifting' | 'general' (5.8)
      source,                                     -- 'import' | 'preset' | 'ai' | 'manual'
-     is_active, created_at, archived_at NULL)    -- jeden aktywny; archiwum znika z listy
+     is_active, created_at, archived_at NULL)    -- jeden aktywny na konto; archiwum
+                                                 -- znika z listy; tabele z plan_id należą
+                                                 -- do konta przez plan
 plan_settings(plan_id PK, tm JSONB, meet_date, adj JSONB, collars, plates_25)
-training_settings(id PK = 1, track_gym)          -- różne siłownie (5.4); użytkownika, nie planu
+training_settings(user_id PK, track_gym)         -- różne siłownie (5.4); użytkownika, nie planu
 session_move(plan_id, session_key, date, updated_at,
              PRIMARY KEY(plan_id, session_key))  -- przełożony trening (5.4); kolejne przesuwa kod
 session_log(plan_id, session_key, gym, bodyweight, note, updated_at,
@@ -1014,24 +1019,30 @@ technique_result(id UUID PK, plan_id, session_key, ex_index, lift, analyzed_at, 
                                                  -- analiza wideo przy ćwiczeniu (5.7): liczby
                                                  -- i miniatury JPEG, bez wideo
 
-health_sample(type, starts_at, ends_at NULL, value, unit, source, received_at,
-              PRIMARY KEY(type, starts_at, source))   -- surowe z ingestu; kroki, sen, HRV
+health_sample(user_id, type, starts_at, ends_at NULL, value, label NULL, unit, source, received_at,
+              PRIMARY KEY(user_id, type, starts_at, source))   -- surowe z ingestu; kroki, sen, HRV
                                                       -- i tętno dnia liczy z nich kod (6.2, 6.3)
 
 app_user(id PK, email UNIQUE, password_hash, tier, is_admin,   -- konta (3.5); tier 'free' | 'pro';
          ingest_token_hash NULL, created_at, disabled_at NULL)  -- #1 = właściciel, admin
 invite_code(code PK, tier, note NULL, created_by → app_user,    -- jednorazowe zaproszenie
             created_at, expires_at NULL, used_by NULL → app_user, used_at NULL)
-ai_run(id PK, task, provider, model, input_tokens, output_tokens, cost_usd, status, created_at)
-coach_note(id PK, date, scope, text, body JSONB, facts JSONB, created_at, ai_run_id,
-           UNIQUE(date, scope))         -- 'day' | 'week'; facts: zdania, które dostał model
-coach_settings(id PK = 1, share_health)            -- zgoda na masę ciała w komentarzach (7.3)
+ai_run(id PK, user_id, task, provider, model, input_tokens, output_tokens, cost_usd, status,
+       created_at)                      -- indeks (user_id, created_at): licznik konta
+coach_note(id PK, user_id, date, scope, text, body JSONB, facts JSONB, created_at, ai_run_id,
+           UNIQUE(user_id, date, scope))  -- 'day' | 'week'; facts: zdania, które dostał model
+coach_settings(user_id PK, share_health)           -- zgoda na masę ciała w komentarzach (7.3)
 
-body_weight(date PK, kg, updated_at)               -- poranna waga wpisana ręcznie (7.4)
-meet_week(id PK = 1, threshold_percent, days JSONB, updated_at)   -- szablon tygodnia startowego
-meet_week_check(date, field, PRIMARY KEY(date, field))            -- wiersz = odhaczone
-caffeine_dose(id UUID PK, date, taken_at, mg, name, created_at)   -- tabletki z kofeiną (4.14)
+body_weight(user_id, date, kg, updated_at,
+            PRIMARY KEY(user_id, date))            -- poranna waga wpisana ręcznie (7.4)
+meet_week(user_id PK, threshold_percent, days JSONB, updated_at)   -- szablon tygodnia startowego
+meet_week_check(user_id, date, field,
+                PRIMARY KEY(user_id, date, field))                -- wiersz = odhaczone
+caffeine_dose(id UUID PK, user_id, date, taken_at, mg, name, created_at,
+              INDEX(user_id, date))                -- tabletki z kofeiną (4.14)
 ```
+
+**Konto w tabelach (`user_id`).** Każdy `user_id` to klucz obcy do `app_user` z `ON DELETE CASCADE`. Mają go tabele treningu, zdrowia, Coacha i `ai_run` (migracja `0027`, etap 8, krok 2); tabele diety i `user_profile` dostaną go w kroku 3. Migracja przypisuje istniejące wiersze do konta #1, a gdy konto jeszcze nie istnieje (obie migracje etapu 8 naraz), zakłada je bez hasła i aplikacja uzupełnia je przy starcie z `OWNER_EMAIL` i `APP_PASSWORD_HASH`. Cofnięcie do `0026` zostawia tylko dane konta #1.
 
 **Historia spożycia jest zamrożona.** Wpis w `meal_entry` przechowuje wartości policzone w chwili zapisu. Poprawienie produktu albo zmiana przepisu działa od tej pory w przód i nie zmienia dziennika wstecz. Gdy produkt miał zwykły błąd w danych, dostępna jest jawna akcja „przelicz wpisy od daty" — świadoma decyzja, a nie efekt uboczny edycji. `food_id` może być pusty dla składników ze zdjęcia, których nie udało się dopasować.
 

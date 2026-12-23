@@ -19,29 +19,31 @@ from app.ai.router import AiRouter, AllProvidersFailed, Task
 from app.db import repo
 
 
-def log_failures(db: Session, task: Task, exc: AllProvidersFailed) -> None:
+def log_failures(db: Session, user_id: int, task: Task, exc: AllProvidersFailed) -> None:
     for failure in exc.called:
-        repo.log_ai_run(db, task, failure.provider, "", failure.kind)
+        repo.log_ai_run(db, user_id, task, failure.provider, "", failure.kind)
 
 
 async def run_logged(
     db: Session,
+    user_id: int,
     ai: AiRouter,
     task: Task,
     prompt: str,
     schema: type[BaseModel],
     images: list[bytes] | None = None,
 ) -> tuple[AiResult, int]:
-    """Wynik modelu i numer zapisanego wywołania. Nieudane próby też trafiają do licznika,
-    potem `AllProvidersFailed` idzie wyżej."""
+    """Wynik modelu i numer wywołania zapisanego na konto `user_id`. Nieudane próby też
+    trafiają do licznika, potem `AllProvidersFailed` idzie wyżej."""
     try:
         result = await ai.run(task, prompt, schema, images=images)
     except AllProvidersFailed as exc:
-        await run_in_threadpool(log_failures, db, task, exc)
+        await run_in_threadpool(log_failures, db, user_id, task, exc)
         raise
     run = await run_in_threadpool(
         repo.log_ai_run,
         db,
+        user_id,
         task,
         result.provider,
         result.model,

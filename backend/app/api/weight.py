@@ -12,7 +12,7 @@ from pydantic import BaseModel, Field
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from app.api.deps import require_user
+from app.api.deps import current_user_id, require_user
 from app.api.training import Loaded, load_or_none
 from app.config import Settings, get_settings
 from app.core import meet_weight as core
@@ -25,7 +25,6 @@ from app.services.weights import load_weights
 router = APIRouter(prefix="/api", tags=["weight"], dependencies=[Depends(require_user)])
 
 HISTORY_DAYS = 90
-MEET_WEEK_ID = 1
 Field_ = Literal["food", "sodium", "fluids", "after"]
 assert set(Field_.__args__) == set(core.FIELDS)
 
@@ -111,10 +110,15 @@ def _zone(settings: Settings = Depends(get_settings)) -> ZoneInfo:
 
 
 def weights_for(
-    db: Session, data: Loaded | None, start: dt.date, end: dt.date, zone: ZoneInfo
+    db: Session,
+    user_id: int,
+    data: Loaded | None,
+    start: dt.date,
+    end: dt.date,
+    zone: ZoneInfo,
 ) -> dict[dt.date, core.Measurement]:
     return load_weights(
-        db, data.season if data else [], data.logs if data else {}, start, end, zone
+        db, user_id, data.season if data else [], data.logs if data else {}, start, end, zone
     )
 
 
@@ -125,13 +129,13 @@ def meet_limit(data: Loaded | None) -> float | None:
     return season.number((data.plan.get("meta") or {}).get("weight_class_kg"))
 
 
-def threshold(db: Session) -> float:
-    row = db.get(MeetWeek, MEET_WEEK_ID)
+def threshold(db: Session, user_id: int) -> float:
+    row = db.get(MeetWeek, user_id)
     return row.threshold_percent if row else core.DEFAULT_THRESHOLD
 
 
-def template(db: Session) -> list[core.TemplateDay]:
-    row = db.get(MeetWeek, MEET_WEEK_ID)
+def template(db: Session, user_id: int) -> list[core.TemplateDay]:
+    row = db.get(MeetWeek, user_id)
     return [
         core.TemplateDay(
             d["days_before"],
@@ -142,21 +146,28 @@ def template(db: Session) -> list[core.TemplateDay]:
     ]
 
 
-def _checks(db: Session, start: dt.date, end: dt.date) -> list[tuple[dt.date, str]]:
+def _checks(db: Session, user_id: int, start: dt.date, end: dt.date) -> list[tuple[dt.date, str]]:
     rows = db.scalars(
-        select(MeetWeekCheck).where(MeetWeekCheck.date >= start, MeetWeekCheck.date <= end)
+        select(MeetWeekCheck).where(
+            MeetWeekCheck.user_id == user_id,
+            MeetWeekCheck.date >= start,
+            MeetWeekCheck.date <= end,
+        )
     )
     return [(row.date, row.field) for row in rows]
 
 
 @router.get("/weight", response_model=WeightOut)
 def get_weight(
-    today: dt.date = Query(), db: Session = Depends(get_db), zone: ZoneInfo = Depends(_zone)
+    today: dt.date = Query(),
+    db: Session = Depends(get_db),
+    zone: ZoneInfo = Depends(_zone),
+    user_id: int = Depends(current_user_id),
 ) -> WeightOut:
     """Pomiary z 90 dni, trend i różnica do limitu na zawodach."""
-    data = load_or_none(db)
+    data = load_or_none(db, user_id)
     start = today - dt.timedelta(days=HISTORY_DAYS - 1)
-    weights = weights_for(db, data, start, today, zone)
+    weights = weights_for(db, user_id, data, start, today, zone)
     values = {day: m.kg for day, m in weights.items()}
     trend = weight_trend(values)
     rate = weight_rate(values, today)
@@ -169,7 +180,7 @@ def get_weight(
             data.meet,
             limit,
             today,
-            threshold(db),
+            threshold(db, user_id),
         )
         meet_name = (data.plan.get("meta") or {}).get("meet_name") or "Zawody"
         status = StartOut(**{**vars(found), "options": list(found.options)}, meet_name=meet_name)
@@ -186,33 +197,43 @@ def get_weight(
 
 @router.put("/weight/{day}", status_code=204)
 def put_weight(
-    day: dt.date, body: WeightIn, db: Session = Depends(get_db), zone: ZoneInfo = Depends(_zone)
+    day: dt.date,
+    body: WeightIn,
+    db: Session = Depends(get_db),
+    zone: ZoneInfo = Depends(_zone),
+    user_id: int = Depends(current_user_id),
 ) -> None:
     """Poranna waga na dzień; ponowny zapis zastępuje."""
     if errors := core.weight_errors(body.kg, day, dt.datetime.now(zone).date()):
         raise HTTPException(422, " ".join(errors))
-    row = db.get(BodyWeight, day)
+    row = db.get(BodyWeight, (user_id, day))
     if row is None:
-        db.add(BodyWeight(date=day, kg=body.kg))
+        db.add(BodyWeight(user_id=user_id, date=day, kg=body.kg))
     else:
         row.kg, row.updated_at = body.kg, utcnow()
     db.commit()
 
 
 @router.delete("/weight/{day}", status_code=204)
-def delete_weight(day: dt.date, db: Session = Depends(get_db)) -> None:
+def delete_weight(
+    day: dt.date, db: Session = Depends(get_db), user_id: int = Depends(current_user_id)
+) -> None:
     """Usuwa wpis ręczny. Pomiar z Apple Zdrowie albo z treningu z tego dnia wraca."""
-    row = db.get(BodyWeight, day)
+    row = db.get(BodyWeight, (user_id, day))
     if row is not None:
         db.delete(row)
         db.commit()
 
 
 @router.get("/meet-week", response_model=MeetWeekOut)
-def get_meet_week(db: Session = Depends(get_db), zone: ZoneInfo = Depends(_zone)) -> MeetWeekOut:
+def get_meet_week(
+    db: Session = Depends(get_db),
+    zone: ZoneInfo = Depends(_zone),
+    user_id: int = Depends(current_user_id),
+) -> MeetWeekOut:
     """Szablon tygodnia startowego i ten sam szablon rozłożony na daty."""
-    data = load_or_none(db)
-    days = template(db)
+    data = load_or_none(db, user_id)
+    days = template(db, user_id)
     by_n = {d.days_before: d for d in days}
     rows = []
     for n in range(core.LAST_DAYS, -1, -1):
@@ -230,12 +251,12 @@ def get_meet_week(db: Session = Depends(get_db), zone: ZoneInfo = Depends(_zone)
         plan = core.plan_days(
             days,
             data.meet,
-            weights_for(db, data, start, data.meet, zone),
-            _checks(db, start, data.meet),
+            weights_for(db, user_id, data, start, data.meet, zone),
+            _checks(db, user_id, start, data.meet),
         )
     return MeetWeekOut(
         meet_date=data.meet if data else None,
-        threshold_percent=threshold(db),
+        threshold_percent=threshold(db, user_id),
         fields=core.FIELDS,
         template=rows,
         days=[
@@ -246,7 +267,9 @@ def get_meet_week(db: Session = Depends(get_db), zone: ZoneInfo = Depends(_zone)
 
 
 @router.put("/meet-week", status_code=204)
-def put_meet_week(body: MeetWeekIn, db: Session = Depends(get_db)) -> None:
+def put_meet_week(
+    body: MeetWeekIn, db: Session = Depends(get_db), user_id: int = Depends(current_user_id)
+) -> None:
     """Cały szablon jednym zapisem. Wartości wpisuje użytkownik, aplikacja ich nie zmienia."""
     days = [
         core.TemplateDay(
@@ -263,9 +286,9 @@ def put_meet_week(body: MeetWeekIn, db: Session = Depends(get_db)) -> None:
         for d in days
         if d.texts or d.target_kg is not None
     ]
-    row = db.get(MeetWeek, MEET_WEEK_ID)
+    row = db.get(MeetWeek, user_id)
     if row is None:
-        db.add(MeetWeek(id=MEET_WEEK_ID, days=stored, threshold_percent=body.threshold_percent))
+        db.add(MeetWeek(user_id=user_id, days=stored, threshold_percent=body.threshold_percent))
     else:
         row.days, row.threshold_percent = stored, body.threshold_percent
         row.updated_at = utcnow()
@@ -273,11 +296,17 @@ def put_meet_week(body: MeetWeekIn, db: Session = Depends(get_db)) -> None:
 
 
 @router.put("/meet-week/checks/{day}/{field}", status_code=204)
-def put_check(day: dt.date, field: Field_, body: CheckIn, db: Session = Depends(get_db)) -> None:
+def put_check(
+    day: dt.date,
+    field: Field_,
+    body: CheckIn,
+    db: Session = Depends(get_db),
+    user_id: int = Depends(current_user_id),
+) -> None:
     """Odhaczenie pozycji dnia: wiersz jest = zrobione."""
-    row = db.get(MeetWeekCheck, (day, field))
+    row = db.get(MeetWeekCheck, (user_id, day, field))
     if body.done and row is None:
-        db.add(MeetWeekCheck(date=day, field=field))
+        db.add(MeetWeekCheck(user_id=user_id, date=day, field=field))
     elif not body.done and row is not None:
         db.delete(row)
     db.commit()

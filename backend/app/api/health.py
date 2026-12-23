@@ -9,7 +9,8 @@ from pydantic import BaseModel
 from sqlalchemy.orm import Session
 
 from app import __version__
-from app.api.deps import require_ingest_token, require_user
+from app.accounts import ensure_owner_user
+from app.api.deps import current_user_id, require_ingest_token, require_user
 from app.config import Settings, get_settings
 from app.core.health_daily import MIN_STEP_DAYS, steps_average
 from app.core.health_ingest import IngestError, parse_ingest
@@ -53,7 +54,11 @@ def ingest(
     db: Session = Depends(get_db),
     settings: Settings = Depends(get_settings),
 ) -> IngestOut:
-    """Idempotentne: ta sama próbka (typ, początek, źródło) wysłana ponownie nie dubluje się."""
+    """Idempotentne: ta sama próbka (typ, początek, źródło) wysłana ponownie nie dubluje się.
+
+    Token Skrótów jest jeden, więc próbki trafiają na konto właściciela (#1). Osobny token
+    na konto: etap 8, krok 4.
+    """
     try:
         samples = parse_ingest(
             type=body.type,
@@ -66,7 +71,8 @@ def ingest(
         )
     except IngestError as exc:
         raise HTTPException(422, str(exc)) from exc
-    inserted, updated = repo.upsert_health_samples(db, samples)
+    owner_id = ensure_owner_user(db, settings).id
+    inserted, updated = repo.upsert_health_samples(db, owner_id, samples)
     return IngestOut(received=len(samples), inserted=inserted, updated=updated)
 
 
@@ -84,9 +90,9 @@ class TypeSummary(BaseModel):
 @router.get(
     "/health/summary", response_model=list[TypeSummary], dependencies=[Depends(require_user)]
 )
-def summary(db: Session = Depends(get_db)) -> list[dict]:
+def summary(db: Session = Depends(get_db), user_id: int = Depends(current_user_id)) -> list[dict]:
     """Co i kiedy ostatnio dotarło: ekran diagnostyczny próby B."""
-    return repo.health_summary(db)
+    return repo.health_summary(db, user_id)
 
 
 class StepsDay(BaseModel):
@@ -106,10 +112,11 @@ def steps(
     today: dt.date = Query(),
     db: Session = Depends(get_db),
     settings: Settings = Depends(get_settings),
+    user_id: int = Depends(current_user_id),
 ) -> StepsOut:
     """Kroki z Apple Zdrowie: dzień po dniu i średnia, której używa profil."""
     zone = ZoneInfo(settings.default_timezone)
-    daily = load_daily_steps(db, today - dt.timedelta(days=28), today, zone)
+    daily = load_daily_steps(db, user_id, today - dt.timedelta(days=28), today, zone)
     average = steps_average(daily, today)
     week = [today - dt.timedelta(days=n) for n in range(6, -1, -1)]
     return StepsOut(
@@ -150,10 +157,12 @@ def recovery_today(
     today: dt.date = Query(),
     db: Session = Depends(get_db),
     settings: Settings = Depends(get_settings),
+    user_id: int = Depends(current_user_id),
 ) -> RecoveryOut:
     """Wskaźnik regeneracji na dziś rano (dokumentacja 6.3) i ostatni tydzień nocy."""
     zone = ZoneInfo(settings.default_timezone)
-    sleep, hrv, resting = load_nights(db, today - dt.timedelta(days=HRV_BASELINE_DAYS), today, zone)
+    first = today - dt.timedelta(days=HRV_BASELINE_DAYS)
+    sleep, hrv, resting = load_nights(db, user_id, first, today, zone)
     result = recovery(sleep, hrv, resting, today)
     week = [today - dt.timedelta(days=n) for n in range(6, -1, -1)]
     return RecoveryOut(

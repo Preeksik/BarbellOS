@@ -13,7 +13,7 @@ Nights = dict[dt.date, float]
 
 
 def load_nights(
-    db: Session, start: dt.date, end: dt.date, zone: ZoneInfo
+    db: Session, user_id: int, start: dt.date, end: dt.date, zone: ZoneInfo
 ) -> tuple[Nights, Nights, Nights]:
     """Sen (minuty), HRV i tętno spoczynkowe dla nocy od `start` do `end` włącznie."""
     # Noc `start` zaczyna się o 18:00 dnia wcześniej.
@@ -28,6 +28,7 @@ def load_nights(
             HealthSample.label,
             HealthSample.value,
         ).where(
+            HealthSample.user_id == user_id,
             HealthSample.type.in_(("sleep", "hrv", "resting_hr")),
             HealthSample.starts_at >= first,
             HealthSample.starts_at < last,

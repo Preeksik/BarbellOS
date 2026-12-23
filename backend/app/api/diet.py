@@ -18,6 +18,7 @@ from app.ai.schemas import LabelExtract
 from app.api.deps import (
     OffFetcher,
     OffSearcher,
+    current_user_id,
     get_ai_router,
     get_fdc_client,
     get_off_fetcher,
@@ -263,6 +264,7 @@ async def read_label(
     image: bytes = Depends(_label_image),
     db: Session = Depends(get_db),
     ai: AiRouter = Depends(get_ai_router),
+    user_id: int = Depends(current_user_id),
 ) -> LabelDraftOut:
     """Zdjęcie etykiety -> szkic wartości do formularza. Zapis robi dopiero użytkownik.
 
@@ -272,7 +274,7 @@ async def read_label(
         raise HTTPException(415, "To nie jest zdjęcie (JPEG, PNG, WebP albo HEIC).")
     try:
         result, _ = await run_logged(
-            db, ai, Task.LABEL_TO_FOOD, LABEL_PROMPT, LabelExtract, [image]
+            db, user_id, ai, Task.LABEL_TO_FOOD, LABEL_PROMPT, LabelExtract, [image]
         )
     except AllProvidersFailed as exc:
         log.warning("Odczyt etykiety nieudany: %s", exc)
@@ -431,10 +433,11 @@ async def search_generic(
     db: Session = Depends(get_db),
     fdc: FdcClient = Depends(get_fdc_client),
     ai: AiRouter = Depends(get_ai_router),
+    user_id: int = Depends(current_user_id),
 ) -> list[GenericHitOut]:
     """Produkty podstawowe (warzywa, mięso, kasze) z tabel USDA, z polskimi nazwami."""
     try:
-        hits = await generic_search.search(db, q.strip(), fdc, ai)
+        hits = await generic_search.search(db, user_id, q.strip(), fdc, ai)
     except generic_search.TranslationUnavailable as exc:
         raise HTTPException(
             503, "Wyszukiwanie produktów podstawowych chwilowo nie działa."
@@ -611,9 +614,9 @@ FDC_LIMIT_MESSAGE = (
 SUGGEST_THRESHOLD = 0.5  # od tej oceny kandydat jest podpowiadany
 
 
-async def _fdc_query(db: Session, food: Food, ai: AiRouter) -> str:
+async def _fdc_query(db: Session, user_id: int, food: Food, ai: AiRouter) -> str:
     try:
-        return await micros_fill.query_for(db, food, ai)
+        return await micros_fill.query_for(db, user_id, food, ai)
     except micros_fill.QueryUnavailable as exc:
         raise HTTPException(
             503, "Nie udało się przetłumaczyć nazwy. Wpisz zapytanie po angielsku."
@@ -627,10 +630,11 @@ async def fdc_candidates(
     db: Session = Depends(get_db),
     fdc: FdcClient = Depends(get_fdc_client),
     ai: AiRouter = Depends(get_ai_router),
+    user_id: int = Depends(current_user_id),
 ) -> FdcSearchOut:
     """Kandydaci z tabeli USDA dla produktu. Nic nie zapisuje."""
     food = await run_in_threadpool(_get_food, db, food_id)
-    query = (q or "").strip() or await _fdc_query(db, food, ai)
+    query = (q or "").strip() or await _fdc_query(db, user_id, food, ai)
     try:
         found = await run_in_threadpool(fdc.search, query)
     except FdcRateLimited as exc:

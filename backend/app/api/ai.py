@@ -20,7 +20,7 @@ from app.ai.prompts import SUPPLEMENT_LABEL_PROMPT
 from app.ai.provider import AiResult
 from app.ai.router import AiRouter, AllProvidersFailed, FailureKind, Task
 from app.ai.schemas import MealEstimate, SupplementLabel
-from app.api.deps import get_ai_router, require_user
+from app.api.deps import current_user_id, get_ai_router, require_user
 from app.api.diet import FoodOut, Per100, _food_out, _label_image
 from app.config import Settings, get_settings
 from app.core.ai_cost import usage_summary
@@ -83,6 +83,7 @@ class TextIn(BaseModel):
 
 async def _run(
     db: Session,
+    user_id: int,
     ai: AiRouter,
     task: Task,
     prompt: str,
@@ -91,7 +92,7 @@ async def _run(
     failures: dict[FailureKind, tuple[int, str]] = AI_FAILURES,
 ):
     try:
-        return await run_logged(db, ai, task, prompt, schema, images)
+        return await run_logged(db, user_id, ai, task, prompt, schema, images)
     except AllProvidersFailed as exc:
         log.warning("Szkic AI nieudany: %s", exc)
         status, message = failures[exc.kind]
@@ -151,22 +152,26 @@ async def meal_from_photo(
     description: str | None = Query(default=None, max_length=500),
     db: Session = Depends(get_db),
     ai: AiRouter = Depends(get_ai_router),
+    user_id: int = Depends(current_user_id),
 ) -> MealDraftOut:
     """Zdjęcie posiłku (i opcjonalny opis) -> szkic składników z gramaturą."""
     if image_mime(image) is None:
         raise HTTPException(415, "To nie jest zdjęcie (JPEG, PNG, WebP albo HEIC).")
     prompt = with_description(MEAL_PHOTO_PROMPT, description)
-    result, run_id = await _run(db, ai, Task.MEAL_PHOTO, prompt, [image])
+    result, run_id = await _run(db, user_id, ai, Task.MEAL_PHOTO, prompt, [image])
     return await run_in_threadpool(_draft, db, result, run_id, "photo")
 
 
 @router.post("/meal/text", response_model=MealDraftOut)
 async def meal_from_text(
-    body: TextIn, db: Session = Depends(get_db), ai: AiRouter = Depends(get_ai_router)
+    body: TextIn,
+    db: Session = Depends(get_db),
+    ai: AiRouter = Depends(get_ai_router),
+    user_id: int = Depends(current_user_id),
 ) -> MealDraftOut:
     """Opis słowami („2 jajka sadzone, 2 kromki chleba") -> szkic składników z gramaturą."""
     prompt = with_description(MEAL_TEXT_PROMPT, body.text)
-    result, run_id = await _run(db, ai, Task.TEXT_TO_ITEMS, prompt, None)
+    result, run_id = await _run(db, user_id, ai, Task.TEXT_TO_ITEMS, prompt, None)
     return await run_in_threadpool(_draft, db, result, run_id, "text")
 
 
@@ -206,11 +211,13 @@ async def supplement_from_label(
     image: bytes = Depends(_label_image),
     db: Session = Depends(get_db),
     ai: AiRouter = Depends(get_ai_router),
+    user_id: int = Depends(current_user_id),
 ) -> SupplementLabelOut:
     if image_mime(image) is None:
         raise HTTPException(415, "To nie jest zdjęcie (JPEG, PNG, WebP albo HEIC).")
     result, _ = await _run(
         db,
+        user_id,
         ai,
         Task.SUPPLEMENT_LABEL,
         SUPPLEMENT_LABEL_PROMPT,
@@ -257,8 +264,9 @@ def usage(
     month: str | None = Query(default=None, pattern=r"^\d{4}-\d{2}$"),
     db: Session = Depends(get_db),
     settings: Settings = Depends(get_settings),
+    user_id: int = Depends(current_user_id),
 ) -> UsageOut:
-    """Zużycie AI w miesiącu (domyślnie bieżącym, w strefie użytkownika)."""
+    """Zużycie AI konta w miesiącu (domyślnie bieżącym, w strefie użytkownika)."""
     zone = ZoneInfo(settings.default_timezone)
     if month is None:
         month = dt.datetime.now(zone).strftime("%Y-%m")
@@ -267,7 +275,7 @@ def usage(
         raise HTTPException(422, "Nieprawidłowy miesiąc.")
     start = dt.datetime(year, mon, 1, tzinfo=zone)
     end = dt.datetime(year + mon // 12, mon % 12 + 1, 1, tzinfo=zone)
-    runs = repo.ai_runs_between(db, start, end)
+    runs = repo.ai_runs_between(db, user_id, start, end)
     by_task, unpriced = usage_summary(
         {
             "task": r.task,

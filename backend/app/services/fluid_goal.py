@@ -33,10 +33,16 @@ class DayFluidGoal:
 
 
 def fluid_goals(
-    db: Session, data: Loaded | None, start: dt.date, end: dt.date, zone: ZoneInfo
+    db: Session,
+    user_id: int,
+    data: Loaded | None,
+    start: dt.date,
+    end: dt.date,
+    zone: ZoneInfo,
 ) -> dict[dt.date, DayFluidGoal]:
-    """Cel płynów każdego dnia od `start` do `end` włącznie."""
-    measured = weights_for(db, data, start - dt.timedelta(days=WEIGHT_WINDOW_DAYS), end, zone)
+    """Cel płynów konta na każdy dzień od `start` do `end` włącznie."""
+    first = start - dt.timedelta(days=WEIGHT_WINDOW_DAYS)
+    measured = weights_for(db, user_id, data, first, end, zone)
     weights = {d: m.kg for d, m in measured.items()}
     profile = db.get(UserProfile, PROFILE_ID)
     profile_kg = profile.weight_kg if profile else None

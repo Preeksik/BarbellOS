@@ -309,8 +309,8 @@ def check_track_gym_from_session_log(
     command.upgrade(config, "head")
 
     with engine.connect() as conn:
-        rows = conn.execute(text("SELECT id, track_gym FROM training_settings")).all()
-        assert [(row.id, bool(row.track_gym)) for row in rows] == [(1, expected)]
+        rows = conn.execute(text("SELECT user_id, track_gym FROM training_settings")).all()
+        assert [(row.user_id, bool(row.track_gym)) for row in rows] == [(1, expected)]
     engine.dispose()
 
 
@@ -367,3 +367,217 @@ def check_accounts_after_migration(url: str, prepare=None) -> None:
 
 def test_accounts_after_migration(tmp_path):
     check_accounts_after_migration(f"sqlite:///{tmp_path / 'accounts.db'}")
+
+
+AT = dt.datetime(2026, 12, 1, 6, 30, tzinfo=dt.UTC)
+DOSE_ID = uuid.UUID("6f1f6f0e-5f0a-4c7e-9d6b-0d2f6a1b2c3d")
+# Wiersze w tabelach sprzed migracji 0027, po jednym na tabelę (health_sample: dwa typy).
+ROWS_BEFORE_0027: dict[str, list[dict]] = {
+    "plan": [
+        {
+            "id": 7,
+            "name": "Plan",
+            "data": {"meta": {"name": "Plan"}},
+            "mode": "powerlifting",
+            "source": "import",
+            "is_active": True,
+            "created_at": AT,
+            "archived_at": None,
+        }
+    ],
+    "health_sample": [
+        {
+            "type": kind,
+            "starts_at": AT,
+            "source": "Zepp",
+            "ends_at": AT + dt.timedelta(hours=1),
+            "value": value,
+            "label": None,
+            "unit": unit,
+            "received_at": AT,
+        }
+        for kind, value, unit in (("steps", 5000.0, "count"), ("weight", 78.4, "kg"))
+    ],
+    "caffeine_dose": [
+        {
+            "id": DOSE_ID,
+            "date": AT.date(),
+            "taken_at": AT,
+            "mg": 200.0,
+            "name": "Tabletka",
+            "created_at": AT,
+        }
+    ],
+    "body_weight": [{"date": AT.date(), "kg": 78.4, "updated_at": AT}],
+    "meet_week": [
+        {
+            "id": 1,
+            "threshold_percent": 1.5,
+            "days": [{"days_before": 1, "fluids": "mój tekst"}],
+            "updated_at": AT,
+        }
+    ],
+    "meet_week_check": [{"date": AT.date(), "field": "fluids"}],
+    "ai_run": [
+        {
+            "id": 5,
+            "task": "week_review",
+            "provider": "gemini",
+            "model": "m",
+            "input_tokens": 10,
+            "output_tokens": 2,
+            "cost_usd": 0.01,
+            "status": "ok",
+            "created_at": AT,
+        }
+    ],
+    "coach_settings": [{"id": 1, "share_health": True}],
+    "coach_note": [
+        {
+            "id": 3,
+            "date": AT.date(),
+            "scope": "week",
+            "text": "Wniosek",
+            "body": {"observations": [], "next_steps": []},
+            "facts": ["fakt"],
+            "created_at": AT,
+            "ai_run_id": 5,
+        }
+    ],
+}
+
+
+def _table(bind, name: str):
+    """Tabela z kolumnami, które ma teraz baza, i z typami z modeli (UUID, JSON, UTC)."""
+    import sqlalchemy as sa
+
+    known = Base.metadata.tables[name].columns
+    return sa.table(
+        name,
+        *(
+            sa.column(c["name"], known[c["name"]].type if c["name"] in known else c["type"])
+            for c in inspect(bind).get_columns(name)
+        ),
+    )
+
+
+def _by_value(rows) -> list[dict]:
+    return sorted((dict(row) for row in rows), key=lambda row: repr(sorted(row.items())))
+
+
+def _contents(engine, name: str) -> list[dict]:
+    with engine.connect() as conn:
+        return _by_value(conn.execute(_table(conn, name).select()).mappings())
+
+
+def check_isolation_migration(
+    url: str, *, start: str = "0026", owner: bool = False, prepare=None
+) -> None:
+    """Migracja 0027 na bazie z danymi: wszystko trafia na konto #1 i nic nie ginie.
+
+    `start` = "0025" to wdrożenie obu migracji etapu 8 naraz (konta jeszcze nie istnieją).
+    `owner`: konto #1 założyła już aplikacja. Wspólne dla SQLite i Postgresa (w CI).
+    """
+    from sqlalchemy.exc import IntegrityError
+
+    from app.accounts import ensure_owner_user
+    from app.config import DEFAULT_OWNER_EMAIL, Settings
+    from app.db.models import AppUser, BodyWeight, HealthSample, Plan
+
+    engine = create_engine(url)
+    if prepare:
+        prepare(engine)
+    config = Config(str(BACKEND / "alembic.ini"))
+    config.set_main_option("script_location", str(BACKEND / "app" / "db" / "migrations"))
+    config.set_main_option("sqlalchemy.url", url)
+    config.attributes["configure_logging"] = False
+    command.upgrade(config, start)
+
+    set_log = {"plan_id": 7, "session_key": "t01-D1", "ex_index": 0, "kg": 150.0, "done": True}
+    with engine.begin() as conn:
+        for name, rows in {**ROWS_BEFORE_0027, "set_log": [set_log]}.items():
+            conn.execute(_table(conn, name).insert(), rows)
+        conn.execute(text("UPDATE training_settings SET track_gym = :on"), {"on": True})
+        if owner:
+            account = {
+                "id": 1,
+                "email": "ja@example.com",
+                "password_hash": "moj-hash",
+                "tier": "pro",
+                "is_admin": True,
+                "created_at": AT,
+            }
+            conn.execute(_table(conn, "app_user").insert(), account)
+    before = {name: _contents(engine, name) for name in (*ROWS_BEFORE_0027, "training_settings")}
+
+    command.upgrade(config, "head")
+    single = ("training_settings", "coach_settings", "meet_week")  # tu `id = 1` znika
+    for name, rows in before.items():
+        expected = [{"user_id": 1, **row} for row in rows]
+        if name in single:
+            assert [row.pop("id") for row in expected] == [1], name
+        assert _contents(engine, name) == _by_value(expected), name
+    assert len(before["health_sample"]) == 2 and before["training_settings"][0]["track_gym"]
+    assert [row["kg"] for row in _contents(engine, "set_log")] == [150]  # dziennik przy planie
+
+    factory = sessionmaker(engine, expire_on_commit=False)
+    with factory() as db:
+        placed = db.get(AppUser, 1)
+        assert (placed.tier, placed.is_admin) == ("pro", True)
+        assert (placed.email, placed.password_hash) == (
+            ("ja@example.com", "moj-hash") if owner else (DEFAULT_OWNER_EMAIL, "")
+        )
+        settings = Settings(_env_file=None, owner_email="ja@example.com", app_password_hash="h")
+        completed = ensure_owner_user(db, settings)  # aplikacja uzupełnia puste konto
+        assert completed.email == "ja@example.com"
+        assert completed.password_hash == ("moj-hash" if owner else "h")
+        friend = AppUser(email="kolega@example.com", password_hash="h")
+        db.add(friend)
+        db.commit()
+        assert friend.id == 2  # licznik id stoi za kontem #1
+
+        # Te same klucze naturalne na drugim koncie, ale nie dwa razy na jednym.
+        weight = {"date": AT.date(), "kg": 90.0}
+        sample = {"type": "steps", "starts_at": AT, "source": "Zepp", "value": 1.0}
+        db.add_all([BodyWeight(user_id=2, **weight), HealthSample(user_id=2, **sample)])
+        db.add(Plan(user_id=2, name="Plan", data={}))
+        db.commit()
+        db.expunge_all()
+        db.add(BodyWeight(user_id=1, **weight))
+        with pytest.raises(IntegrityError):
+            db.commit()
+
+    # Powrót do 0026 zostawia dane właściciela w starym kształcie.
+    command.downgrade(config, "0026")
+    for name, rows in before.items():
+        assert _contents(engine, name) == rows, name
+    command.upgrade(config, "head")
+    assert [row["user_id"] for row in _contents(engine, "body_weight")] == [1]
+    engine.dispose()
+
+
+ISOLATION_CASES = [("0026", False), ("0026", True), ("0025", False)]
+
+
+@pytest.mark.parametrize(("start", "owner"), ISOLATION_CASES)
+def test_isolation_migration_keeps_data(tmp_path, start, owner):
+    check_isolation_migration(f"sqlite:///{tmp_path / 'iso.db'}", start=start, owner=owner)
+
+
+def test_isolation_migration_on_empty_database(tmp_path):
+    """Nowa instalacja: `upgrade head` od zera, potem konto #1 zakłada aplikacja."""
+    from app.accounts import ensure_owner_user
+    from app.config import Settings
+
+    url = f"sqlite:///{tmp_path / 'empty.db'}"
+    config = Config(str(BACKEND / "alembic.ini"))
+    config.set_main_option("script_location", str(BACKEND / "app" / "db" / "migrations"))
+    config.set_main_option("sqlalchemy.url", url)
+    config.attributes["configure_logging"] = False
+    command.upgrade(config, "head")
+    engine = create_engine(url)
+    with sessionmaker(engine)() as db:
+        settings = Settings(_env_file=None, owner_email="ja@example.com", app_password_hash="h")
+        user = ensure_owner_user(db, settings)
+        assert (user.id, user.email, user.password_hash) == (1, "ja@example.com", "h")
+    engine.dispose()

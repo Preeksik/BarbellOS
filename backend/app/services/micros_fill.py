@@ -46,7 +46,7 @@ class Outcome(StrEnum):
     ERROR = "error"  # sieć albo limit: spróbujemy następnym razem
 
 
-async def query_for(db: Session, food: Food, ai: AiRouter) -> str:
+async def query_for(db: Session, user_id: int, food: Food, ai: AiRouter) -> str:
     """Zapytanie po angielsku: zapamiętana nazwa angielska albo tłumaczenie przez AI.
 
     Model jest wołany bez trzymania wątku, zapis nazwy idzie przez pulę wątków.
@@ -56,7 +56,7 @@ async def query_for(db: Session, food: Food, ai: AiRouter) -> str:
     await run_in_threadpool(release, db)  # połączenie wraca do puli na czas czekania
     try:
         result, _ = await run_logged(
-            db, ai, Task.FOOD_QUERY, FOOD_QUERY_PROMPT.format(name=food.name), FoodQuery
+            db, user_id, ai, Task.FOOD_QUERY, FOOD_QUERY_PROMPT.format(name=food.name), FoodQuery
         )
     except AllProvidersFailed as exc:
         raise QueryUnavailable from exc
@@ -109,8 +109,9 @@ def _settled(db: Session, food: Food) -> Outcome | None:
     return None
 
 
-async def auto_fill(db: Session, food: Food, fdc: FdcClient, ai: AiRouter) -> Outcome:
+async def auto_fill(db: Session, user_id: int, food: Food, fdc: FdcClient, ai: AiRouter) -> Outcome:
     """Dopasowuje produkt do tabeli USDA bez pytania i uzupełnia jego wpisy.
+    Tłumaczenie nazwy przez model liczy się kontu `user_id`.
 
     Baza i synchroniczny klient USDA idą przez pulę wątków, model jest wołany bez niej.
     """
@@ -118,7 +119,7 @@ async def auto_fill(db: Session, food: Food, fdc: FdcClient, ai: AiRouter) -> Ou
     if settled is not None:
         return settled
     try:
-        query = await query_for(db, food, ai)
+        query = await query_for(db, user_id, food, ai)
         candidates = await run_in_threadpool(fdc.search, query)
     except (QueryUnavailable, FdcError) as exc:
         log.info("Uzupełnianie witamin dla %s odłożone: %s", food.id, exc)

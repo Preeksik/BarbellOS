@@ -54,16 +54,19 @@ def _key(query: str) -> str:
     return " ".join(words(query))
 
 
-async def _run(db: Session, ai: AiRouter, task: Task, prompt: str, schema):
-    result, _ = await run_logged(db, ai, task, prompt, schema)
+async def _run(db: Session, user_id: int, ai: AiRouter, task: Task, prompt: str, schema):
+    result, _ = await run_logged(db, user_id, ai, task, prompt, schema)
     return result.data
 
 
-async def _polish_names(db: Session, ai: AiRouter, query: str, records: list[FdcFood]) -> list[str]:
+async def _polish_names(
+    db: Session, user_id: int, ai: AiRouter, query: str, records: list[FdcFood]
+) -> list[str]:
     fallback = [r.description for r in records]
     try:
         data = await _run(
             db,
+            user_id,
             ai,
             Task.GENERIC_NAMES,
             GENERIC_NAMES_PROMPT.format(
@@ -80,10 +83,14 @@ async def _polish_names(db: Session, ai: AiRouter, query: str, records: list[Fdc
     return names
 
 
-async def search(db: Session, query: str, fdc: FdcClient, ai: AiRouter) -> list[GenericHit]:
+async def search(
+    db: Session, user_id: int, query: str, fdc: FdcClient, ai: AiRouter
+) -> list[GenericHit]:
     """Produkty podstawowe dla zapytania po polsku. Błędy USDA (`FdcError`) idą wyżej.
 
-    Modele są wołane bez trzymania wątku, a synchroniczny klient USDA idzie przez pulę.
+    Wynik nie zawiera danych konta, więc pamięć zapytań jest wspólna; wywołania modeli
+    idą na konto, które pytało. Modele są wołane bez trzymania wątku,
+    a synchroniczny klient USDA idzie przez pulę.
     """
     key = _key(query)
     if key in _cache:
@@ -91,7 +98,7 @@ async def search(db: Session, query: str, fdc: FdcClient, ai: AiRouter) -> list[
         return _cache[key]
     try:
         translated = await _run(
-            db, ai, Task.FOOD_QUERY, FOOD_QUERY_PROMPT.format(name=query), FoodQuery
+            db, user_id, ai, Task.FOOD_QUERY, FOOD_QUERY_PROMPT.format(name=query), FoodQuery
         )
     except AllProvidersFailed as exc:
         raise TranslationUnavailable from exc
@@ -104,7 +111,7 @@ async def search(db: Session, query: str, fdc: FdcClient, ai: AiRouter) -> list[
             query_en, [(r.fdc_id, r.description, r.kcal) for r in found]
         )
     ]
-    names = await _polish_names(db, ai, query, chosen) if chosen else []
+    names = await _polish_names(db, user_id, ai, query, chosen) if chosen else []
     hits: list[GenericHit] = []
     seen: set[str] = set()
     for record, name in zip(chosen, names, strict=True):

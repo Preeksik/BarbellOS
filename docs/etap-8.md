@@ -7,11 +7,11 @@ Cel: BarbellOS przestaje być aplikacją jednej osoby. Konta zakłada się wył�
 | Krok | Zakres | Stan |
 |---|---|---|
 | 1 | Tabele `app_user` i `invite_code`, logowanie e-mailem i hasłem, rejestracja z kodem zaproszenia, przeniesienie właściciela na konto #1 (`pro`, admin), wylogowanie czyszczące pamięć telefonu i IndexedDB, karty „Konto” i „Zaproszenia” w Profilu | kod gotowy 20.12.2026; sprawdzony w Chrome (390×844) na pustej bazie, nie na iPhonie |
-| 2 | Izolacja Treningu, Zdrowia, Coacha i `ai_run`: `user_id` w tabelach, każde zapytanie filtrowane po zalogowanym koncie, testy izolacji między dwoma kontami | do zrobienia |
+| 2 | Izolacja Treningu, Zdrowia, Coacha i `ai_run`: `user_id` w tabelach, każde zapytanie filtrowane po zalogowanym koncie, testy izolacji między dwoma kontami | kod gotowy 24.12.2026; migracja sprawdzona na SQLite i Postgresie 17, nie na iPhonie |
 | 3 | Izolacja Diety i Profilu: `user_id` w dzienniku, posiłkach, celach i profilu; `user_food_favorite` zamiast `food.favorite_at`; hybrydowa baza `food`: produkty z OFF i USDA wspólne, własne produkty i szacunki AI prywatne (`owner_id`) | do zrobienia |
 | 4 | Twarde limity AI według planu `free` / `pro`, liczone w kodzie; osobny token Skrótów na konto (`ingest_token_hash`), a obecny `INGEST_TOKEN` dalej działa dla konta #1 | do zrobienia |
 
-**Uwaga do czasu kroków 2 i 3:** konta są już osobne, ale dane jeszcze nie. Osoba z kontem z zaproszenia widziałaby dziennik, trening i zdrowie właściciela. Nie rozdawaj kodów, dopóki kroki 2 i 3 nie są wdrożone.
+**Uwaga do czasu kroku 3:** trening, zdrowie, masa ciała, Coach i licznik AI są już osobne, ale dziennik posiłków, zapisane posiłki, suplementy, cele, profil i produkty jeszcze nie. Osoba z kontem z zaproszenia widziałaby dietę i profil właściciela i mogłaby je zmienić. Nie rozdawaj kodów, dopóki krok 3 nie jest wdrożony.
 
 ## Krok 1: konta, zaproszenia i konto właściciela
 
@@ -43,6 +43,34 @@ Ograniczenie: sesje są w podpisanym ciasteczku, więc zmiana hasła nie wylogow
 5. „Wyloguj”: pojawia się ekran logowania. Zamknij aplikację z przełącznika i otwórz ponownie bez sieci: nadal ekran logowania, nie widać żadnych danych z poprzedniej sesji.
 6. „Zaloguj się” e-mailem i hasłem: iOS proponuje zapisane hasło (pola `username` i `current-password`), aplikacja wczytuje dane od nowa.
 7. Zmień hasło w karcie „Konto”, wyloguj się i zaloguj nowym hasłem.
-8. (Tylko na koncie testowym, nie rozdawaj kodów przed krokami 2 i 3.) „Mam zaproszenie” z utworzonym kodem: konto powstaje z planem z kodu, nie ma karty „Zaproszenia”. Po wylogowaniu i zalogowaniu na konto #1 kod na liście ma e-mail i datę użycia.
+8. (Tylko na koncie testowym, nie rozdawaj kodów przed krokiem 3.) „Mam zaproszenie” z utworzonym kodem: konto powstaje z planem z kodu, nie ma karty „Zaproszenia”. Po wylogowaniu i zalogowaniu na konto #1 kod na liście ma e-mail i datę użycia.
 9. Na ekranie logowania nie ma dolnego paska ani przycisku Profil; pojawiają się po zalogowaniu.
 10. Zalogowany: zamknij aplikację z przełącznika, włącz tryb samolotowy i otwórz ją. Zakładki i dane są od razu, bez zatrzymania na „Wczytywanie…”.
+
+## Krok 2: osobne dane treningu, zdrowia, Coacha i licznika AI
+
+1. **Baza** (migracja `0027`). `user_id` z kluczem obcym do `app_user` (`ON DELETE CASCADE`) w dziesięciu tabelach:
+   - nowa kolumna: `plan`, `caffeine_dose`, `ai_run`, `coach_note` (jeden komentarz na konto, dzień i zakres);
+   - część klucza głównego: `health_sample`, `body_weight`, `meet_week_check`;
+   - klucz główny zamiast `id = 1`: `training_settings`, `coach_settings`, `meet_week`.
+
+   `plan_settings`, `session_log`, `session_move`, `set_log` i `technique_result` należą do konta przez `plan_id`.
+2. **Dotychczasowe dane** przechodzą na konto #1. Gdy `0026` i `0027` idą jednym `alembic upgrade head`, konto #1 jeszcze nie istnieje, więc migracja zakłada je bez hasła (`owner@barbellos.local`, `pro`, admin), a `ensure_owner_user` uzupełnia e-mail i hasło przy starcie. Cofnięcie do `0026` zostawia dane konta #1 i usuwa dane pozostałych (stary klucz z samej daty nie mieści dwóch osób).
+3. **Zasada w kodzie:** `user_id` pochodzi wyłącznie z sesji (`current_user_id` w `app/api/deps.py`). Funkcje w `app/db/repo.py` i `app/services/` dostają go jako drugi parametr. Zadanie w tle (witaminy po dodaniu wpisu) dostaje go w parametrze, bo nie ma żądania.
+4. **Cudzy rekord = 404**, bez zmiany i bez usunięcia: plan (przełączenie, archiwizacja), analiza wideo i dawka kofeiny, także gdy telefon wyśle UUID zajęty na innym koncie. Przełączanie, import i archiwizacja planu dotyczą tylko planów konta. Wpis dziennika zapamięta `ai_run_id` tylko własnego wywołania.
+5. **Apple Zdrowie:** `POST /api/health/ingest` ma jeden token, więc zapisuje na konto #1, niezależnie od ciasteczka. Osobne tokeny: krok 4.
+6. **Odczyty między działami:** profil (trend masy i kroki), cel płynów i Coach biorą pomiary i plan zalogowanego konta. Sam profil, cele i dziennik są wspólne do kroku 3.
+7. **Frontend** bez zmian: kształt odpowiedzi API jest ten sam, `CACHE_VERSION` też.
+8. **`copy_db`** odmawia przeniesienia, gdy źródło ma konta, których nie ma w bazie docelowej.
+
+Testy: `backend/tests/test_isolation_step2.py` (dwa zalogowane konta) i migracja `0027` na bazie z danymi, z kontem #1 i bez niego (`test_migrations.py`, w CI także na Postgresie).
+
+Do pamiętania w kroku 3: `meal_entry.ai_run_id` wskazuje `ai_run` bez `ON DELETE`, więc usunięcie konta z wpisami ze zdjęcia zatrzyma się na tym kluczu, dopóki dziennik nie dostanie `user_id`.
+
+## Co sprawdzić na iPhonie (krok 2)
+
+1. Po wdrożeniu otwórz aplikację bez logowania: plan, dziennik serii, przełożenia, analizy wideo, masa ciała, szablon tygodnia startowego i komentarze Coacha są na miejscu. Profil → „Trening” pokazuje to samo ustawienie siłowni.
+2. Tryb samolotowy: zapisz serię, wagę i tabletkę kofeiny, zamknij aplikację z przełącznika, otwórz ją i włącz sieć. Licznik niewysłanych spada do zera, a wpisy zostają.
+3. Uruchom ręcznie automatyzację Skrótów: „Zdrowie” pokazuje nowe kroki i sen (konto #1), a powtórka niczego nie dubluje.
+4. Profil → zużycie AI: licznik miesiąca jest taki sam jak przed wdrożeniem i rośnie po wywołaniu Coacha.
+5. (Konto testowe, nie dla innych osób przed krokiem 3.) Zaloguj się na drugie konto: „Trening” zaprasza do wyboru planu, „Zdrowie” jest puste, Coach nie ma komentarzy, zużycie AI to 0. Dodaj plan i wagę, wróć na konto #1: Twoje dane się nie zmieniły.

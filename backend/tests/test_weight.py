@@ -184,6 +184,7 @@ def test_put_replaces_and_delete_returns_to_health(with_plan, db_factory):
     with db_factory() as db:
         db.add(
             HealthSample(
+                user_id=1,
                 type="weight",
                 starts_at=dt.datetime(2026, 11, 1, 6, tzinfo=dt.UTC),
                 source="OKOK",

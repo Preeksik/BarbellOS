@@ -22,7 +22,7 @@ from sqlalchemy.orm import Session
 from app.ai.plan_prompts import plan_build_prompt, plan_review_prompt, plan_summary
 from app.ai.router import AiRouter, AllProvidersFailed, FailureKind, Task
 from app.ai.schemas import AiPlanBlueprint, AiPlanReview
-from app.api.deps import get_ai_router, require_user
+from app.api.deps import current_user_id, get_ai_router, require_user
 from app.api.training import Loaded, _activate
 from app.core import plan_builder as builder
 from app.core import season as core
@@ -305,7 +305,10 @@ def preview_preset(body: AnswersIn) -> PreviewOut:
 
 @router.post("/ai/preview", response_model=AiPreviewOut)
 async def preview_ai(
-    body: AiPreviewIn, db: Session = Depends(get_db), ai: AiRouter = Depends(get_ai_router)
+    body: AiPreviewIn,
+    db: Session = Depends(get_db),
+    ai: AiRouter = Depends(get_ai_router),
+    user_id: int = Depends(current_user_id),
 ) -> AiPreviewOut:
     """Plan z AI, bez zapisu. Asynchroniczny: czekanie na model nie trzyma wątku ani
     połączenia z bazą (transakcja kończy się przed wywołaniem)."""
@@ -316,7 +319,7 @@ async def preview_ai(
     prompt = plan_build_prompt(answers, constraints, previous, feedback)
     await run_in_threadpool(release, db)
     try:
-        result, run_id = await run_logged(db, ai, Task.PLAN_BUILD, prompt, AiPlanBlueprint)
+        result, run_id = await run_logged(db, user_id, ai, Task.PLAN_BUILD, prompt, AiPlanBlueprint)
     except AllProvidersFailed as exc:
         log.warning("Plan z AI nieudany: %s", exc)
         status, message = PLAN_AI_FAILURES[exc.kind]
@@ -374,7 +377,10 @@ def preview_manual(body: ManualPlanIn) -> PreviewOut:
 
 @router.post("/manual/review", response_model=ManualReviewOut)
 async def review_manual(
-    body: ManualReviewIn, db: Session = Depends(get_db), ai: AiRouter = Depends(get_ai_router)
+    body: ManualReviewIn,
+    db: Session = Depends(get_db),
+    ai: AiRouter = Depends(get_ai_router),
+    user_id: int = Depends(current_user_id),
 ) -> ManualReviewOut:
     """Ocena AI planu własnego. Plan z przeglądarki jest kompilowany od nowa, więc serie, czas
     i ostrzeżenia w poleceniu policzył serwer; model je tylko komentuje."""
@@ -388,7 +394,7 @@ async def review_manual(
     )
     await run_in_threadpool(release, db)
     try:
-        review, run_id = await run_logged(db, ai, Task.PLAN_REVIEW, prompt, AiPlanReview)
+        review, run_id = await run_logged(db, user_id, ai, Task.PLAN_REVIEW, prompt, AiPlanReview)
     except AllProvidersFailed as exc:
         log.warning("Ocena planu przez AI nieudana: %s", exc)
         status, message = REVIEW_AI_FAILURES[exc.kind]
@@ -403,9 +409,10 @@ async def review_manual(
     )
 
 
-def unique_name(db: Session, wanted: str) -> str:
+def unique_name(db: Session, user_id: int, wanted: str) -> str:
     """Nazwa, której nie ma wśród niezarchiwizowanych planów: „Plan”, „Plan (2)”, …"""
-    taken = set(db.scalars(select(Plan.name).where(Plan.archived_at.is_(None))))
+    own = select(Plan.name).where(Plan.user_id == user_id, Plan.archived_at.is_(None))
+    taken = set(db.scalars(own))
     base = wanted.strip()[:NAME_MAX] or "Plan treningowy"
     if base not in taken:
         return base
@@ -419,7 +426,9 @@ def unique_name(db: Session, wanted: str) -> str:
 
 
 @router.post("/commit", response_model=CommitOut)
-def commit_plan(body: CommitIn, db: Session = Depends(get_db)) -> CommitOut:
+def commit_plan(
+    body: CommitIn, db: Session = Depends(get_db), user_id: int = Depends(current_user_id)
+) -> CommitOut:
     """Zapisuje plan z podglądu jako nowy plan; nigdy nie nadpisuje istniejącego."""
     if errors := core.plan_errors(body.plan):
         raise HTTPException(422, " ".join(errors))
@@ -427,17 +436,24 @@ def commit_plan(body: CommitIn, db: Session = Depends(get_db)) -> CommitOut:
         raise HTTPException(422, "Kreator zapisuje tylko plany ogólne (meta.mode = general).")
     data = copy.deepcopy(body.plan)
     wanted = (body.custom_name or "").strip() or data["meta"].get("name") or ""
-    name = unique_name(db, wanted)
+    name = unique_name(db, user_id, wanted)
     data["meta"]["name"] = name
     data["meta"]["source"] = body.source
-    plan = Plan(name=name, data=data, mode="general", source=body.source, is_active=False)
+    plan = Plan(
+        user_id=user_id,
+        name=name,
+        data=data,
+        mode="general",
+        source=body.source,
+        is_active=False,
+    )
     db.add(plan)
     db.flush()
     db.add(PlanSettings(plan_id=plan.id, tm={}, adj={}, collars=False))
     if body.activate:
         _activate(db, plan)
     db.flush()
-    season = Loaded(db, plan).season
+    season = Loaded(db, user_id, plan).season
     db.commit()
     return CommitOut(
         plan_id=plan.id,

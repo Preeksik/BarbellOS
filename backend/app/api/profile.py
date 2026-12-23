@@ -11,7 +11,7 @@ from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
 
-from app.api.deps import require_user
+from app.api.deps import current_user_id, require_user
 from app.api.diet import Per100 as Goals
 from app.api.training import load_or_none
 from app.api.weight import weights_for
@@ -102,16 +102,16 @@ def _today(settings: Settings) -> dt.date:
 
 
 def _measured(
-    db: Session, today: dt.date, zone: ZoneInfo
+    db: Session, user_id: int, today: dt.date, zone: ZoneInfo
 ) -> tuple[MeasuredOut, TdeeEstimate | None]:
     """Trend masy ciała, średnia kroków i zapotrzebowanie z wagi i dziennika."""
-    data = load_or_none(db)
-    weights = weights_for(db, data, today - dt.timedelta(days=WEIGHT_WINDOW_DAYS), today, zone)
+    data = load_or_none(db, user_id)
+    first = today - dt.timedelta(days=WEIGHT_WINDOW_DAYS)
+    weights = weights_for(db, user_id, data, first, today, zone)
     values = {day: m.kg for day, m in weights.items()}
     rate = weight_rate(values, today)
-    steps = steps_average(
-        load_daily_steps(db, today - dt.timedelta(days=STEPS_WINDOW_DAYS), today, zone), today
-    )
+    steps_from = today - dt.timedelta(days=STEPS_WINDOW_DAYS)
+    steps = steps_average(load_daily_steps(db, user_id, steps_from, today, zone), today)
     start = today - dt.timedelta(days=BLEND_FULL_DAYS)
     intake: dict[dt.date, float] = {}
     for entry in repo.meal_entries_between(db, start, today - dt.timedelta(days=1)):
@@ -131,7 +131,7 @@ def _measured(
 
 
 def _out(
-    row: UserProfile | None, today: dt.date, db: Session | None = None, zone: ZoneInfo | None = None
+    row: UserProfile | None, today: dt.date, db: Session, user_id: int, zone: ZoneInfo
 ) -> ProfileOut:
     if row is None:
         return ProfileOut(profile=None, plan=None)
@@ -154,8 +154,8 @@ def _out(
     measured = None
     estimate = None
     sources = []
-    if row.use_measurements and db is not None and zone is not None:
-        measured, estimate = _measured(db, today, zone)
+    if row.use_measurements:
+        measured, estimate = _measured(db, user_id, today, zone)
         if measured.weight_kg is not None:
             fields["weight_kg"] = measured.weight_kg
             sources.append(f"Masa ciała {_pl(measured.weight_kg, 1)} kg: trend z pomiarów (7 dni).")
@@ -189,10 +189,12 @@ def _out(
 
 @router.get("", response_model=ProfileOut)
 def get_profile(
-    db: Session = Depends(get_db), settings: Settings = Depends(get_settings)
+    db: Session = Depends(get_db),
+    settings: Settings = Depends(get_settings),
+    user_id: int = Depends(current_user_id),
 ) -> ProfileOut:
     zone = ZoneInfo(settings.default_timezone)
-    return _out(db.get(UserProfile, PROFILE_ID), _today(settings), db, zone)
+    return _out(db.get(UserProfile, PROFILE_ID), _today(settings), db, user_id, zone)
 
 
 @router.put("", response_model=ProfileOut)
@@ -200,6 +202,7 @@ def put_profile(
     body: ProfileBody,
     db: Session = Depends(get_db),
     settings: Settings = Depends(get_settings),
+    user_id: int = Depends(current_user_id),
 ) -> ProfileOut:
     """Zapisuje profil (idempotentne: cały profil jednym zapisem) i zwraca nowy plan."""
     today = _today(settings)
@@ -214,4 +217,4 @@ def put_profile(
             setattr(row, name, value)
         row.updated_at = utcnow()
     db.commit()
-    return _out(row, today, db, ZoneInfo(settings.default_timezone))
+    return _out(row, today, db, user_id, ZoneInfo(settings.default_timezone))

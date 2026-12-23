@@ -12,7 +12,9 @@ Zasady:
 - baza docelowa nie może mieć jeszcze własnych danych (wpisów, produktów): narzędzie nie
   łączy dwóch historii, więc nie powstaną duplikaty,
 - słownik mikroskładników i plan treningowy wgrywa serwer sam (`app.tools.seed`), więc
-  te tabele są pomijane, jeśli w bazie docelowej już coś mają.
+  te tabele są pomijane, jeśli w bazie docelowej już coś mają,
+- konta (`app_user`) zostają z bazy docelowej, a dane należą do kont po numerze (`user_id`),
+  więc każde konto ze źródła musi już być w celu (konto #1 zakłada migracja).
 """
 
 import argparse
@@ -20,7 +22,7 @@ import sys
 
 from sqlalchemy import Engine, MetaData, Table, create_engine, func, insert, select, text
 
-from app.db.models import Base
+from app.db.models import AppUser, Base
 
 # Tabele wypełniane przy starcie serwera: kopiowane tylko do pustej tabeli docelowej.
 SEEDED = {"nutrient", "plan", "plan_settings"}
@@ -49,6 +51,21 @@ def _count(engine: Engine, table: Table) -> int:
         return connection.execute(select(func.count()).select_from(table)).scalar_one()
 
 
+def _check_accounts(source: Engine, target: Engine) -> None:
+    """Dane konta, którego nie ma w celu, nie miałyby właściciela (klucz obcy `user_id`)."""
+
+    def ids(engine: Engine) -> set[int]:
+        with engine.connect() as connection:
+            return set(connection.execute(select(AppUser.id)).scalars())
+
+    in_target = ids(target)
+    if in_target and (missing := ids(source) - in_target):
+        raise SystemExit(
+            f"Źródło ma konta, których nie ma w bazie docelowej (id: {sorted(missing)}). "
+            "Narzędzie przenosi tylko dane kont, które już tam są."
+        )
+
+
 def plan_copy(source: Engine, target: Engine, metadata: MetaData = Base.metadata) -> list[tuple]:
     """Lista (tabela, wierszy w źródle, decyzja). Rzuca SystemExit, gdy kopiować nie wolno."""
     src_rev, dst_rev = _revision(source), _revision(target)
@@ -57,6 +74,7 @@ def plan_copy(source: Engine, target: Engine, metadata: MetaData = Base.metadata
             f"Różne wersje migracji: źródło {src_rev}, cel {dst_rev}. "
             "Uruchom `alembic upgrade head` na obu bazach (serwer robi to sam przy starcie)."
         )
+    _check_accounts(source, target)
     plan = []
     for table in metadata.sorted_tables:
         rows = _count(source, table)

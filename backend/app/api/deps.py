@@ -51,6 +51,14 @@ def require_user(
     return user
 
 
+def current_user_id(user: AppUser = Depends(require_user)) -> int:
+    """Id zalogowanego konta: jedyne źródło `user_id` w zapytaniach (etap 8, krok 2).
+
+    Nigdy nie bierz go z adresu ani z treści żądania: telefon mógłby podać cudze konto.
+    """
+    return user.id
+
+
 def require_admin(user: AppUser = Depends(require_user)) -> AppUser:
     if not user.is_admin:
         raise HTTPException(403, "Tylko administrator może to zrobić.")

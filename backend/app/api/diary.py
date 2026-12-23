@@ -12,7 +12,7 @@ from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session, sessionmaker
 
 from app.ai.router import AiRouter
-from app.api.deps import get_ai_router, get_fdc_client, require_user
+from app.api.deps import current_user_id, get_ai_router, get_fdc_client, require_user
 from app.api.diet import Per100 as MacroValues
 from app.api.training import load_or_none
 from app.api.weight import template as meet_template
@@ -179,9 +179,10 @@ def _caffeine_out(
     )
 
 
-def _known_run(db: Session, run_id: int | None) -> int | None:
-    """Powiązanie z wywołaniem modelu tylko, gdy takie wywołanie istnieje."""
-    return run_id if run_id is not None and db.get(AiRun, run_id) is not None else None
+def _known_run(db: Session, user_id: int, run_id: int | None) -> int | None:
+    """Powiązanie z wywołaniem modelu tylko, gdy takie wywołanie istnieje na tym koncie."""
+    run = db.get(AiRun, run_id) if run_id is not None else None
+    return run.id if run is not None and run.user_id == user_id else None
 
 
 def _dish(body: EntryIn, entry: MealEntry | None) -> dict:
@@ -219,6 +220,7 @@ def put_entry(
     fdc: FdcClient = Depends(get_fdc_client),
     ai: AiRouter = Depends(get_ai_router),
     sessions: sessionmaker = Depends(get_session_factory),
+    user_id: int = Depends(current_user_id),
 ) -> EntryOut:
     """Dodaje wpis albo zmienia jego ilość, posiłek lub dzień.
 
@@ -281,25 +283,25 @@ def put_entry(
         micros=micros,
         macro_source=macro_source,
         source=body.source,
-        ai_run_id=entry.ai_run_id if entry is not None else _known_run(db, body.ai_run_id),
+        ai_run_id=entry.ai_run_id if entry is not None else _known_run(db, user_id, body.ai_run_id),
         **dish,
         **values,
     )
     if settings.micros_autofill and entry.food_id is not None and not entry.micros:
         # Witaminy z tabeli USDA w tle: odpowiedź nie czeka na USDA ani na model.
-        background.add_task(_autofill_in_background, sessions, entry.food_id, fdc, ai)
+        background.add_task(_autofill_in_background, sessions, user_id, entry.food_id, fdc, ai)
     return _entry_out(entry)
 
 
 async def _autofill_in_background(
-    sessions: sessionmaker, food_id: int, fdc: FdcClient, ai: AiRouter
+    sessions: sessionmaker, user_id: int, food_id: int, fdc: FdcClient, ai: AiRouter
 ) -> None:
     """Uzupełnianie po odpowiedzi. Błąd nie może zepsuć dziennika: tylko trafia do logu."""
     try:
         with sessions() as db:
             food = await run_in_threadpool(db.get, Food, food_id)
             if food is not None:
-                await micros_fill.auto_fill(db, food, fdc, ai)
+                await micros_fill.auto_fill(db, user_id, food, fdc, ai)
     except Exception:  # noqa: BLE001 - zadanie w tle: zapis wpisu już się udał
         log.exception("Uzupełnianie witamin w tle nieudane (produkt %s)", food_id)
 
@@ -458,6 +460,7 @@ async def autofill_week(
     db: Session = Depends(get_db),
     fdc: FdcClient = Depends(get_fdc_client),
     ai: AiRouter = Depends(get_ai_router),
+    user_id: int = Depends(current_user_id),
 ) -> AutofillOut:
     """Uzupełnia witaminy produktów z tygodnia bez danych (decyzja właściciela z 18.11.2026).
 
@@ -481,7 +484,7 @@ async def autofill_week(
             continue
         name = food.name
         try:
-            outcome = await micros_fill.auto_fill(db, food, fdc, ai)
+            outcome = await micros_fill.auto_fill(db, user_id, food, fdc, ai)
         except Exception:  # noqa: BLE001 - np. równoległe uzupełnianie w tle tego samego produktu
             log.exception("Uzupełnianie witamin nieudane (produkt %s)", gap.food_id)
             await run_in_threadpool(db.rollback)
@@ -541,21 +544,30 @@ class DoseIn(BaseModel):
 
 
 @router.put("/caffeine/{dose_id}", response_model=DoseOut)
-def put_dose(dose_id: uuid.UUID, body: DoseIn, db: Session = Depends(get_db)) -> DoseOut:
+def put_dose(
+    dose_id: uuid.UUID,
+    body: DoseIn,
+    db: Session = Depends(get_db),
+    user_id: int = Depends(current_user_id),
+) -> DoseOut:
     """Dodaje albo zmienia dawkę kofeiny. Idempotentne (UUID z telefonu)."""
     errors = dose_errors(body.mg, body.taken_at)
     if errors:
         raise HTTPException(422, " ".join(errors))
-    dose = repo.save_caffeine_dose(
-        db, dose_id, body.date, body.taken_at, body.mg, body.name.strip() or DEFAULT_DOSE_NAME
-    )
+    name = body.name.strip() or DEFAULT_DOSE_NAME
+    dose = repo.save_caffeine_dose(db, user_id, dose_id, body.date, body.taken_at, body.mg, name)
+    if dose is None:
+        raise HTTPException(404, "Nie ma takiej dawki.")
     return _dose_out(dose)
 
 
 @router.delete("/caffeine/{dose_id}", status_code=204)
-def delete_dose(dose_id: uuid.UUID, db: Session = Depends(get_db)) -> Response:
+def delete_dose(
+    dose_id: uuid.UUID, db: Session = Depends(get_db), user_id: int = Depends(current_user_id)
+) -> Response:
     """Idempotentne: usunięcie dawki, której już nie ma, też kończy się powodzeniem."""
-    repo.delete_caffeine_dose(db, dose_id)
+    if not repo.delete_caffeine_dose(db, user_id, dose_id):
+        raise HTTPException(404, "Nie ma takiej dawki.")
     return Response(status_code=204)
 
 
@@ -571,17 +583,20 @@ class FluidGoalOut(BaseModel):
 
 @router.get("/fluid-goal/{day}", response_model=FluidGoalOut)
 def get_fluid_goal(
-    day: dt.date, db: Session = Depends(get_db), settings: Settings = Depends(get_settings)
+    day: dt.date,
+    db: Session = Depends(get_db),
+    settings: Settings = Depends(get_settings),
+    user_id: int = Depends(current_user_id),
 ) -> FluidGoalOut:
     """Cel płynów na dzień: 35 ml na kg trendu masy ciała, w dzień treningowy więcej
     (500 ml na godzinę sesji), poza tygodniem startowym.
 
     Osobno od dziennika, bo masa ciała i treningi dnia wymagają wczytania planu.
     """
-    data = load_or_none(db)
-    goal = fluid_goals(db, data, day, day, ZoneInfo(settings.default_timezone))[day]
+    data = load_or_none(db, user_id)
+    goal = fluid_goals(db, user_id, data, day, day, ZoneInfo(settings.default_timezone))[day]
     if goal.meet_days_before is not None:
-        texts = {d.days_before: d.texts for d in meet_template(db)}
+        texts = {d.days_before: d.texts for d in meet_template(db, user_id)}
         planned = texts.get(goal.meet_days_before, {}).get("fluids")
         note = (
             f"Tydzień startowy: płyny według Twojego szablonu: {planned}."
@@ -615,7 +630,10 @@ def get_fluid_goal(
 
 @router.get("/{day}", response_model=DayOut)
 def get_day(
-    day: dt.date, db: Session = Depends(get_db), settings: Settings = Depends(get_settings)
+    day: dt.date,
+    db: Session = Depends(get_db),
+    settings: Settings = Depends(get_settings),
+    user_id: int = Depends(current_user_id),
 ) -> DayOut:
     entries = repo.meal_entries_for_day(db, day)
     sums = day_totals({"meal_slot": e.meal_slot, **_values(e)} for e in entries)
@@ -628,7 +646,7 @@ def get_day(
         fluids_ml=fluids_ml({"meal_slot": e.meal_slot, "amount": e.amount} for e in entries),
         caffeine=_caffeine_out(
             out,
-            repo.caffeine_doses_for_day(db, day),
+            repo.caffeine_doses_for_day(db, user_id, day),
             day,
             ZoneInfo(settings.default_timezone),
         ),

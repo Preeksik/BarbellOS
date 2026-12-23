@@ -3,7 +3,10 @@
 Zasady:
 - osiem wartości z etykiety UE to kolumny w `food`; mikroskładniki są w `food_nutrient`,
 - `meal_entry` przechowuje wartości zamrożone w chwili zapisu (historia nie zmienia się wstecz),
-- `health_sample` ma klucz naturalny (type, starts_at, source), więc import jest idempotentny.
+- `health_sample` ma klucz naturalny (user_id, type, starts_at, source), więc import jest
+  idempotentny,
+- trening, zdrowie, Coach i `ai_run` należą do konta (`user_id`, etap 8, krok 2). Dziennik, TM,
+  przełożenia i analizy wideo należą do konta przez swój plan. Dieta i profil: krok 3.
 """
 
 from __future__ import annotations
@@ -307,11 +310,13 @@ class Plan(Base):
     `mode`: `powerlifting` (test, zawody, TM, podejścia) albo `general` (bez zawodów i TM).
     `source`: skąd plan pochodzi (`import` z pliku, `preset` z gotowców, `ai`, `manual`).
     Zarchiwizowany plan (`archived_at`) nie jest na liście, ale jego dziennik zostaje.
+    Każde konto ma swoje plany i swój aktywny plan.
     """
 
     __tablename__ = "plan"
 
     id: Mapped[int] = mapped_column(primary_key=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("app_user.id", ondelete="CASCADE"), index=True)
     name: Mapped[str] = mapped_column(String(128))
     data: Mapped[dict] = mapped_column(JsonType)  # zawartość pliku planu (np. plan_amp_2027.json)
     mode: Mapped[str] = mapped_column(String(16), default="powerlifting")
@@ -413,6 +418,9 @@ class HealthSample(Base):
 
     __tablename__ = "health_sample"
 
+    user_id: Mapped[int] = mapped_column(
+        ForeignKey("app_user.id", ondelete="CASCADE"), primary_key=True
+    )
     type: Mapped[str] = mapped_column(String(24), primary_key=True)
     starts_at: Mapped[datetime] = mapped_column(TZDateTime, primary_key=True)
     source: Mapped[str] = mapped_column(String(64), primary_key=True)
@@ -433,9 +441,11 @@ class CaffeineDose(Base):
     """
 
     __tablename__ = "caffeine_dose"
+    __table_args__ = (Index("ix_caffeine_dose_user_date", "user_id", "date"),)
 
     id: Mapped[uuid.UUID] = mapped_column(Uuid, primary_key=True)
-    date: Mapped[date] = mapped_column(Date, index=True)  # dzień według zegara telefonu
+    user_id: Mapped[int] = mapped_column(ForeignKey("app_user.id", ondelete="CASCADE"))
+    date: Mapped[date] = mapped_column(Date)  # dzień według zegara telefonu
     taken_at: Mapped[datetime] = mapped_column(TZDateTime)  # godzina wzięcia, nie zapisu
     mg: Mapped[float]
     name: Mapped[str] = mapped_column(String(60))
@@ -447,17 +457,22 @@ class BodyWeight(Base):
 
     __tablename__ = "body_weight"
 
+    user_id: Mapped[int] = mapped_column(
+        ForeignKey("app_user.id", ondelete="CASCADE"), primary_key=True
+    )
     date: Mapped[date] = mapped_column(Date, primary_key=True)
     kg: Mapped[float]
     updated_at: Mapped[datetime] = mapped_column(TZDateTime, default=utcnow, onupdate=utcnow)
 
 
 class MeetWeek(Base):
-    """Szablon tygodnia startowego. Wartości wpisuje użytkownik. Jeden wiersz."""
+    """Szablon tygodnia startowego. Wartości wpisuje użytkownik. Jeden wiersz na konto."""
 
     __tablename__ = "meet_week"
 
-    id: Mapped[int] = mapped_column(primary_key=True)  # zawsze 1
+    user_id: Mapped[int] = mapped_column(
+        ForeignKey("app_user.id", ondelete="CASCADE"), primary_key=True
+    )
     threshold_percent: Mapped[float]
     days: Mapped[list] = mapped_column(JsonType)  # [{days_before, target_kg, food, …}]
     updated_at: Mapped[datetime] = mapped_column(TZDateTime, default=utcnow, onupdate=utcnow)
@@ -468,6 +483,9 @@ class MeetWeekCheck(Base):
 
     __tablename__ = "meet_week_check"
 
+    user_id: Mapped[int] = mapped_column(
+        ForeignKey("app_user.id", ondelete="CASCADE"), primary_key=True
+    )
     date: Mapped[date] = mapped_column(Date, primary_key=True)
     field: Mapped[str] = mapped_column(String(16), primary_key=True)
 
@@ -476,11 +494,13 @@ class MeetWeekCheck(Base):
 
 
 class AiRun(Base):
-    """Każde wywołanie modelu: podstawa licznika kosztów."""
+    """Każde wywołanie modelu z kontem, które je zleciło: podstawa licznika kosztów."""
 
     __tablename__ = "ai_run"
+    __table_args__ = (Index("ix_ai_run_user_created", "user_id", "created_at"),)
 
     id: Mapped[int] = mapped_column(primary_key=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("app_user.id", ondelete="CASCADE"))
     task: Mapped[str] = mapped_column(String(32))
     provider: Mapped[str] = mapped_column(String(16))
     model: Mapped[str] = mapped_column(String(64))
@@ -494,11 +514,13 @@ class AiRun(Base):
 
 
 class CoachSettings(Base):
-    """Ustawienia Coacha. Aplikacja ma jednego użytkownika: jeden wiersz."""
+    """Ustawienia Coacha: jeden wiersz na konto."""
 
     __tablename__ = "coach_settings"
 
-    id: Mapped[int] = mapped_column(primary_key=True)  # zawsze 1
+    user_id: Mapped[int] = mapped_column(
+        ForeignKey("app_user.id", ondelete="CASCADE"), primary_key=True
+    )
     # Zgoda na wysyłanie danych zdrowotnych (masa ciała) do modelu.
     share_health: Mapped[bool] = mapped_column(default=False)
 
@@ -508,18 +530,23 @@ class TrainingSettings(Base):
 
     __tablename__ = "training_settings"
 
-    id: Mapped[int] = mapped_column(primary_key=True)  # zawsze 1
+    user_id: Mapped[int] = mapped_column(
+        ForeignKey("app_user.id", ondelete="CASCADE"), primary_key=True
+    )
     # Różne siłownie: przycisk „Siłownia” w sesji i „Ostatnio” najpierw z tej samej siłowni.
     track_gym: Mapped[bool] = mapped_column(default=False)
 
 
 class CoachNote(Base):
-    """Komentarz Coacha: jeden na dzień i zakres, kolejny zastępuje poprzedni."""
+    """Komentarz Coacha: jeden na konto, dzień i zakres, kolejny zastępuje poprzedni."""
 
     __tablename__ = "coach_note"
-    __table_args__ = (Index("ux_coach_note_date_scope", "date", "scope", unique=True),)
+    __table_args__ = (
+        Index("ux_coach_note_user_date_scope", "user_id", "date", "scope", unique=True),
+    )
 
     id: Mapped[int] = mapped_column(primary_key=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("app_user.id", ondelete="CASCADE"))
     date: Mapped[date] = mapped_column(Date, index=True)
     scope: Mapped[str] = mapped_column(String(8))  # day | week
     text: Mapped[str] = mapped_column(Text)  # najważniejszy wniosek
