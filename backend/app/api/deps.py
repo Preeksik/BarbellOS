@@ -31,7 +31,8 @@ def session_user_id(request: Request, db: Session, settings: Settings) -> int | 
         user_id = ensure_owner_user(db, settings).id
         request.session.pop("user", None)
         request.session["user_id"] = user_id
-    return user_id if isinstance(user_id, int) else None
+    # `isinstance(True, int)` to w Pythonie prawda, a `True == 1` wskazałoby konto właściciela.
+    return user_id if isinstance(user_id, int) and not isinstance(user_id, bool) else None
 
 
 def require_user(

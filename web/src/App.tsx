@@ -74,6 +74,9 @@ export function App() {
   const updateReady = useUpdateReady();
 
   const needsLogin = session.data?.auth_required && !session.data.authenticated;
+  // Zakładki dopiero przy znanej sesji (z IndexedDB albo z serwera): każda od razu pobiera
+  // dane, więc bez sesji kończyło się to salwą 401. Kopia z telefonu wystarcza, także offline.
+  const ready = !restoring && session.data !== undefined && !needsLogin;
   const main = useRef<HTMLElement>(null);
 
   // Dane w telefonie należą do zalogowanego konta (etap 8). Inne konto z serwera niż to
@@ -103,7 +106,7 @@ export function App() {
         <h1>BarbellOS</h1>
         <div className="topbar-end">
           {unsent > 0 && <span className="badge">niewysłane: {unsent}</span>}
-          {!needsLogin && (
+          {ready && (
             <button
               type="button"
               className={tab === "profile" ? "profilebtn active" : "profilebtn"}
@@ -125,8 +128,19 @@ export function App() {
       )}
 
       <main ref={main}>
-        {restoring ? (
-          <p className="muted">Wczytywanie…</p>
+        {restoring || (session.isPending && !session.data) ? (
+          <p className="muted">
+            {session.fetchStatus === "paused" && !restoring
+              ? "Brak połączenia z serwerem. Aplikacja wczyta się, gdy wróci sieć."
+              : "Wczytywanie…"}
+          </p>
+        ) : !session.data ? (
+          <section className="card">
+            <p className="error">{session.error?.message}</p>
+            <button type="button" onClick={() => void session.refetch()}>
+              Spróbuj ponownie
+            </button>
+          </section>
         ) : needsLogin ? (
           <LoginForm />
         ) : (
@@ -159,20 +173,22 @@ export function App() {
         )}
       </main>
 
-      <nav className="tabs" aria-label="Sekcje">
-        {TABS.map((t) => (
-          <button
-            key={t.id}
-            type="button"
-            className={t.id === tab ? "active" : ""}
-            aria-current={t.id === tab ? "page" : undefined}
-            onClick={() => openTab(t.id)}
-          >
-            <Icon tab={t.id} />
-            {t.label}
-          </button>
-        ))}
-      </nav>
+      {ready && (
+        <nav className="tabs" aria-label="Sekcje">
+          {TABS.map((t) => (
+            <button
+              key={t.id}
+              type="button"
+              className={t.id === tab ? "active" : ""}
+              aria-current={t.id === tab ? "page" : undefined}
+              onClick={() => openTab(t.id)}
+            >
+              <Icon tab={t.id} />
+              {t.label}
+            </button>
+          ))}
+        </nav>
+      )}
     </div>
   );
 }

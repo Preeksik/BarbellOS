@@ -117,8 +117,12 @@ export const persistOptions = {
     shouldDehydrateMutation: (mutation: Mutation) => mutation.state.status === "pending",
     // Dane nieodświeżane od 30 dni nie wracają do pamięci telefonu, żeby kopia nie rosła
     // bez końca (każdy zeskanowany produkt i każdy oglądany dzień to osobny wpis).
+    // Sesja („me”) zostaje także po nieudanym odświeżeniu (np. 502 przy zimnym starcie): bez
+    // niej następny start offline nie wiedziałby, że ktoś jest zalogowany, i nie pokazał danych.
     shouldDehydrateQuery: (query: Query) =>
-      defaultShouldDehydrateQuery(query) && Date.now() - query.state.dataUpdatedAt < THIRTY_DAYS_MS,
+      (defaultShouldDehydrateQuery(query) ||
+        (query.queryKey[0] === SESSION_KEY[0] && query.state.data !== undefined)) &&
+      Date.now() - query.state.dataUpdatedAt < THIRTY_DAYS_MS,
   },
 };
 
@@ -985,6 +989,8 @@ export async function resetAfterPlanChange(client: QueryClient = queryClient): P
 export const SESSION_KEY = ["me"] as const;
 /** Id konta, którego dane leżą w pamięci telefonu (IndexedDB i TanStack Query). */
 export const ACCOUNT_STORAGE_KEY = "barbellos-account";
+/** Konto #1 (`OWNER_ID` w `app/accounts.py`): jedyny użytkownik sprzed etapu 8. */
+const OWNER_ID = 1;
 
 type AccountStorage = Pick<Storage, "getItem" | "setItem" | "removeItem">;
 
@@ -1011,6 +1017,8 @@ export async function clearAccountData(
  * Zapamiętuje konto z odpowiedzi „me” albo logowania. Gdy w pamięci są dane INNEGO konta
  * (ktoś zalogował się na tym telefonie bez wylogowania poprzedniej osoby), najpierw je
  * czyści razem z niewysłanymi zapisami: inaczej poszłyby na serwer z sesją nowego konta.
+ * Brak zapamiętanego konta znaczy, że dane (jeśli są) pochodzą sprzed etapu 8, czyli należą
+ * do właściciela: zostają tylko dla konta #1.
  * Zwraca `true`, gdy dane zostały wyczyszczone (aplikacja powinna się wtedy przeładować).
  */
 export async function rememberAccount(
@@ -1020,7 +1028,7 @@ export async function rememberAccount(
 ): Promise<boolean> {
   const storage = deps.storage ?? localStorage;
   const previous = storage.getItem(ACCOUNT_STORAGE_KEY);
-  const switched = previous !== null && previous !== String(userId);
+  const switched = previous === null ? userId !== OWNER_ID : previous !== String(userId);
   if (switched) await clearAccountData(client, deps);
   storage.setItem(ACCOUNT_STORAGE_KEY, String(userId));
   return switched;

@@ -31,6 +31,8 @@ def email_error(email: str) -> str | None:
 def password_error(password: str) -> str | None:
     if len(password) < PASSWORD_MIN:
         return f"Hasło musi mieć co najmniej {PASSWORD_MIN} znaków."
+    if not password.strip():
+        return "Hasło nie może składać się z samych spacji."
     if len(password) > PASSWORD_MAX:
         return f"Hasło może mieć najwyżej {PASSWORD_MAX} znaków."
     return None

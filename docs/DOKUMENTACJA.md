@@ -1,6 +1,8 @@
-# BarbellOS — dokumentacja techniczna v0.59
+# BarbellOS — dokumentacja techniczna v0.60
 
-Stan: 20.12.2026.
+Stan: 23.12.2026.
+
+Zmiany w v0.60: poprawki po przeglądzie etapu 8, krok 1 (3.5): zakładki i dolny pasek pojawiają się dopiero przy znanej sesji (koniec salwy 401 przed logowaniem), dane sprzed etapu 8 zostają w telefonie tylko dla konta #1, sesja zostaje w kopii offline także po nieudanym odświeżeniu, hasło z samych spacji jest odrzucane.
 
 Zmiany w v0.59: etap 8, krok 1: konta na zaproszenia (3.5). Logowanie e-mailem i hasłem, rejestracja z jednorazowym kodem zaproszenia, dotychczasowy właściciel jako konto #1 (`pro`, administrator) bez ponownego logowania na iPhonie, zmiana hasła, wylogowanie czyszczące dane telefonu i IndexedDB, karty „Konto” i „Zaproszenia” w Profilu. Nowe tabele `app_user` i `invite_code` (8), nowa zmienna `OWNER_EMAIL`. Dane kont nie są jeszcze rozdzielone (kroki 2 i 3, `docs/etap-8.md`).
 
@@ -258,9 +260,10 @@ Podtrzymanie rozwiązuje przy okazji minutowe czekanie przy otwieraniu aplikacji
 ### 3.5 Logowanie i bezpieczeństwo
 
 - Aplikacja jest w publicznym internecie i trzyma dane zdrowotne, więc wymaga logowania: e-mail i hasło (scrypt), ciasteczko sesji ustawiane przez serwer (`HttpOnly`, `Secure`) z identyfikatorem konta.
-- **Konta (od etapu 8, 20.12.2026)** zakłada się tylko z jednorazowym kodem zaproszenia (`XXXX-XXXX-XXXX`, domyślnie ważny 14 dni), który tworzy administrator w Profilu → „Zaproszenia”. Kod decyduje o planie konta: `free` albo `pro`. Hasło ma 10–128 znaków, e-mail jest zapisywany małymi literami. Logowanie i rejestracja mają limit 5 nieudanych prób na 15 minut (z adresu IP i osobno na e-mail); zły e-mail i złe hasło dają ten sam komunikat w tym samym czasie.
+- **Konta (od etapu 8, 20.12.2026)** zakłada się tylko z jednorazowym kodem zaproszenia (`XXXX-XXXX-XXXX`, domyślnie ważny 14 dni), który tworzy administrator w Profilu → „Zaproszenia”. Kod decyduje o planie konta: `free` albo `pro`. Hasło ma 10–128 znaków (nie same spacje), e-mail jest zapisywany małymi literami. Logowanie i rejestracja mają limit 5 nieudanych prób na 15 minut (z adresu IP i osobno na e-mail); zły e-mail i złe hasło dają ten sam komunikat w tym samym czasie.
 - **Konto #1** to dotychczasowy właściciel (`pro`, administrator). Zakłada je aplikacja przy pustej tabeli kont: e-mail z `OWNER_EMAIL` (domyślnie `owner@barbellos.local`; po wpisaniu własnego adresu konto go przejmuje), hasło startowe z `APP_PASSWORD_HASH`. Hasło zmienione w aplikacji ma pierwszeństwo przed zmienną. Ciasteczko sprzed kont należy do konta #1, więc iPhone właściciela nie musi logować się ponownie. Lokalnie bez hasła wszystko należy do konta #1.
-- **Wylogowanie** kończy sesję na serwerze i usuwa z telefonu dane, kolejkę zapisów offline i kopię w IndexedDB; przy niewysłanych zapisach jest zablokowane (wymuszenie po potwierdzeniu odrzuca kolejkę). Gdy na telefonie zaloguje się inne konto niż to, którego dane są w pamięci, dane i zapisy poprzedniego znikają przed pierwszym pobraniem. Zablokowane konto (`disabled_at`) traci sesję przy następnym żądaniu.
+- **Wylogowanie** kończy sesję na serwerze i usuwa z telefonu dane, kolejkę zapisów offline i kopię w IndexedDB; przy niewysłanych zapisach jest zablokowane (wymuszenie po potwierdzeniu odrzuca kolejkę). Gdy na telefonie zaloguje się inne konto niż to, którego dane są w pamięci, dane i zapisy poprzedniego znikają przed pierwszym pobraniem. Dane bez zapamiętanego konta (sprzed etapu 8) należą do właściciela, więc zostają tylko przy koncie #1. Zablokowane konto (`disabled_at`) traci sesję przy następnym żądaniu.
+- **Zakładki, dolny pasek i przycisk Profil** pojawiają się dopiero przy znanej sesji: z kopii w IndexedDB (także offline) albo z `/api/auth/me`. Wcześniej widać „Wczytywanie…”, brak połączenia albo błąd z „Spróbuj ponownie”. Dzięki temu bez sesji nie idzie ani jedno zapytanie o dane.
 - Do czasu etapu 8, kroki 2 i 3, dane nie są jeszcze rozdzielone między konta (`docs/etap-8.md`).
 - Endpoint dla Skrótów ma osobny, długi token w nagłówku `Authorization`, z prawem wyłącznie do zapisu próbek zdrowotnych.
 - Kopia zapasowa bazy: codzienny zrzut (`pg_dump`) poza serwer. Eksport wszystkich danych do JSON z poziomu aplikacji.

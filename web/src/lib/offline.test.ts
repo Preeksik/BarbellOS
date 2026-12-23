@@ -1,4 +1,4 @@
-import { QueryClient, QueryObserver } from "@tanstack/react-query";
+import { QueryClient, QueryObserver, dehydrate, hydrate } from "@tanstack/react-query";
 import { describe, expect, it, vi } from "vitest";
 import {
   ApiError,
@@ -19,6 +19,7 @@ import {
   clearAccountData,
   isPlanWrite,
   logoutAndClear,
+  persistOptions,
   pendingPlanWrites,
   rememberAccount,
   resetAfterPlanChange,
@@ -238,6 +239,31 @@ describe("konta na jednym telefonie (etap 8)", () => {
     expect(client.getQueryData(["diary", "2026-12-20"])).toBeDefined();
     expect(client.isMutating()).toBe(1);
     expect(store.removeClient).not.toHaveBeenCalled();
+  });
+
+  it("dane sprzed etapu 8 (bez zapamiętanego konta) nie przechodzą na konto inne niż #1", async () => {
+    const { client, saved, storage, store } = phoneWithData(null);
+
+    expect(await rememberAccount(2, client, { store, storage })).toBe(true);
+    expect(isEmpty(client)).toBe(true);
+    expect(store.removeClient).toHaveBeenCalledOnce();
+    expect(saved.get(ACCOUNT_STORAGE_KEY)).toBe("2");
+    // Po przeładowaniu konto jest już zapamiętane: bez kolejnego czyszczenia i pętli przeładowań.
+    expect(await rememberAccount(2, client, { store, storage })).toBe(false);
+  });
+
+  it("sesja zostaje w kopii na telefonie także po nieudanym odświeżeniu", () => {
+    const client = new QueryClient();
+    client.setQueryData(["me"], { authenticated: true, auth_required: true });
+    client.setQueryData(["season"], { weeks: [] });
+    for (const query of client.getQueryCache().getAll()) {
+      query.setState({ status: "error", error: new Error("502") });
+    }
+    const restarted = new QueryClient();
+    hydrate(restarted, dehydrate(client, persistOptions.dehydrateOptions));
+    // Bez niej start offline zatrzymałby się na „Wczytywanie…”.
+    expect(restarted.getQueryData(["me"])).toEqual({ authenticated: true, auth_required: true });
+    expect(restarted.getQueryData(["season"])).toBeUndefined();
   });
 
   it("inne konto na tym samym telefonie: dane i zapisy poprzedniego znikają", async () => {

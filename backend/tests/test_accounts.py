@@ -39,6 +39,12 @@ def test_password_length_limits():
     assert rules.password_error("a" * 129) == "Hasło może mieć najwyżej 128 znaków."
 
 
+def test_password_of_whitespace_only_is_rejected():
+    for blank in (" " * 12, "\t\n " * 5, "\u00a0" * 10):
+        assert rules.password_error(blank) == "Hasło nie może składać się z samych spacji."
+    assert rules.password_error("ala ma kota i psa") is None  # spacje w środku są dozwolone
+
+
 def test_invite_code_format_without_confusing_characters():
     picks = iter("ABCDEFGHJKMN")
     assert rules.new_invite_code(lambda _alphabet: next(picks)) == "ABCD-EFGH-JKMN"
@@ -306,6 +312,20 @@ def test_cookie_from_before_accounts_is_the_owner(client):
     assert client.get("/api/profile").status_code == 200
     assert _cookie_session(client) == {"user_id": OWNER_ID}
     assert client.get("/api/auth/me").json()["user"]["id"] == OWNER_ID
+
+
+def test_boolean_user_id_in_cookie_is_not_an_account(client):
+    """W Pythonie `isinstance(True, int)` to prawda, a `True == 1`: sesja z `user_id = true`
+    nie może dać dostępu do konta #1."""
+    assert login(client, DEFAULT_OWNER_EMAIL, PASSWORD).status_code == 200  # konto #1 istnieje
+    client.cookies.clear()
+    client.cookies.set(
+        "barbellos_session",
+        _old_cookie("test-secret-key", {"user_id": True}),
+        domain="testserver.local",
+    )
+    assert client.get("/api/auth/me").json()["authenticated"] is False
+    assert client.get("/api/profile").status_code == 401
 
 
 def test_local_mode_without_password_uses_owner(db_factory):
