@@ -1,5 +1,6 @@
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { type ChangeEvent, type FormEvent, useState } from "react";
+import { AI_USAGE_KEY } from "../../lib/aiLimits";
 import { type SupplementItem, type SupplementLabel, api } from "../../lib/api";
 import { dayLabel, toIsoDay } from "../../lib/diary";
 import { shrinkPhoto } from "../../lib/label";
@@ -91,7 +92,7 @@ export function SupplementForm({
         setTaken(formatDecimal(label.serving_amount));
         setUnit(label.amount_unit ?? "g");
       }
-      void queryClient.invalidateQueries({ queryKey: ["ai-usage"] });
+      void queryClient.invalidateQueries({ queryKey: AI_USAGE_KEY });
     } catch (err) {
       setError(err instanceof Error ? err.message : String(err));
     } finally {

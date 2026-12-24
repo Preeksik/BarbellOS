@@ -1,5 +1,6 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
+import { AI_USAGE_KEY } from "../../lib/aiLimits";
 import { type Coach, type CoachFact, type CoachNote, type CoachScope, api } from "../../lib/api";
 import { AREA_LABELS, KIND_LABELS, periodLabel, splitFacts } from "../../lib/coach";
 import { dayLabel, shiftDay, toIsoDay } from "../../lib/diary";
@@ -122,7 +123,7 @@ function Comment({ coach }: { coach: Coach }) {
     try {
       const result = await api.post<Coach>(`/api/coach/${scope}/${date}`);
       client.setQueryData(coachQueryKey(scope, date), result);
-      void client.invalidateQueries({ queryKey: ["ai-usage"] });
+      void client.invalidateQueries({ queryKey: AI_USAGE_KEY });
     } catch (e) {
       setError(e instanceof Error ? e.message : "Nie udało się pobrać komentarza.");
     } finally {

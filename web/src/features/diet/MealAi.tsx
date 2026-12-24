@@ -1,5 +1,6 @@
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { type ChangeEvent, type FormEvent, useEffect, useState } from "react";
+import { AI_USAGE_KEY } from "../../lib/aiLimits";
 import { ApiError, type DiaryEntry, type MealDraft, type MealSlot, api } from "../../lib/api";
 import {
   type Choice,
@@ -105,6 +106,7 @@ function DraftRequest({
       setError(err instanceof Error ? err.message : String(err));
     } finally {
       setBusy(false);
+      void queryClient.invalidateQueries({ queryKey: AI_USAGE_KEY });
     }
   }
 

@@ -159,6 +159,7 @@ def test_full_invite_cycle(client):
         "email": DEFAULT_OWNER_EMAIL,
         "tier": "pro",
         "is_admin": True,
+        "has_ingest_token": False,
     }
     code = invite(client, tier="pro", note="  Kuba z sekcji ")
     listed = client.get("/api/auth/invites").json()

@@ -38,7 +38,7 @@ from app.core.week import day_totals, micro_week
 from app.db import repo
 from app.db.models import CoachNote, CoachSettings, MealEntry, UserProfile, utcnow
 from app.db.session import get_db
-from app.services.ai_calls import log_failures, release
+from app.services.ai_calls import ai_slot, log_failures, release
 from app.services.fluid_goal import fluid_goals
 from app.services.health_recovery import load_nights
 from app.services.health_steps import load_daily_steps
@@ -441,35 +441,37 @@ async def comment(
         raise HTTPException(422, "Za mało danych: nie ma czego skomentować.")
     task = Task.DAY_SUMMARY if scope == "day" else Task.WEEK_REVIEW
     problems: list[str] = []
-    for _ in range(ATTEMPTS):
-        try:
-            result = await ai.run(task, coach_prompt(scope, sent, problems), CoachComment)
-        except AllProvidersFailed as exc:
-            log.warning("Komentarz Coacha nieudany: %s", exc)
-            await run_in_threadpool(log_failures, db, user_id, task, exc)
-            status, message = AI_FAILURES[exc.kind]
-            raise HTTPException(status, message) from exc
-        note = _clean(result)
-        texts = [note.headline, *(o.text for o in note.observations), *note.next_steps]
-        problems = core.text_problems(texts, sent)
-        if not note.headline:
-            problems.append("pusta odpowiedź")
-        run = await run_in_threadpool(
-            repo.log_ai_run,
-            db,
-            user_id,
-            task,
-            result.provider,
-            result.model,
-            "invalid" if problems else "ok",
-            result.input_tokens,
-            result.output_tokens,
-        )
-        if not problems:
-            break
-        log.warning("Komentarz Coacha odrzucony: %s", "; ".join(problems))
-    else:
-        raise HTTPException(
-            502, "Model użył liczb albo tematów spoza faktów, więc odrzuciłem jego komentarz."
-        )
+    # Jedno miejsce w limicie planu na komentarz, razem z ponowieniem po odrzuceniu.
+    async with ai_slot(db, user_id, task):
+        for _ in range(ATTEMPTS):
+            try:
+                result = await ai.run(task, coach_prompt(scope, sent, problems), CoachComment)
+            except AllProvidersFailed as exc:
+                log.warning("Komentarz Coacha nieudany: %s", exc)
+                await run_in_threadpool(log_failures, db, user_id, task, exc)
+                status, message = AI_FAILURES[exc.kind]
+                raise HTTPException(status, message) from exc
+            note = _clean(result)
+            texts = [note.headline, *(o.text for o in note.observations), *note.next_steps]
+            problems = core.text_problems(texts, sent)
+            if not note.headline:
+                problems.append("pusta odpowiedź")
+            run = await run_in_threadpool(
+                repo.log_ai_run,
+                db,
+                user_id,
+                task,
+                result.provider,
+                result.model,
+                "invalid" if problems else "ok",
+                result.input_tokens,
+                result.output_tokens,
+            )
+            if not problems:
+                break
+            log.warning("Komentarz Coacha odrzucony: %s", "; ".join(problems))
+        else:
+            raise HTTPException(
+                502, "Model użył liczb albo tematów spoza faktów, więc odrzuciłem jego komentarz."
+            )
     return await run_in_threadpool(_save, db, user_id, scope, date, facts, sent, note, run.id)

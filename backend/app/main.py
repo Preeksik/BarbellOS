@@ -3,8 +3,8 @@
 import mimetypes
 from pathlib import Path
 
-from fastapi import FastAPI, HTTPException
-from fastapi.responses import FileResponse
+from fastapi import FastAPI, HTTPException, Request
+from fastapi.responses import FileResponse, JSONResponse
 from starlette.middleware.sessions import SessionMiddleware
 
 from app import __version__
@@ -26,11 +26,17 @@ from app.api import (
     weight,
 )
 from app.config import Settings, get_settings
+from app.services.ai_calls import AiLimitExceeded
 
 mimetypes.add_type("application/manifest+json", ".webmanifest")
 mimetypes.add_type("application/wasm", ".wasm")
 
 SESSION_MAX_AGE_S = 60 * 60 * 24 * 90
+
+
+def ai_limit_response(_: Request, exc: AiLimitExceeded) -> JSONResponse:
+    """Limit planu konta: ten sam kształt co `HTTPException`, dla każdego endpointu z AI."""
+    return JSONResponse({"detail": exc.message}, status_code=exc.status_code)
 
 
 def create_app(settings: Settings | None = None) -> FastAPI:
@@ -52,6 +58,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         same_site="lax",
         max_age=SESSION_MAX_AGE_S,
     )
+    app.add_exception_handler(AiLimitExceeded, ai_limit_response)
     for module in (
         health,
         auth,

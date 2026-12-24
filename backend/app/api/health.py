@@ -9,7 +9,6 @@ from pydantic import BaseModel
 from sqlalchemy.orm import Session
 
 from app import __version__
-from app.accounts import ensure_owner_user
 from app.api.deps import current_user_id, require_ingest_token, require_user
 from app.config import Settings, get_settings
 from app.core.health_daily import MIN_STEP_DAYS, steps_average
@@ -46,18 +45,16 @@ class IngestOut(BaseModel):
     updated: int
 
 
-@router.post(
-    "/health/ingest", response_model=IngestOut, dependencies=[Depends(require_ingest_token)]
-)
+@router.post("/health/ingest", response_model=IngestOut)
 def ingest(
     body: IngestIn,
     db: Session = Depends(get_db),
     settings: Settings = Depends(get_settings),
+    user_id: int = Depends(require_ingest_token),
 ) -> IngestOut:
     """Idempotentne: ta sama próbka (typ, początek, źródło) wysłana ponownie nie dubluje się.
 
-    Token Skrótów jest jeden, więc próbki trafiają na konto właściciela (#1). Osobny token
-    na konto: etap 8, krok 4.
+    Próbki trafiają na konto wskazane przez token (`require_ingest_token`).
     """
     try:
         samples = parse_ingest(
@@ -71,8 +68,7 @@ def ingest(
         )
     except IngestError as exc:
         raise HTTPException(422, str(exc)) from exc
-    owner_id = ensure_owner_user(db, settings).id
-    inserted, updated = repo.upsert_health_samples(db, owner_id, samples)
+    inserted, updated = repo.upsert_health_samples(db, user_id, samples)
     return IngestOut(received=len(samples), inserted=inserted, updated=updated)
 
 

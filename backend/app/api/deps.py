@@ -4,6 +4,7 @@ from collections.abc import Callable
 from functools import lru_cache
 
 from fastapi import Depends, HTTPException, Request
+from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.accounts import ensure_owner_user
@@ -16,7 +17,7 @@ from app.db.models import AppUser
 from app.db.session import get_db
 from app.fdc.client import FdcClient
 from app.off.client import FoodDraft, fetch_product, search_products
-from app.security import token_matches
+from app.security import ingest_token_hash, token_matches
 
 
 def session_user_id(request: Request, db: Session, settings: Settings) -> int | None:
@@ -65,11 +66,31 @@ def require_admin(user: AppUser = Depends(require_user)) -> AppUser:
     return user
 
 
-def require_ingest_token(request: Request, settings: Settings = Depends(get_settings)) -> None:
-    """Token tylko do zapisu próbek zdrowotnych: `Authorization: Bearer <token>`."""
+def require_ingest_token(
+    request: Request,
+    db: Session = Depends(get_db),
+    settings: Settings = Depends(get_settings),
+) -> int:
+    """Id konta, na które trafiają próbki: `Authorization: Bearer <token>`.
+
+    Token konta (Profil → „Apple Zdrowie”) wskazuje konto, które go utworzyło. Wspólny
+    `INGEST_TOKEN` z serwera dalej oznacza konto #1, więc automatyzacja właściciela sprzed
+    etapu 8 działa bez zmian. O koncie nigdy nie decyduje ciasteczko sesji.
+    """
+    denied = HTTPException(401, "Nieprawidłowy token.")
     scheme, _, token = request.headers.get("authorization", "").partition(" ")
-    if scheme.lower() != "bearer" or not token_matches(token.strip(), settings.ingest_token):
-        raise HTTPException(401, "Nieprawidłowy token.")
+    token = token.strip()
+    if scheme.lower() != "bearer" or not token:
+        raise denied
+    digest = ingest_token_hash(token)
+    user = db.scalar(select(AppUser).where(AppUser.ingest_token_hash == digest))
+    if user is None or not token_matches(digest, user.ingest_token_hash or ""):
+        if not token_matches(token, settings.ingest_token):
+            raise denied
+        user = ensure_owner_user(db, settings)
+    if user.disabled_at is not None:
+        raise denied
+    return user.id
 
 
 OffFetcher = Callable[[str], FoodDraft | None]

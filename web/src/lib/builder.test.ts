@@ -242,6 +242,7 @@ describe("plan z AI (krok 3)", () => {
     expect(submitLabel("preset", true)).toBe("Układam plan…");
     expect(notesHint("ai")).toMatch(/AI weźmie te uwagi pod uwagę/);
     expect(notesHint("preset")).toMatch(/nie czytają uwag/);
+    expect(notesHint("preset", true)).toContain("plan z AI (Pro)");
   });
 });
 

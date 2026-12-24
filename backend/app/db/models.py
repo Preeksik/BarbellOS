@@ -189,7 +189,8 @@ class MealEntry(MacroColumns, Base):
     user_id: Mapped[int] = mapped_column(ForeignKey("app_user.id", ondelete="CASCADE"))
     date: Mapped[date] = mapped_column(Date)
     meal_slot: Mapped[str] = mapped_column(String(16))
-    food_id: Mapped[int | None] = mapped_column(ForeignKey("food.id"))
+    # Usunięcie produktu nie usuwa wpisu: nazwa i wartości są we wpisie.
+    food_id: Mapped[int | None] = mapped_column(ForeignKey("food.id", ondelete="SET NULL"))
     food_name: Mapped[str] = mapped_column(String(255))
     # Ilość w gramach albo mililitrach (`unit`), skopiowana z produktu w chwili dodania.
     amount: Mapped[float]
@@ -594,13 +595,15 @@ class AppUser(Base):
     """Konto (etap 8). Konto #1 to dotychczasowy właściciel (`ensure_owner_user`)."""
 
     __tablename__ = "app_user"
+    # Import znajduje konto po hashu tokenu; konta bez tokenu (NULL) nie kolidują.
+    __table_args__ = (Index("ux_app_user_ingest_token_hash", "ingest_token_hash", unique=True),)
 
     id: Mapped[int] = mapped_column(primary_key=True)
     email: Mapped[str] = mapped_column(String(254), unique=True, index=True)  # małe litery
     password_hash: Mapped[str] = mapped_column(Text, default="")  # scrypt$… z app.security
     tier: Mapped[str] = mapped_column(String(16), default="free")  # free | pro
     is_admin: Mapped[bool] = mapped_column(default=False)
-    ingest_token_hash: Mapped[str | None] = mapped_column(String(128))  # etap 8, krok 4
+    ingest_token_hash: Mapped[str | None] = mapped_column(String(128))  # SHA-256 tokenu Skrótów
     created_at: Mapped[datetime] = mapped_column(TZDateTime, default=utcnow)
     disabled_at: Mapped[datetime | None] = mapped_column(TZDateTime)
 

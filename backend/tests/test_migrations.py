@@ -889,6 +889,106 @@ def test_diet_isolation_migration_keeps_data(tmp_path, start, owner):
     check_diet_isolation_migration(f"sqlite:///{tmp_path / 'diet.db'}", start=start, owner=owner)
 
 
+# ---------- migracja 0029: token Skrótów na konto (etap 8, krok 4) ----------
+
+
+def check_ingest_token_migration(url: str, prepare=None) -> None:
+    """Dane sprzed 0029 zostają, hash tokenu jest unikalny, a usunięcie produktu zostawia wpis.
+
+    Wspólne dla SQLite i Postgresa (w CI).
+    """
+    from sqlalchemy.exc import IntegrityError
+
+    from app.db.models import AppUser
+
+    engine = create_engine(url)
+    if prepare:
+        prepare(engine)
+    config = Config(str(BACKEND / "alembic.ini"))
+    config.set_main_option("script_location", str(BACKEND / "app" / "db" / "migrations"))
+    config.set_main_option("sqlalchemy.url", url)
+    config.attributes["configure_logging"] = False
+    command.upgrade(config, "0028")
+    factory = sessionmaker(engine, expire_on_commit=False)
+    with factory() as db:
+        assert db.get(AppUser, 1) is not None  # konto założone przez 0027
+        db.execute(
+            _table(engine, "nutrient").insert(),
+            {"id": "calcium", "name_pl": "Wapń", "unit": "mg", "grp": "mineral"},
+        )
+        db.execute(
+            _table(engine, "food").insert(),
+            {
+                "id": 1,
+                "kind": "generic",
+                "name": "Woda",
+                "origin": "user",
+                "unit": "ml",
+                "macro_source": "user",
+            },
+        )
+        db.add(AppUser(email="bez-danych@example.com"))
+        db.commit()
+        assert _add_diet_account(db, "kolega@example.com") == 3
+    names = ("app_user", "food", "meal_entry", "meal_template_item", "user_food_favorite")
+    before = {name: _contents(engine, name) for name in names}
+    assert before["meal_entry"][0]["food_id"] is not None
+
+    def food_rule() -> str | None:
+        keys = inspect(engine).get_foreign_keys("meal_entry")
+        key = next(k for k in keys if k["constrained_columns"] == ["food_id"])
+        return key["options"].get("ondelete")
+
+    def token_indexes() -> list[dict]:
+        return [
+            i for i in inspect(engine).get_indexes("app_user")
+            if i["column_names"] == ["ingest_token_hash"]
+        ]  # fmt: skip
+
+    def set_hash(user_id: int, value: str | None) -> None:
+        with engine.begin() as conn:
+            conn.execute(
+                text("UPDATE app_user SET ingest_token_hash = :v WHERE id = :id"),
+                {"v": value, "id": user_id},
+            )
+
+    for _ in range(2):  # drugi raz po cofnięciu do 0028
+        assert food_rule() is None and token_indexes() == []
+        command.upgrade(config, "head")
+        assert {name: _contents(engine, name) for name in names} == before
+        assert food_rule() == "SET NULL"
+        assert [(i["name"], bool(i["unique"])) for i in token_indexes()] == [
+            ("ux_app_user_ingest_token_hash", True)
+        ]
+        indexes = {i["name"] for i in inspect(engine).get_indexes("meal_entry")}
+        assert "ix_meal_entry_user_date" in indexes
+
+        set_hash(2, "a" * 64)  # pozostałe konta mają NULL i nie kolidują
+        with pytest.raises(IntegrityError):
+            set_hash(3, "a" * 64)
+        set_hash(3, "b" * 64)
+        set_hash(2, None)
+        set_hash(3, None)
+        command.downgrade(config, "0028")
+        assert {name: _contents(engine, name) for name in names} == before
+    command.upgrade(config, "head")
+
+    with engine.connect() as conn:
+        if engine.dialect.name == "sqlite":
+            conn.exec_driver_sql("PRAGMA foreign_keys=ON")
+        entry = before["meal_entry"][0]
+        conn.execute(text("DELETE FROM food WHERE id = :id"), {"id": entry["food_id"]})
+        conn.commit()
+        if engine.dialect.name == "sqlite":
+            conn.exec_driver_sql("PRAGMA foreign_keys=OFF")
+    assert _contents(engine, "meal_entry") == [{**entry, "food_id": None}]
+    engine.dispose()
+
+
+def test_ingest_token_migration(tmp_path):
+    check_ingest_token_migration(f"sqlite:///{tmp_path / 'token.db'}")
+
+
 def test_shared_foods_alone_do_not_need_an_owner(tmp_path):
     """Sama woda w bazie bez kont: migracja nie zakłada konta na zapas."""
     url = f"sqlite:///{tmp_path / 'water.db'}"

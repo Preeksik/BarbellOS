@@ -17,6 +17,7 @@ from app.core.search import Candidate, words
 from app.core.targets import TargetRow
 from app.db.models import (
     AiRun,
+    AppUser,
     CaffeineDose,
     DailyTarget,
     Food,
@@ -795,6 +796,35 @@ def log_ai_run(
     db.add(run)
     db.commit()
     return run
+
+
+def reject_ai_run(db: Session, user_id: int, run_id: int) -> None:
+    """Odpowiedź modelu odrzucona przez kod: zostaje w kosztach, ale nie zabiera limitu."""
+    run = db.get(AiRun, run_id)
+    if run is not None and run.user_id == user_id:
+        run.status = "invalid"
+        db.commit()
+
+
+def user_tier(db: Session, user_id: int) -> str | None:
+    return db.scalar(select(AppUser.tier).where(AppUser.id == user_id))
+
+
+def count_ok_ai_runs(
+    db: Session, user_id: int, tasks: list[str], start: datetime, end: datetime
+) -> int:
+    """Udane wywołania z podanych zadań: tyle z limitu planu konto już wykorzystało."""
+    return db.scalar(
+        select(func.count())
+        .select_from(AiRun)
+        .where(
+            AiRun.user_id == user_id,
+            AiRun.created_at >= start,
+            AiRun.created_at < end,
+            AiRun.status == "ok",
+            AiRun.task.in_(tasks),
+        )
+    )
 
 
 def ai_runs_between(db: Session, user_id: int, start: datetime, end: datetime) -> list[AiRun]:

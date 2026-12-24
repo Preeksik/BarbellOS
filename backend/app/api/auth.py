@@ -17,7 +17,13 @@ from app.config import Settings, get_settings
 from app.core import accounts as rules
 from app.db.models import AppUser, InviteCode, utcnow
 from app.db.session import get_db
-from app.security import LoginLimiter, hash_password, verify_password
+from app.security import (
+    LoginLimiter,
+    hash_password,
+    ingest_token_hash,
+    new_ingest_token,
+    verify_password,
+)
 
 router = APIRouter(prefix="/api/auth", tags=["auth"])
 limiter = LoginLimiter()
@@ -39,6 +45,7 @@ class UserOut(BaseModel):
     email: str
     tier: str
     is_admin: bool
+    has_ingest_token: bool  # czy konto ma token Skrótów; samego tokenu nie da się odczytać
 
 
 class SessionOut(BaseModel):
@@ -64,6 +71,10 @@ class PasswordIn(BaseModel):
     new_password: str = Field(max_length=rules.PASSWORD_MAX + 1)
 
 
+class IngestTokenOut(BaseModel):
+    token: str
+
+
 class InviteIn(BaseModel):
     tier: Literal["free", "pro"] = "free"
     note: str | None = Field(default=None, max_length=120)
@@ -81,7 +92,13 @@ class InviteOut(BaseModel):
 
 
 def _user_out(user: AppUser) -> UserOut:
-    return UserOut(id=user.id, email=user.email, tier=user.tier, is_admin=user.is_admin)
+    return UserOut(
+        id=user.id,
+        email=user.email,
+        tier=user.tier,
+        is_admin=user.is_admin,
+        has_ingest_token=user.ingest_token_hash is not None,
+    )
 
 
 def _client(request: Request) -> str:
@@ -216,6 +233,34 @@ def change_password(
 @router.post("/logout", status_code=204)
 def logout(request: Request) -> Response:
     request.session.clear()
+    return Response(status_code=204)
+
+
+# ---------- token Skrótów (Apple Zdrowie) ----------
+
+
+@router.post("/ingest-token", response_model=IngestTokenOut)
+def create_ingest_token(
+    response: Response, user: AppUser = Depends(require_user), db: Session = Depends(get_db)
+) -> IngestTokenOut:
+    """Nowy token Skrótów konta. Poprzedni od razu przestaje działać.
+
+    Pełny token jest tylko w tej odpowiedzi: baza trzyma hash, więc nie da się go odczytać
+    ponownie, tylko utworzyć następny.
+    """
+    token = new_ingest_token()
+    user.ingest_token_hash = ingest_token_hash(token)
+    db.commit()
+    response.headers["Cache-Control"] = "no-store"
+    return IngestTokenOut(token=token)
+
+
+@router.delete("/ingest-token", status_code=204)
+def delete_ingest_token(
+    user: AppUser = Depends(require_user), db: Session = Depends(get_db)
+) -> Response:
+    user.ingest_token_hash = None
+    db.commit()
     return Response(status_code=204)
 
 

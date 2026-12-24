@@ -28,6 +28,7 @@ from app.core import plan_builder as builder
 from app.core import season as core
 from app.core.exercise_catalog import CATALOG
 from app.core.progression import MUSCLE_GROUPS, OTHER_GROUP, OTHER_LABEL
+from app.db import repo
 from app.db.models import Plan, PlanSettings
 from app.db.session import get_db
 from app.services.ai_calls import release, run_logged
@@ -328,6 +329,7 @@ async def preview_ai(
         built = builder.compile_ai_blueprint(result.data.model_dump(), answers, constraints)
     except builder.AiPlanInvalid as exc:
         log.warning("Szkic planu z AI odrzucony: %s", exc)
+        await run_in_threadpool(repo.reject_ai_run, db, user_id, run_id)
         raise HTTPException(502, f"{exc} Spróbuj ponownie albo ułóż plan z gotowych.") from exc
     return AiPreviewOut(
         plan=built.plan,

@@ -3105,3 +3105,109 @@ button.tap:focus-visible {
 .inviteactions button {
   min-height: 44px;
 }
+
+/* ---------- etap 8, krok 4: limity AI i token Skrótów ---------- */
+
+.ailimits {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  margin: 0 0 12px;
+  padding: 0;
+  list-style: none;
+}
+
+.ailimit {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: baseline;
+  gap: 6px 12px;
+}
+
+.ailimitvalue {
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
+.ailimitbar {
+  grid-column: 1 / -1;
+  height: 6px;
+  overflow: hidden;
+  border-radius: var(--radius);
+  background: var(--surface-2);
+}
+
+.ailimitbar > span {
+  display: block;
+  height: 100%;
+  border-radius: inherit;
+  background: var(--ai);
+}
+
+.ailimit.full .ailimitvalue,
+.ailimitnote {
+  color: var(--warn);
+}
+
+.ailimit.full .ailimitbar > span {
+  background: var(--warn);
+}
+
+.ailimitnote {
+  grid-column: 1 / -1;
+  font-size: 0.85rem;
+}
+
+.ailimit.locked .ailimitvalue {
+  color: var(--muted);
+}
+
+/* Nowy token widać tylko raz, więc odcina się od reszty karty. */
+.newtoken {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  margin: 12px 0;
+  padding: 14px;
+  border: 1px solid var(--warn);
+  border-radius: var(--radius);
+}
+
+.newtoken p {
+  margin: 0;
+}
+
+.tokenfield {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 6px;
+  min-width: 0;
+}
+
+.tokenlabel {
+  font-size: 0.85rem;
+  font-weight: 600;
+}
+
+/* Token i adres łamią się w dowolnym miejscu: nic nie wychodzi poza ekran. */
+.tokenfield code {
+  max-width: 100%;
+  font-family: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+  font-size: 0.9rem;
+  line-height: 1.45;
+  overflow-wrap: anywhere;
+  user-select: all;
+  -webkit-user-select: all;
+}
+
+.tokenactions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.tokenfield button,
+.tokenactions button {
+  min-height: 44px;
+}

@@ -115,6 +115,11 @@ button.bmethod.bai {
   box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--ai) 40%, transparent);
 }
 
+/* Konto Free: karta jest informacją, nie przyciskiem. */
+.bmethod.bai.blocked {
+  box-shadow: inset 0 0 0 1px var(--line);
+}
+
 button.bmethod.bown {
   box-shadow: inset 0 0 0 1px var(--line);
 }
@@ -712,6 +717,10 @@ button.bfix {
   color: var(--ai);
   font-size: 0.8rem;
   font-weight: 500;
+}
+
+.mgoal summary small.plain {
+  color: var(--muted);
 }
 
 .mgoal summary:focus-visible {

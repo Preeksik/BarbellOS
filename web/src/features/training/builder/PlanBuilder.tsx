@@ -1,5 +1,6 @@
 import { useIsMutating, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useRef, useState } from "react";
+import { AI_USAGE_KEY, planAiLocked } from "../../../lib/aiLimits";
 import {
   type BuilderAnswers,
   type BuilderCatalog,
@@ -7,6 +8,7 @@ import {
   type BuilderPreview,
   type PlanReview,
   type ProfileResponse,
+  type Session,
   api,
 } from "../../../lib/api";
 import {
@@ -21,7 +23,13 @@ import {
   toPayload,
 } from "../../../lib/builder";
 import { toIsoDay } from "../../../lib/diary";
-import { ONLINE_MUTATION, PLAN_WRITES_FILTER, PROFILE_QUERY_KEY, resetAfterPlanChange } from "../../../lib/offline";
+import {
+  ONLINE_MUTATION,
+  PLAN_WRITES_FILTER,
+  PROFILE_QUERY_KEY,
+  SESSION_KEY,
+  resetAfterPlanChange,
+} from "../../../lib/offline";
 import { BuilderStart } from "./BuilderStart";
 import { ManualBuilder } from "./ManualBuilder";
 import { PlanPreview } from "./PlanPreview";
@@ -30,7 +38,6 @@ import { PlanWizard } from "./PlanWizard";
 type Stage = "start" | "wizard" | "manual" | "preview";
 type PreviewRequest = { answers: BuilderAnswers; mode: BuilderMode; feedback?: string; previous?: BuilderPreview };
 
-const AI_USAGE_KEY = ["ai-usage"];
 const CATALOG_KEY = ["training-builder-catalog"];
 const DAY_MS = 24 * 60 * 60 * 1000;
 
@@ -72,6 +79,10 @@ export function PlanBuilder({
   // Plan własny zostaje w stanie po „Wróć do edycji” i po zamknięciu podglądu.
   const [draft, setDraft] = useState<ManualDraft | null>(null);
   const pending = useIsMutating(PLAN_WRITES_FILTER);
+
+  // Plan z AI i ocena AI są w planie Pro. To tylko podpowiedź na ekranie: limit pilnuje serwer.
+  const session = useQuery({ queryKey: SESSION_KEY, queryFn: () => api.get<Session>("/api/auth/me") });
+  const aiLocked = planAiLocked(session.data?.user?.tier);
 
   const profile = useQuery({
     queryKey: PROFILE_QUERY_KEY,
@@ -170,6 +181,7 @@ export function PlanBuilder({
       <div ref={rootRef} className="builder">
         <BuilderStart
           first={first}
+          aiLocked={aiLocked}
           onPreset={() => open("preset")}
           onAi={() => open("ai")}
           onManual={() => {
@@ -190,6 +202,7 @@ export function PlanBuilder({
         {answers ? (
           <PlanWizard
             mode={mode}
+            aiLocked={aiLocked}
             step={step}
             answers={answers}
             fromProfile={fromProfile}
@@ -226,6 +239,7 @@ export function PlanBuilder({
       <div ref={rootRef} className="builder">
         <ManualBuilder
           draft={draft}
+          aiLocked={aiLocked}
           onChange={setDraft}
           catalog={catalog.data}
           catalogError={catalog.isError && !catalog.data ? "Nie udało się wczytać katalogu ćwiczeń. Sprawdź połączenie." : null}
@@ -268,6 +282,7 @@ export function PlanBuilder({
           review={
             source === "manual" && draft
               ? {
+                  locked: aiLocked,
                   data: review.data,
                   busy: review.isPending,
                   error: review.error?.message ?? null,

@@ -23,6 +23,7 @@ from app.ai.schemas import MealEstimate, SupplementLabel
 from app.api.deps import current_user_id, get_ai_router, require_user
 from app.api.diet import FoodOut, Per100, _label_image, foods_out
 from app.config import Settings, get_settings
+from app.core import ai_limits as limits
 from app.core.ai_cost import usage_summary
 from app.core.label import image_mime
 from app.core.meal_draft import clean_items, match_item, portion
@@ -254,12 +255,22 @@ class TaskUsageOut(BaseModel):
     cost_usd: float
 
 
+class LimitOut(BaseModel):
+    key: Literal["diet", "coach", "plan"]
+    label: str
+    used: int
+    limit: int  # 0 = funkcja tylko w planie Pro
+    remaining: int
+
+
 class UsageOut(BaseModel):
     month: str  # RRRR-MM
     runs: int
     cost_usd: float  # według cennika płatnego poziomu
     unpriced_runs: int  # wywołania modelu spoza cennika
     by_task: list[TaskUsageOut]
+    tier: Literal["free", "pro"]
+    limits: list[LimitOut]  # udane wywołania miesiąca względem limitów planu
 
 
 @router.get("/usage", response_model=UsageOut)
@@ -276,8 +287,8 @@ def usage(
     year, mon = map(int, month.split("-"))
     if not 1 <= mon <= 12:
         raise HTTPException(422, "Nieprawidłowy miesiąc.")
-    start = dt.datetime(year, mon, 1, tzinfo=zone)
-    end = dt.datetime(year + mon // 12, mon % 12 + 1, 1, tzinfo=zone)
+    start, end = limits.month_bounds(year, mon, zone)
+    tier = limits.normalize_tier(repo.user_tier(db, user_id))
     runs = repo.ai_runs_between(db, user_id, start, end)
     by_task, unpriced = usage_summary(
         {
@@ -295,4 +306,9 @@ def usage(
         cost_usd=round(sum(t.cost_usd for t in by_task), 6),
         unpriced_runs=unpriced,
         by_task=[TaskUsageOut(**vars(t)) for t in by_task],
+        tier=tier,
+        limits=[
+            LimitOut(key=b.key, label=b.label, used=b.used, limit=b.limit, remaining=b.remaining)
+            for b in limits.visible_limits(tier, (r.task for r in runs if r.status == "ok"))
+        ],
     )

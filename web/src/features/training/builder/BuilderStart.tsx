@@ -1,10 +1,18 @@
 import { PlanImport } from "../PlanImport";
 
+const AI_ICON = (
+  <svg className="bicon" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2}>
+    <path d="M12 3l1.8 4.7L18.5 9.5l-4.7 1.8L12 16l-1.8-4.7L5.5 9.5l4.7-1.8z" strokeLinejoin="round" />
+    <path d="M18 15l.9 2.1L21 18l-2.1.9L18 21l-.9-2.1L15 18l2.1-.9z" strokeLinejoin="round" />
+  </svg>
+);
+
 /**
  * Wybór metody nowego planu: gotowe plany, plan z AI, plan własny i import z pliku.
  */
 export function BuilderStart({
   first,
+  aiLocked = false,
   onPreset,
   onAi,
   onManual,
@@ -12,6 +20,8 @@ export function BuilderStart({
   onImported,
 }: {
   first: boolean;
+  /** Konto Free: karta AI zostaje jako informacja, bez przejścia do kwestionariusza. */
+  aiLocked?: boolean;
   onPreset: () => void;
   onAi: () => void;
   onManual: () => void;
@@ -49,19 +59,31 @@ export function BuilderStart({
           </span>
         </button>
 
-        <button type="button" className="bmethod bai" onClick={onAi}>
-          <svg className="bicon" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2}>
-            <path d="M12 3l1.8 4.7L18.5 9.5l-4.7 1.8L12 16l-1.8-4.7L5.5 9.5l4.7-1.8z" strokeLinejoin="round" />
-            <path d="M18 15l.9 2.1L21 18l-2.1.9L18 21l-.9-2.1L15 18l2.1-.9z" strokeLinejoin="round" />
-          </svg>
-          <span className="btext">
-            <span className="btitle">Ułóż z AI</span>
-            <span className="bdesc">
-              Te same pytania i uwagi własnymi słowami. AI ułoży tydzień z ćwiczeń pasujących do
-              sprzętu i ograniczeń, a aplikacja sprawdzi serie i czas.
+        {aiLocked ? (
+          <div className="bmethod bai blocked">
+            {AI_ICON}
+            <span className="btext">
+              <span className="btitle">
+                Ułóż z AI <span className="tierbadge pro">Pro</span>
+              </span>
+              <span className="bdesc">
+                Układanie planu przez AI jest dostępne w planie Pro. „Dopasuj z gotowych” zada te same pytania
+                i ułoży plan bez AI.
+              </span>
             </span>
-          </span>
-        </button>
+          </div>
+        ) : (
+          <button type="button" className="bmethod bai" onClick={onAi}>
+            {AI_ICON}
+            <span className="btext">
+              <span className="btitle">Ułóż z AI</span>
+              <span className="bdesc">
+                Te same pytania i uwagi własnymi słowami. AI ułoży tydzień z ćwiczeń pasujących do
+                sprzętu i ograniczeń, a aplikacja sprawdzi serie i czas.
+              </span>
+            </span>
+          </button>
+        )}
 
         <button type="button" className="bmethod bown" onClick={onManual}>
           <svg className="bicon" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2}>
@@ -72,7 +94,7 @@ export function BuilderStart({
             <span className="btitle">Ułożę sam</span>
             <span className="bdesc">
               Własne dni i ćwiczenia z katalogu albo spoza niego. Aplikacja policzy czas i serie
-              na partię i powie, co poprawić. Ocena AI tylko na życzenie.
+              na partię i powie, co poprawić. {aiLocked ? "Ocena AI w planie Pro." : "Ocena AI tylko na życzenie."}
             </span>
           </span>
         </button>

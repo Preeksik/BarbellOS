@@ -1,9 +1,9 @@
 import { useMutation, useMutationState, useQuery, useQueryClient } from "@tanstack/react-query";
 import { type FormEvent, useState } from "react";
+import { TIER_LABEL } from "../../lib/aiLimits";
 import { type AccountTier, type Invite, type Session, api } from "../../lib/api";
 import { ONLINE_MUTATION, SESSION_KEY, UNSENT_FILTER, logoutAndClear } from "../../lib/offline";
 
-const TIER_LABEL: Record<AccountTier, string> = { free: "Free", pro: "Pro" };
 const INVITES_KEY = ["auth", "invites"] as const;
 const PASSWORD_MIN = 10; // jak w `core/accounts.py`
 

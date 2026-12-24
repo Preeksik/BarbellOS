@@ -32,6 +32,7 @@ from .test_migrations import (
     check_accounts_after_migration,
     check_diet_isolation_migration,
     check_existing_plan_becomes_active,
+    check_ingest_token_migration,
     check_isolation_migration,
     check_old_ai_entries_become_products,
     check_track_gym_from_session_log,
@@ -192,3 +193,13 @@ def test_diet_isolation_migration_keeps_data_on_postgres(start, owner):
             connection.execute(text("drop schema public cascade; create schema public"))
 
     check_diet_isolation_migration(_url(URL), start=start, owner=owner, prepare=clean)
+
+
+def test_ingest_token_migration_on_postgres():
+    """Migracja 0029 na Postgresie: unikalny hash tokenu i wpis po usunięciu produktu."""
+
+    def clean(engine):
+        with engine.begin() as connection:
+            connection.execute(text("drop schema public cascade; create schema public"))
+
+    check_ingest_token_migration(_url(URL), prepare=clean)

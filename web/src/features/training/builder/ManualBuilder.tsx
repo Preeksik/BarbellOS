@@ -27,6 +27,7 @@ import { ExercisePicker } from "./ExercisePicker";
  */
 export function ManualBuilder({
   draft,
+  aiLocked = false,
   onChange,
   catalog,
   catalogError,
@@ -36,6 +37,8 @@ export function ManualBuilder({
   onClose,
 }: {
   draft: ManualDraft;
+  /** Konto Free: bez uwag dla AI, bo ocena planu jest w planie Pro. */
+  aiLocked?: boolean;
   onChange: (draft: ManualDraft) => void;
   catalog: BuilderCatalog | undefined;
   catalogError: string | null;
@@ -126,7 +129,7 @@ export function ManualBuilder({
       <details className="mgoal">
         <summary>
           <span>Cel i staż</span>
-          <small>do oceny AI</small>
+          <small className={aiLocked ? "plain" : undefined}>{aiLocked ? "przerwy i opis bloku" : "do oceny AI"}</small>
         </summary>
         <div className="mgoalbody">
           <div className="bgroup">
@@ -161,16 +164,18 @@ export function ManualBuilder({
               ))}
             </div>
           </div>
-          <label className="bnotes bai">
-            <span className="bglabel">Uwagi dla AI</span>
-            <textarea
-              rows={2}
-              maxLength={NOTES_MAX}
-              placeholder="Np. biegam we wtorki, chcę mocniejsze plecy"
-              value={draft.notes}
-              onChange={(e) => onChange({ ...draft, notes: e.target.value })}
-            />
-          </label>
+          {!aiLocked && (
+            <label className="bnotes bai">
+              <span className="bglabel">Uwagi dla AI</span>
+              <textarea
+                rows={2}
+                maxLength={NOTES_MAX}
+                placeholder="Np. biegam we wtorki, chcę mocniejsze plecy"
+                value={draft.notes}
+                onChange={(e) => onChange({ ...draft, notes: e.target.value })}
+              />
+            </label>
+          )}
           <span className="bgnote">Cel ustawia też przerwy w szacunku czasu i opis bloku.</span>
         </div>
       </details>

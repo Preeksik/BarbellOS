@@ -205,7 +205,8 @@ export function submitLabel(mode: BuilderMode, busy: boolean): string {
 }
 
 /** Podpowiedź pod polem uwag: gotowe plany ich nie czytają, AI tak. */
-export function notesHint(mode: BuilderMode): string {
+export function notesHint(mode: BuilderMode, aiLocked = false): string {
+  if (aiLocked) return "Gotowe plany nie czytają uwag. Uwzględnia je tylko plan z AI (Pro).";
   return mode === "ai"
     ? "AI weźmie te uwagi pod uwagę (np. ulubione ćwiczenia, plan dnia, ograniczenia)."
     : "Gotowe plany nie czytają uwag. Uwzględni je plan z AI.";

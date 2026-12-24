@@ -30,13 +30,13 @@ from app.core.micros import (
 from app.db import repo
 from app.db.models import Food
 from app.fdc.client import FdcClient, FdcError, FdcFood
-from app.services.ai_calls import release, run_logged
+from app.services.ai_calls import AiLimitExceeded, release, run_logged
 
 log = logging.getLogger(__name__)
 
 
 class QueryUnavailable(Exception):
-    """Nie udało się przetłumaczyć nazwy produktu (model AI nie odpowiedział)."""
+    """Nie udało się przetłumaczyć nazwy produktu (model nie odpowiedział albo limit konta)."""
 
 
 class Outcome(StrEnum):
@@ -58,8 +58,8 @@ async def query_for(db: Session, user_id: int, food: Food, ai: AiRouter) -> str:
         result, _ = await run_logged(
             db, user_id, ai, Task.FOOD_QUERY, FOOD_QUERY_PROMPT.format(name=food.name), FoodQuery
         )
-    except AllProvidersFailed as exc:
-        raise QueryUnavailable from exc
+    except (AllProvidersFailed, AiLimitExceeded) as exc:
+        raise QueryUnavailable(str(exc)) from exc
     query = " ".join(result.data.query_en.split())[:120]
     if query:
         food.name_en = query  # następnym razem bez wywołania modelu

@@ -60,6 +60,8 @@ export interface SessionUser {
   email: string;
   tier: AccountTier;
   is_admin: boolean;
+  /** Czy konto ma własny token Skrótów (samego tokenu serwer nigdy nie zwraca ponownie). */
+  has_ingest_token: boolean;
 }
 
 export interface Session {
@@ -563,6 +565,15 @@ export interface Coach {
   share_health: boolean;
 }
 
+/** Grupa limitu AI; `limit` równy 0 oznacza funkcję tylko w planie Pro. */
+export interface AiLimit {
+  key: "diet" | "coach" | "plan";
+  label: string;
+  used: number;
+  limit: number;
+  remaining: number;
+}
+
 export interface AiUsage {
   month: string;
   runs: number;
@@ -576,6 +587,8 @@ export interface AiUsage {
     output_tokens: number;
     cost_usd: number;
   }[];
+  tier: AccountTier;
+  limits: AiLimit[];
 }
 
 // ---------- mikroskładniki i tydzień (etap 6) ----------

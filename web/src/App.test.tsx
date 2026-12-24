@@ -16,7 +16,7 @@ vi.mock("./features/today/TodayPage", () => ({
 }));
 vi.mock("./lib/appUpdate", () => ({ BUILD_TIME: "", applyUpdate: () => undefined, useUpdateReady: () => false }));
 
-const OWNER = { id: 1, email: "ja@example.com", tier: "pro", is_admin: true } as const;
+const OWNER = { id: 1, email: "ja@example.com", tier: "pro", is_admin: true, has_ingest_token: false } as const;
 const SIGNED_IN: Session = { authenticated: true, auth_required: true, user: OWNER };
 const SIGNED_OUT: Session = { authenticated: false, auth_required: true, user: null };
 

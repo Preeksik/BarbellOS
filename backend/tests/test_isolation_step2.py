@@ -17,6 +17,7 @@ from app.api.deps import get_fdc_client
 from app.api.training import Loaded
 from app.db.models import (
     AiRun,
+    AppUser,
     BodyWeight,
     CaffeineDose,
     CoachNote,
@@ -309,7 +310,7 @@ def test_same_health_samples_live_side_by_side(owner, friend, db_factory):
         assert [e["kg"] for e in weight["entries"]] == [80.0 * factor]
 
 
-def test_ingest_goes_only_to_the_owner(owner, friend, db_factory):
+def test_server_token_goes_only_to_the_owner(owner, friend, db_factory):
     body = {"type": "steps", "starts": ["2026-10-28T06:00:00Z"], "values": [5000], "source": "iPh"}
     headers = {"Authorization": f"Bearer {INGEST_TOKEN}"}
     add(db_factory, sample(FRIEND, "steps", source="iPh", value=1))
@@ -491,6 +492,9 @@ def ai_requests(client, food_id: int) -> dict:
 def test_every_ai_call_is_logged_on_the_calling_account(
     owner, friend, usda, label_ai, db_factory, settings
 ):
+    with db_factory() as db:  # plan z AI jest tylko w Pro
+        db.get(AppUser, FRIEND).tier = "pro"
+        db.commit()
     log_food(friend, dt.date(2026, 10, 28), name="Płatki")
     food_id = rows(db_factory, MealEntry)[0]["food_id"]
     for name, call in ai_requests(friend, food_id).items():

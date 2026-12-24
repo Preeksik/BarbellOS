@@ -9,9 +9,9 @@ Cel: BarbellOS przestaje być aplikacją jednej osoby. Konta zakłada się wył�
 | 1 | Tabele `app_user` i `invite_code`, logowanie e-mailem i hasłem, rejestracja z kodem zaproszenia, przeniesienie właściciela na konto #1 (`pro`, admin), wylogowanie czyszczące pamięć telefonu i IndexedDB, karty „Konto” i „Zaproszenia” w Profilu | kod gotowy 20.12.2026; sprawdzony w Chrome (390×844) na pustej bazie, nie na iPhonie |
 | 2 | Izolacja Treningu, Zdrowia, Coacha i `ai_run`: `user_id` w tabelach, każde zapytanie filtrowane po zalogowanym koncie, testy izolacji między dwoma kontami | kod gotowy 24.12.2026; migracja sprawdzona na SQLite i Postgresie 17, nie na iPhonie |
 | 3 | Izolacja Diety i Profilu: `user_id` w dzienniku, posiłkach, celach i profilu; `user_food_favorite` zamiast `food.favorite_at`; hybrydowa baza `food`: produkty z OFF i USDA wspólne, własne produkty i szacunki AI prywatne (`owner_id`) | kod gotowy 24.12.2026; migracja sprawdzona na SQLite i Postgresie 17, nie na iPhonie |
-| 4 | Twarde limity AI według planu `free` / `pro`, liczone w kodzie; osobny token Skrótów na konto (`ingest_token_hash`), a obecny `INGEST_TOKEN` dalej działa dla konta #1 | do zrobienia |
+| 4 | Twarde limity AI według planu `free` / `pro`, liczone w kodzie; osobny token Skrótów na konto (`ingest_token_hash`), a obecny `INGEST_TOKEN` dalej działa dla konta #1 | kod gotowy 24.12.2026; migracja sprawdzona na SQLite i Postgresie 17, ekrany w Chrome (390×844), nie na iPhonie |
 
-**Stan po kroku 3:** każde konto widzi i zmienia tylko swoje dane. Do kroku 4 zostają dwa ograniczenia: wywołania AI nie mają twardych limitów (konto `free` korzysta z tych samych płatnych modeli co `pro`), a Skróty zapisują Apple Zdrowie tylko na konto #1.
+**Stan po kroku 4: etap 8 jest domknięty w kodzie.** Każde konto widzi i zmienia tylko swoje dane, ma limit wywołań AI według planu i własny token Skrótów. Zostaje sprawdzenie na iPhonie (listy na końcu kroków).
 
 ## Krok 1: konta, zaproszenia i konto właściciela
 
@@ -108,3 +108,46 @@ Testy: `backend/tests/test_isolation_step3.py` (dwa zalogowane konta, w tym prze
 4. Zeskanuj produkt, dodaj go, a potem zrób zdjęcie posiłku i dodaj szkic: oba wpisy są w dniu, a składnik ze zdjęcia jest w wyszukiwarce.
 5. Zaloguj się na konto testowe: Dieta jest pusta, w kafelku Płyny jest „Woda”, nie ma ulubionych, dań, suplementów, celów ani profilu. Wyszukiwarka nie znajduje Twojego własnego produktu bez kodu, a zeskanowany serek znajduje.
 6. Na koncie testowym dodaj wpis, gwiazdkę i suplement, odhacz go i odznacz. Wróć na konto #1: dzień, gwiazdki i odhaczenia są bez zmian.
+
+## Krok 4: limity AI i token Skrótów na konto
+
+1. **Limity AI** (`backend/app/core/ai_limits.py`, czysta logika). Udane wywołania w miesiącu kalendarzowym, w strefie użytkownika:
+
+   | Grupa | Free | Pro |
+   |---|---|---|
+   | Posiłki i etykiety (zdjęcie i opis posiłku, etykieta produktu i suplementu) | 10 | 300 |
+   | Coach (dzień i tydzień razem) | 2 | 100 |
+   | Plan treningowy AI (układanie i ocena razem) | tylko Pro | 30 |
+   | Tłumaczenia nazw do tabel USDA (bez licznika na ekranie) | 60 | 500 |
+
+2. **Egzekwowanie** w jednym miejscu, `ai_slot` w `services/ai_calls.py`, przed wywołaniem modelu. Odmowa nie kosztuje ani jednego zapytania i nie zostawia wiersza w `ai_run`. Limit 0 → 403, wykorzystany → 429, z komunikatem dla użytkownika. Bramka liczy też wywołania w toku, więc dwa żądania naraz nie przejdą na ostatnim wolnym miejscu.
+3. **Co nie zabiera limitu:** awaria modelu, odrzucony komentarz Coacha i szkic planu odrzucony przez kod (od tego kroku zapisywany w `ai_run` jako `invalid`).
+4. **Tłumaczenia po limicie** kończą się po cichu: zapis w dzienniku i wyszukiwarka działają, witaminy uzupełnią się w kolejnym miesiącu.
+5. **`GET /api/ai/usage`** zwraca też `tier` i `limits` (trzy widoczne grupy).
+6. **Token Skrótów.** `POST /api/auth/ingest-token` tworzy token `bos_…` i zwraca go tylko raz (poprzedni przestaje działać), `DELETE` usuwa, `GET /api/auth/me` ma `has_ingest_token`. Baza trzyma SHA-256.
+7. **Import** (`POST /api/health/ingest`): token konta → to konto; wspólny `INGEST_TOKEN` → konto #1, jak dotąd; zablokowane konto, brak i zły token → 401.
+8. **Migracja `0029`:** unikalny indeks `ux_app_user_ingest_token_hash` (konta bez tokenu nie kolidują) i `ON DELETE SET NULL` na `meal_entry.food_id` (usunięcie produktu nie rusza wpisu, bo nazwa i wartości są we wpisie). Cofnięcie do `0028` zostawia dane.
+9. **Telefon.** Profil: paski limitów w karcie „AI w tym miesiącu”, karta „Apple Zdrowie (Skróty)” z tworzeniem, jednorazowym pokazaniem, kopiowaniem i usunięciem tokenu. Kreator planu na koncie Free: plakietka Pro z wyjaśnieniem przy „Ułóż z AI” i ocenie planu.
+10. **`CACHE_VERSION` 7 → 8:** zmienił się kształt `/api/ai/usage` i `/api/auth/me`. Telefon odrzuca starą kopię danych **razem z kolejką niewysłanych zapisów**, więc przed aktualizacją licznik „niewysłane” ma pokazywać zero.
+
+Ograniczenie: plan konta zmienia się na razie tylko w bazie (`app_user.tier`); nie ma ekranu ani płatności.
+
+Testy: `backend/tests/test_ai_limits.py`, `backend/tests/test_ingest_tokens.py`, migracja `0029` w `test_migrations.py` (w CI także na Postgresie), `web/src/lib/aiLimits.test.ts` i `web/src/features/profile/profileCards.test.tsx`.
+
+### Wdrożenie (krok 4)
+
+1. **Zanim przyjmiesz „Nową wersję aplikacji”** na iPhonie: otwórz aplikację z siecią i poczekaj, aż zniknie licznik niewysłanych zapisów.
+2. Nowych zmiennych środowiskowych nie ma. `INGEST_TOKEN` na Renderze zostaje.
+
+## Co sprawdzić na iPhonie (krok 4)
+
+1. Po wdrożeniu i odświeżeniu do nowej wersji aplikacja otwiera się bez logowania, a dane są na miejscu.
+2. **Stary skrót bez żadnych zmian:** uruchom „BarbellOS Sync”. Zdrowie → „Dane z Apple Health” pokazuje świeże dane. Sprawdź też automatyzację po zamknięciu OKOK.
+3. Profil → „AI w tym miesiącu”: trzy paski z limitami Pro (300, 100, 30). Opisz posiłek przez AI i wróć do Profilu: „Posiłki i etykiety” rośnie o 1.
+4. Konto testowe Free → Profil → „Apple Zdrowie (Skróty)” → „Wygeneruj token” → „Kopiuj token”: wklejony w Notatkach jest cały i zaczyna się od `bos_`. „Kopiuj adres” kończy się na `/api/health/ingest`.
+5. Wyjdź z Profilu i wróć: tokenu już nie widać, jest „Twój token jest aktywny”.
+6. Zduplikuj skrót, w kopii podmień token po słowie `Bearer` w każdej akcji „Pobierz zawartość URL” i uruchom: dane pojawiają się w Zdrowiu konta testowego, a na koncie #1 nic się nie zmienia.
+7. „Wygeneruj nowy token” pyta o potwierdzenie; kopia skrótu ze starym tokenem dostaje `401`. „Usuń token” wyłącza też nowy. Stary skrót właściciela dalej działa.
+8. Konto Free → Trening → nowy plan: „Ułóż z AI” ma plakietkę Pro i nie otwiera kwestionariusza; „Dopasuj z gotowych” i „Ułożę sam” działają, a w podglądzie własnego planu ocena AI jest opisana jako Pro.
+9. Konto Free: trzeci komentarz Coacha w miesiącu pokazuje komunikat o limicie (2/2), a poprzedni komentarz zostaje.
+10. Tryb samolotowy: „Wygeneruj token” od razu pokazuje błąd połączenia i nic nie trafia do kolejki.

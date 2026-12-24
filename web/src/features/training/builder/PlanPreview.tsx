@@ -41,6 +41,8 @@ export function PlanPreview({
   };
   /** Tylko plan własny: komentarz AI do liczb policzonych przez serwer. */
   review?: {
+    /** Konto Free: zamiast przycisku informacja, że ocena jest w planie Pro. */
+    locked?: boolean;
     data: PlanReview | undefined;
     onSubmit: () => void;
     busy: boolean;
@@ -196,8 +198,15 @@ export function PlanPreview({
 
       {review && (
         <section className="breview" aria-live="polite">
-          <h3>Oceń plan z AI</h3>
-          {review.data && verdict ? (
+          <h3>
+            Oceń plan z AI {review.locked && <span className="tierbadge pro">Pro</span>}
+          </h3>
+          {review.locked ? (
+            <p className="bwait">
+              Ocena planu przez AI jest dostępna w planie Pro. Serie, czas i ostrzeżenia policzyła już aplikacja,
+              więc plan możesz zapisać bez niej.
+            </p>
+          ) : review.data && verdict ? (
             <>
               <p className={`bverdict bv${verdict.tone}`}>{verdict.label}</p>
               {review.data.headline && <p className="bheadline">{review.data.headline}</p>}

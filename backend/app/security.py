@@ -4,6 +4,7 @@ import base64
 import hashlib
 import hmac
 import os
+import secrets
 import time
 from collections import defaultdict, deque
 
@@ -33,6 +34,17 @@ def verify_password(password: str, stored: str) -> bool:
 
 def token_matches(provided: str, expected: str) -> bool:
     return bool(expected) and hmac.compare_digest(provided.encode(), expected.encode())
+
+
+def new_ingest_token() -> str:
+    """Token Skrótów konta: 256 losowych bitów, z przedrostkiem do rozpoznania w Skrótach."""
+    return f"bos_{secrets.token_urlsafe(32)}"
+
+
+def ingest_token_hash(token: str) -> str:
+    """Hash do zapisu i wyszukiwania. Zwykły SHA-256 wystarcza: token jest losowy i długi,
+    więc nie da się go zgadnąć jak hasła, a import nie może czekać na scrypt."""
+    return hashlib.sha256(token.encode()).hexdigest()
 
 
 class LoginLimiter:

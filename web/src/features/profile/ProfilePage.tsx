@@ -1,7 +1,6 @@
 import { useMutation, useMutationState, useQuery } from "@tanstack/react-query";
 import { type FormEvent, useEffect, useState } from "react";
 import {
-  type AiUsage,
   type Goal,
   type Lifestyle,
   type Plan,
@@ -31,7 +30,9 @@ import { tdeeSource, usedValues } from "../../lib/steps";
 import { formatKcal } from "../diet/macros";
 import { PlanImport } from "../training/PlanImport";
 import { AccountCard, InvitesCard } from "./AccountCards";
+import { AiUsageCard } from "./AiUsageCard";
 import { Diagnostics } from "./Diagnostics";
+import { ShortcutsCard } from "./ShortcutsCard";
 
 /**
  * Tryb życia BEZ chodzenia i treningów (te liczą się osobno). Procent przemiany
@@ -136,6 +137,8 @@ export function ProfilePage() {
       <ThemeCard />
 
       <AccountCard />
+
+      <ShortcutsCard />
 
       <InvitesCard />
 
@@ -707,56 +710,5 @@ function ProfileForm({
         </button>
       </div>
     </form>
-  );
-}
-
-const TASK_LABELS: Record<string, string> = {
-  label_to_food: "Zdjęcie etykiety",
-  supplement_label: "Etykieta suplementu",
-  meal_photo: "Zdjęcie posiłku",
-  text_to_items: "Opis posiłku",
-  day_summary: "Podsumowanie dnia",
-  week_review: "Przegląd tygodnia",
-  food_query: "Tłumaczenie nazw do tabel USDA",
-  generic_names: "Polskie nazwy z tabel USDA",
-  plan_build: "Plan treningowy z AI",
-  plan_review: "Ocena własnego planu (AI)",
-};
-
-/** Licznik kosztów AI w bieżącym miesiącu (etap 2). Koszt według cennika płatnego poziomu. */
-function AiUsageCard() {
-  const usage = useQuery({
-    queryKey: ["ai-usage"],
-    queryFn: () => api.get<AiUsage>("/api/ai/usage"),
-  });
-  if (!usage.data) return null;
-  const { runs, cost_usd, by_task, month } = usage.data;
-  return (
-    <section className="card">
-      <h2>AI w tym miesiącu</h2>
-      {runs === 0 ? (
-        <p className="muted">Jeszcze nie używałeś funkcji AI w {month}.</p>
-      ) : (
-        <>
-          <table>
-            <tbody>
-              {by_task.map((t) => (
-                <tr key={t.task}>
-                  <th scope="row">
-                    {TASK_LABELS[t.task] ?? t.task}
-                    {t.failed > 0 && <span className="muted"> (nieudane: {t.failed})</span>}
-                  </th>
-                  <td>{t.runs}×</td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-          <p className="muted">
-            Według cennika płatnego poziomu: {cost_usd.toLocaleString("pl-PL", { maximumFractionDigits: 4 })}{" "}
-            USD. Na darmowym kluczu Gemini płacisz 0 zł.
-          </p>
-        </>
-      )}
-    </section>
   );
 }

@@ -30,6 +30,7 @@ type Patch = Partial<BuilderAnswers>;
  */
 export function PlanWizard({
   mode,
+  aiLocked = false,
   step,
   answers: a,
   fromProfile,
@@ -42,6 +43,8 @@ export function PlanWizard({
   onClose,
 }: {
   mode: BuilderMode;
+  /** Konto Free: podpowiedź przy uwagach mówi, że czyta je tylko plan z AI (Pro). */
+  aiLocked?: boolean;
   step: number;
   answers: BuilderAnswers;
   fromProfile: boolean;
@@ -176,7 +179,7 @@ export function PlanWizard({
               value={a.notes ?? ""}
               onChange={(e) => onChange({ notes: e.target.value })}
             />
-            <span className="bgnote">{notesHint(mode)}</span>
+            <span className="bgnote">{notesHint(mode, aiLocked)}</span>
           </label>
         </>
       )}

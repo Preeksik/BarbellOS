@@ -1,6 +1,8 @@
-# BarbellOS — dokumentacja techniczna v0.62
+# BarbellOS — dokumentacja techniczna v0.63
 
 Stan: 24.12.2026.
+
+Zmiany w v0.63: etap 8, krok 4 (koniec etapu): twarde miesięczne limity AI według planu konta (`core/ai_limits.py`, 7.2) i osobny token Skrótów na konto (3.5, 6.2). Plan `free` ma 10 posiłków i etykiet oraz 2 komentarze Coacha na miesiąc, a układanie i ocena planu przez AI są tylko w `pro`. Limit sprawdza jedno miejsce (`services/ai_calls.py`) przed wywołaniem modelu; odmowa to 403 albo 429 z polskim komunikatem. `GET /api/ai/usage` zwraca `tier` i `limits`, `GET /api/auth/me` zwraca `has_ingest_token` (`CACHE_VERSION` 8). Migracja `0029`: unikalny `app_user.ingest_token_hash` i `ON DELETE SET NULL` na `meal_entry.food_id` (8). Dotychczasowy `INGEST_TOKEN` działa bez zmian dla konta #1.
 
 Zmiany w v0.62: etap 8, krok 3: dieta, profil i cele osobne dla każdego konta (3.5, 8), więc konta są już w pełni rozdzielone. `user_id` w dzienniku, zapisanych posiłkach, suplementach, celach i profilu (migracja `0028`; dotychczasowe dane należą do konta #1). Baza produktów jest hybrydowa: wspólny katalog (OFF, USDA, produkty z kodem, woda i wbudowane napoje) oraz prywatne produkty konta (`food.owner_id`: własne bez kodu i szacunki AI); ulubione w tabeli `user_food_favorite` zamiast `food.favorite_at` (4.2, 4.6, 4.8). Usunięcie konta z bazy usuwa komplet jego danych bez błędów kluczy obcych.
 
@@ -270,7 +272,8 @@ Podtrzymanie rozwiązuje przy okazji minutowe czekanie przy otwieraniu aplikacji
 - **Zakładki, dolny pasek i przycisk Profil** pojawiają się dopiero przy znanej sesji: z kopii w IndexedDB (także offline) albo z `/api/auth/me`. Wcześniej widać „Wczytywanie…”, brak połączenia albo błąd z „Spróbuj ponownie”. Dzięki temu bez sesji nie idzie ani jedno zapytanie o dane.
 - **Dane osobne dla konta (etap 8, kroki 2 i 3, 24.12.2026):** wszystkie dane użytkownika: dziennik posiłków, zapisane posiłki, suplementy, cele, profil, ulubione, trening, zdrowie, masa ciała, tydzień startowy, kofeina z tabletek, Coach i licznik AI. Serwer bierze `user_id` wyłącznie z sesji (`current_user_id` w `backend/app/api/deps.py`), nigdy z adresu ani treści żądania, i filtruje nim każde zapytanie. Rekord innego konta wygląda jak nieistniejący: 404, bez zmiany i bez usunięcia (także gdy UUID z telefonu już jest na innym koncie). Dziennik, TM, przełożenia i analizy wideo należą do konta przez swój plan; każde konto ma własny aktywny plan.
 - **Produkty są hybrydowe:** konto widzi wspólny katalog i swoje prywatne produkty (`food.owner_id`, 8). Cudzy prywatny produkt daje 404 w karcie, wyszukiwarce, dzienniku, posiłku i ulubionych, a jego nazwa nie trafia do modelu AI. Produkt wspólny może poprawić każde konto: zmiana dotyczy przyszłych wpisów wszystkich, ale zapisanych wpisów innych kont nigdy nie rusza (także przy uzupełnianiu witamin i kofeiny).
-- Endpoint dla Skrótów ma osobny, długi token w nagłówku `Authorization`, z prawem wyłącznie do zapisu próbek zdrowotnych. Token jest jeden, więc próbki trafiają na konto #1; osobny token na konto to krok 4 etapu 8.
+- **Token Skrótów (od etapu 8, krok 4)** jest osobny dla konta i pozwala wyłącznie dopisywać próbki zdrowotne (`Authorization: Bearer …`). Tworzy go Profil → „Apple Zdrowie (Skróty)”: `POST /api/auth/ingest-token` zwraca token `bos_…` (256 losowych bitów) tylko raz, z `Cache-Control: no-store`, a baza trzyma jego SHA-256 (`app_user.ingest_token_hash`, unikalny). Nowy token od razu unieważnia poprzedni, `DELETE /api/auth/ingest-token` usuwa go, a `GET /api/auth/me` mówi tylko, czy token jest (`has_ingest_token`). Telefon nie zapisuje tokenu w IndexedDB.
+- **Kto jest kim przy imporcie** (`require_ingest_token` w `deps.py`): najpierw konto o pasującym hashu, potem wspólny `INGEST_TOKEN` z serwera, który dalej oznacza konto #1 (automatyzacja właściciela sprzed etapu 8). Zablokowane konto, brak i zły token dają ten sam 401. Ciasteczko sesji nie ma przy imporcie znaczenia.
 - Kopia zapasowa bazy: codzienny zrzut (`pg_dump`) poza serwer. Eksport wszystkich danych do JSON z poziomu aplikacji.
 
 **Repozytorium jest publiczne**, więc obowiązują cztery reguły:
@@ -799,7 +802,7 @@ Endpoint:
 
 ```
 POST /api/health/ingest
-Authorization: Bearer <token tylko do zapisu>
+Authorization: Bearer <token konta, tylko do zapisu>
 
 { "type": "hrv", "unit": "ms", "source": "Zepp",
   "starts": ["2026-12-28T03:10:00+01:00", ...],
@@ -807,6 +810,8 @@ Authorization: Bearer <token tylko do zapisu>
 ```
 
 **Kroki na dzień** (od 02.12.2026, `core/health_daily.py`): kroki zapisuje kilka urządzeń naraz, więc suma wszystkich próbek liczyłaby je podwójnie. Dzień ma wartość z jednego źródła, tego z największą sumą, a gotowa suma dnia ze Zdrowia (skrót z „Grupuj według: dzień”, `source = health_day`) ma pierwszeństwo, bo Zdrowie samo usuwa powtórzenia. Ekran Zdrowie pokazuje ostatnie 7 dni (`GET /api/health/steps`). Liczba ze spacją tysięcy („7 512”, także twardą) jest czytana w całości. Instrukcja budowy skrótu i automatyzacji po zamknięciu aplikacji wagi: `shortcuts/README.md`.
+
+**Konto** wskazuje token z Profilu → „Apple Zdrowie (Skróty)” (3.5). Każda osoba buduje własny skrót z własnym tokenem; wspólny `INGEST_TOKEN` z serwera zapisuje na konto #1.
 
 Format jest celowo płaski (równoległe listy), bo tak Skróty zwracają dane; budowanie zagnieżdżonego JSON-a w Skrótach jest żmudne. Zapis jest idempotentny: ta sama próbka (typ, czas, źródło) wysłana dwa razy nie tworzy duplikatu, więc skrót zawsze wysyła ostatnie 7 dni i nieudana wysyłka (np. na uśpiony serwer, patrz 3.4) niczego nie gubi. Dokładny kształt ustali próba z etapu 0.
 
@@ -905,9 +910,24 @@ Ekran dodawania ma kafelki „Zdjęcie posiłku (AI)” i „Opisz posiłek (AI)
 - Wpis z szacunkiem można potem zmieniać w dzienniku jak każdy inny: zamrożone wartości są skalowane.
 - Suma dnia liczy brak danych jak zero (4.5), więc dziennik oznacza to wprost: wartość, której nie ma żaden wpis, to „brak danych", a wartość, której nie mają niektóre wpisy, ma gwiazdkę i przypis „suma jest zaniżona".
 
-### 7.2 Licznik kosztów
+### 7.2 Licznik kosztów i limity
 
 Każde wywołanie trafia do `ai_run` z tokenami i kosztem według cennika (`backend/app/core/ai_cost.py`, cennik sprawdzony 17.11.2026). `GET /api/ai/usage?month=RRRR-MM` zwraca liczbę wywołań i koszt według zadań; zakładka „Profil" pokazuje bieżący miesiąc. Na darmowym kluczu Gemini płacisz 0, a licznik pokazuje koszt na płatnym poziomie. Przykład z testu: opis owsianki to ok. 450 tokenów wejścia i 760 wyjścia, czyli 0,002 USD.
+
+**Limity według planu konta** (od 24.12.2026, `core/ai_limits.py`). Miesiąc jest kalendarzowy, w strefie użytkownika. Liczą się tylko udane wywołania (`status = "ok"`): awaria modelu, odpowiedź niezgodna ze schematem, komentarz Coacha odrzucony za liczby spoza faktów i szkic planu odrzucony przez kod niczego nie zabierają. Zdjęcie, na którym model nie znalazł jedzenia, liczy się, bo model odpowiedział.
+
+| Grupa | Zadania | Free | Pro |
+|---|---|---|---|
+| Posiłki i etykiety (`diet`) | `meal_photo`, `text_to_items`, `label_to_food`, `supplement_label` | 10 | 300 |
+| Coach (`coach`) | `day_summary`, `week_review` | 2 | 100 |
+| Plan treningowy AI (`plan`) | `plan_build`, `plan_review` | tylko Pro | 30 |
+| Tłumaczenia nazw (`helper`) | `food_query`, `generic_names` | 60 | 500 |
+
+- **Jedna bramka:** `ai_slot` w `services/ai_calls.py` sprawdza plan i licznik, zanim cokolwiek pójdzie do dostawcy. Przechodzi przez nią `run_logged` i pętla prób Coacha. Odmowa nie wywołuje modelu i nie dopisuje wiersza w `ai_run`. Nieznany plan w bazie dostaje limity Free, a zadanie bez grupy jest błędem, który wyłapuje test.
+- **Kilka żądań naraz:** udane wywołanie trafia do bazy dopiero po odpowiedzi modelu, więc bramka liczy też wywołania w toku (pamięć procesu; serwer to jedna instancja). Gdy ostatnie miejsce jest zajęte, drugie żądanie dostaje 429 „Poprzednie wywołanie AI jeszcze trwa…”. Po awarii miejsce wraca.
+- **Odpowiedzi:** `AiLimitExceeded` zamienia na HTTP jedno miejsce (`app/main.py`): 403, gdy funkcji nie ma w planie („Kreator i ocena planu przez AI są dostępne w planie Pro.”), 429, gdy limit jest wykorzystany („Wykorzystałeś miesięczny limit w grupie Posiłki i etykiety (10/10) w planie Free. Nowy limit od 1. dnia kolejnego miesiąca.”).
+- **Tłumaczenia** mają własną grupę bez licznika na ekranie. Po jej wyczerpaniu dziennik i wyszukiwarka działają dalej: witaminy produktu uzupełnią się w kolejnym miesiącu (produkt nie jest oznaczany jako sprawdzony), a produkty podstawowe z USDA znikają z wyników. Angielskie opisy pokazane zamiast nazw z powodu limitu nie trafiają do wspólnej pamięci wyszukiwarki.
+- **Ekran:** `GET /api/ai/usage` zwraca `tier` i `limits` (`diet`, `coach`, `plan`: `key`, `label`, `used`, `limit`, `remaining`). Profil → „AI w tym miesiącu” pokazuje paski „X / limit”, a przy limicie 0 „tylko Pro”. W kreatorze planu konto Free widzi przy „Ułóż z AI” i „Oceń plan z AI” plakietkę Pro z wyjaśnieniem zamiast przycisku; gotowe plany i plan własny działają bez zmian.
 
 Na ekranie szkicu widać, do czego składnik został dopasowany, i można to zmienić. Niedopasowane nazwy trafiają do listy, z której uzupełniamy `generic_foods` i aliasy.
 
@@ -1035,7 +1055,8 @@ health_sample(user_id, type, starts_at, ends_at NULL, value, label NULL, unit, s
                                                       -- i tętno dnia liczy z nich kod (6.2, 6.3)
 
 app_user(id PK, email UNIQUE, password_hash, tier, is_admin,   -- konta (3.5); tier 'free' | 'pro';
-         ingest_token_hash NULL, created_at, disabled_at NULL)  -- #1 = właściciel, admin
+         ingest_token_hash NULL UNIQUE, created_at, disabled_at NULL)  -- #1 = właściciel, admin;
+                                   -- hash: SHA-256 tokenu Skrótów (3.5)
 invite_code(code PK, tier, note NULL, created_by → app_user,    -- jednorazowe zaproszenie
             created_at, expires_at NULL, used_by NULL → app_user, used_at NULL)
                                    -- po usunięciu konta used_by jest puste, a kod dalej zużyty
@@ -1058,7 +1079,7 @@ caffeine_dose(id UUID PK, user_id, date, taken_at, mg, name, created_at,
 
 **Produkt wspólny czy prywatny (`food.owner_id`, od 24.12.2026).** Wspólne (`NULL`): produkty z OFF i USDA, każdy produkt z kodem kreskowym oraz woda i napoje z kofeiną zakładane przez serwer. Prywatne: własny produkt bez kodu i produkt z szacunku AI; ta sama nazwa szacunku na dwóch kontach to dwa produkty. Warunek widoczności jest w jednym miejscu (`food_visible` w `app/db/repo.py`). Liczba użyć, ostatnie, marki z dziennika i gwiazdki liczą się z danych zalogowanego konta.
 
-**Historia spożycia jest zamrożona.** Wpis w `meal_entry` przechowuje wartości policzone w chwili zapisu. Poprawienie produktu albo zmiana przepisu działa od tej pory w przód i nie zmienia dziennika wstecz. Gdy produkt miał zwykły błąd w danych, dostępna jest jawna akcja „przelicz wpisy od daty" — świadoma decyzja, a nie efekt uboczny edycji. `food_id` może być pusty dla składników ze zdjęcia, których nie udało się dopasować.
+**Historia spożycia jest zamrożona.** Wpis w `meal_entry` przechowuje wartości policzone w chwili zapisu. Poprawienie produktu albo zmiana przepisu działa od tej pory w przód i nie zmienia dziennika wstecz. Gdy produkt miał zwykły błąd w danych, dostępna jest jawna akcja „przelicz wpisy od daty" — świadoma decyzja, a nie efekt uboczny edycji. `food_id` może być pusty dla składników ze zdjęcia, których nie udało się dopasować, i po usunięciu produktu (`ON DELETE SET NULL`, migracja `0029`): wpis ma własną nazwę i wartości.
 
 **Dlaczego makro w kolumnach.** Lista produktów w wyszukiwarce i suma dnia to wtedy proste zapytania bez złączeń. Osobna tabela zostaje dla mikroskładników, których lista jest długa i zmienna.
 
@@ -1070,7 +1091,7 @@ backend/
     api/          auth.py, health.py, diet.py, diary.py, targets.py, meals.py, supplements.py, training.py,
                   training_builder.py, profile.py, ai.py, coach.py, weight.py, technique.py, deps.py
     core/         training.py, season.py, nutrients.py, diary.py, label.py, targets.py, search.py, meals.py, profile.py,
-                  meal_draft.py, ai_cost.py, micros.py, week.py, coach.py, meet_weight.py, text_pl.py,
+                  meal_draft.py, ai_cost.py, ai_limits.py, micros.py, week.py, coach.py, meet_weight.py, text_pl.py,
                   energy.py, readiness.py, recovery.py, technique.py, progression.py,
                   exercise_catalog.py, plan_builder.py,
                   health_ingest.py, barcode.py                        ← czysta logika z testami

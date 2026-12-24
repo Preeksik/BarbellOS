@@ -1,5 +1,6 @@
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { type ChangeEvent, type FormEvent, useEffect, useState } from "react";
+import { AI_USAGE_KEY } from "../../lib/aiLimits";
 import { ApiError, type Food, type MacroKey } from "../../lib/api";
 import { applyLabelDraft, labelKeys, readLabel } from "../../lib/label";
 import { INVALID, formatDecimal, parseDecimal } from "../../lib/number";
@@ -109,6 +110,7 @@ export function FoodEditForm({
       setLabelError(error instanceof Error ? error.message : String(error));
     } finally {
       setReading(false);
+      void queryClient.invalidateQueries({ queryKey: AI_USAGE_KEY });
     }
   }
 
