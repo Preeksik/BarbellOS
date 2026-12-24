@@ -8,10 +8,10 @@ Cel: BarbellOS przestaje być aplikacją jednej osoby. Konta zakłada się wył�
 |---|---|---|
 | 1 | Tabele `app_user` i `invite_code`, logowanie e-mailem i hasłem, rejestracja z kodem zaproszenia, przeniesienie właściciela na konto #1 (`pro`, admin), wylogowanie czyszczące pamięć telefonu i IndexedDB, karty „Konto” i „Zaproszenia” w Profilu | kod gotowy 20.12.2026; sprawdzony w Chrome (390×844) na pustej bazie, nie na iPhonie |
 | 2 | Izolacja Treningu, Zdrowia, Coacha i `ai_run`: `user_id` w tabelach, każde zapytanie filtrowane po zalogowanym koncie, testy izolacji między dwoma kontami | kod gotowy 24.12.2026; migracja sprawdzona na SQLite i Postgresie 17, nie na iPhonie |
-| 3 | Izolacja Diety i Profilu: `user_id` w dzienniku, posiłkach, celach i profilu; `user_food_favorite` zamiast `food.favorite_at`; hybrydowa baza `food`: produkty z OFF i USDA wspólne, własne produkty i szacunki AI prywatne (`owner_id`) | do zrobienia |
+| 3 | Izolacja Diety i Profilu: `user_id` w dzienniku, posiłkach, celach i profilu; `user_food_favorite` zamiast `food.favorite_at`; hybrydowa baza `food`: produkty z OFF i USDA wspólne, własne produkty i szacunki AI prywatne (`owner_id`) | kod gotowy 24.12.2026; migracja sprawdzona na SQLite i Postgresie 17, nie na iPhonie |
 | 4 | Twarde limity AI według planu `free` / `pro`, liczone w kodzie; osobny token Skrótów na konto (`ingest_token_hash`), a obecny `INGEST_TOKEN` dalej działa dla konta #1 | do zrobienia |
 
-**Uwaga do czasu kroku 3:** trening, zdrowie, masa ciała, Coach i licznik AI są już osobne, ale dziennik posiłków, zapisane posiłki, suplementy, cele, profil i produkty jeszcze nie. Osoba z kontem z zaproszenia widziałaby dietę i profil właściciela i mogłaby je zmienić. Nie rozdawaj kodów, dopóki krok 3 nie jest wdrożony.
+**Stan po kroku 3:** każde konto widzi i zmienia tylko swoje dane. Do kroku 4 zostają dwa ograniczenia: wywołania AI nie mają twardych limitów (konto `free` korzysta z tych samych płatnych modeli co `pro`), a Skróty zapisują Apple Zdrowie tylko na konto #1.
 
 ## Krok 1: konta, zaproszenia i konto właściciela
 
@@ -43,7 +43,7 @@ Ograniczenie: sesje są w podpisanym ciasteczku, więc zmiana hasła nie wylogow
 5. „Wyloguj”: pojawia się ekran logowania. Zamknij aplikację z przełącznika i otwórz ponownie bez sieci: nadal ekran logowania, nie widać żadnych danych z poprzedniej sesji.
 6. „Zaloguj się” e-mailem i hasłem: iOS proponuje zapisane hasło (pola `username` i `current-password`), aplikacja wczytuje dane od nowa.
 7. Zmień hasło w karcie „Konto”, wyloguj się i zaloguj nowym hasłem.
-8. (Tylko na koncie testowym, nie rozdawaj kodów przed krokiem 3.) „Mam zaproszenie” z utworzonym kodem: konto powstaje z planem z kodu, nie ma karty „Zaproszenia”. Po wylogowaniu i zalogowaniu na konto #1 kod na liście ma e-mail i datę użycia.
+8. (Na koncie testowym.) „Mam zaproszenie” z utworzonym kodem: konto powstaje z planem z kodu, nie ma karty „Zaproszenia”. Po wylogowaniu i zalogowaniu na konto #1 kod na liście ma e-mail i datę użycia.
 9. Na ekranie logowania nie ma dolnego paska ani przycisku Profil; pojawiają się po zalogowaniu.
 10. Zalogowany: zamknij aplikację z przełącznika, włącz tryb samolotowy i otwórz ją. Zakładki i dane są od razu, bez zatrzymania na „Wczytywanie…”.
 
@@ -59,13 +59,11 @@ Ograniczenie: sesje są w podpisanym ciasteczku, więc zmiana hasła nie wylogow
 3. **Zasada w kodzie:** `user_id` pochodzi wyłącznie z sesji (`current_user_id` w `app/api/deps.py`). Funkcje w `app/db/repo.py` i `app/services/` dostają go jako drugi parametr. Zadanie w tle (witaminy po dodaniu wpisu) dostaje go w parametrze, bo nie ma żądania.
 4. **Cudzy rekord = 404**, bez zmiany i bez usunięcia: plan (przełączenie, archiwizacja), analiza wideo i dawka kofeiny, także gdy telefon wyśle UUID zajęty na innym koncie. Przełączanie, import i archiwizacja planu dotyczą tylko planów konta. Wpis dziennika zapamięta `ai_run_id` tylko własnego wywołania.
 5. **Apple Zdrowie:** `POST /api/health/ingest` ma jeden token, więc zapisuje na konto #1, niezależnie od ciasteczka. Osobne tokeny: krok 4.
-6. **Odczyty między działami:** profil (trend masy i kroki), cel płynów i Coach biorą pomiary i plan zalogowanego konta. Sam profil, cele i dziennik są wspólne do kroku 3.
+6. **Odczyty między działami:** profil (trend masy i kroki), cel płynów i Coach biorą pomiary i plan zalogowanego konta.
 7. **Frontend** bez zmian: kształt odpowiedzi API jest ten sam, `CACHE_VERSION` też.
 8. **`copy_db`** odmawia przeniesienia, gdy źródło ma konta, których nie ma w bazie docelowej.
 
 Testy: `backend/tests/test_isolation_step2.py` (dwa zalogowane konta) i migracja `0027` na bazie z danymi, z kontem #1 i bez niego (`test_migrations.py`, w CI także na Postgresie).
-
-Do pamiętania w kroku 3: `meal_entry.ai_run_id` wskazuje `ai_run` bez `ON DELETE`, więc usunięcie konta z wpisami ze zdjęcia zatrzyma się na tym kluczu, dopóki dziennik nie dostanie `user_id`.
 
 ## Co sprawdzić na iPhonie (krok 2)
 
@@ -73,4 +71,40 @@ Do pamiętania w kroku 3: `meal_entry.ai_run_id` wskazuje `ai_run` bez `ON DELET
 2. Tryb samolotowy: zapisz serię, wagę i tabletkę kofeiny, zamknij aplikację z przełącznika, otwórz ją i włącz sieć. Licznik niewysłanych spada do zera, a wpisy zostają.
 3. Uruchom ręcznie automatyzację Skrótów: „Zdrowie” pokazuje nowe kroki i sen (konto #1), a powtórka niczego nie dubluje.
 4. Profil → zużycie AI: licznik miesiąca jest taki sam jak przed wdrożeniem i rośnie po wywołaniu Coacha.
-5. (Konto testowe, nie dla innych osób przed krokiem 3.) Zaloguj się na drugie konto: „Trening” zaprasza do wyboru planu, „Zdrowie” jest puste, Coach nie ma komentarzy, zużycie AI to 0. Dodaj plan i wagę, wróć na konto #1: Twoje dane się nie zmieniły.
+5. (Konto testowe.) Zaloguj się na drugie konto: „Trening” zaprasza do wyboru planu, „Zdrowie” jest puste, Coach nie ma komentarzy, zużycie AI to 0. Dodaj plan i wagę, wróć na konto #1: Twoje dane się nie zmieniły.
+
+## Krok 3: osobna dieta, profil i produkty
+
+1. **Baza** (migracja `0028`). `user_id` z kluczem obcym do `app_user` (`ON DELETE CASCADE`):
+   - nowa kolumna: `meal_entry` (indeks `(user_id, date)`), `meal_template`, `supplement`;
+   - część klucza głównego: `daily_target`; klucz główny zamiast `id = 1`: `user_profile`.
+
+   Składniki posiłku, skład suplementu i odhaczenia należą do konta przez rekord nadrzędny.
+2. **Produkty (`food.owner_id`).** Puste oznacza wspólny katalog, wypełnione produkt prywatny:
+
+   | Wspólne | Prywatne |
+   |---|---|
+   | Open Food Facts i USDA | własny produkt bez kodu kreskowego |
+   | każdy produkt z kodem kreskowym, także wpisany ręcznie | szacunek AI ze zdjęcia lub opisu |
+   | woda i wbudowane napoje z kofeiną | |
+
+   Cudzy prywatny produkt daje 404 wszędzie: w karcie, edycji, dopasowaniu USDA, ulubionych, dzienniku i zapisanych posiłkach. Nie ma go też w wyszukiwarce i w szkicu AI.
+3. **Ulubione** są w tabeli `user_food_favorite` (kolumna `food.favorite_at` znika). Dotychczasowe gwiazdki z datami przechodzą na konto #1.
+4. **Dotychczasowe dane** przechodzą na konto #1, z tym samym zabezpieczeniem co w `0027`. Cofnięcie do `0027` zostawia dane konta #1 i produkty wspólne.
+5. **Cudzy rekord = 404**, bez zmiany i bez usunięcia: wpis dziennika, kopiowany wpis (`copy_of`), produkt we wpisie, zapisany posiłek, wpisy dla posiłku (`entry_ids`), suplement. Usunięcie własnego rekordu, którego już nie ma, dalej kończy się powodzeniem (powtórka z kolejki offline).
+6. **Produkt wspólny, wpisy osobne.** Dopasowanie do USDA, kofeina z formularza i automat witamin uzupełniają wpisy tylko zalogowanego konta. Zapis dnia suplementów nie rusza odhaczeń innych kont.
+7. **Usunięcie konta w bazie** (`DELETE FROM app_user`) usuwa komplet jego danych. Trzy klucze obce dostały regułę: `meal_entry.ai_run_id` i `invite_code.used_by` (`SET NULL`; kod dalej jest zużyty, bo decyduje `used_at`) oraz `meal_template_item.food_id` (`CASCADE`: bez niej Postgres, zależnie od kolejności kluczy, zatrzymuje się na posiłku z prywatnym produktem).
+8. **Frontend** bez zmian: kształt odpowiedzi API jest ten sam, `CACHE_VERSION` też.
+
+Ograniczenie: produkt wspólny (np. zeskanowany serek albo woda) może poprawić każde konto, a zmiana dotyczy przyszłych wpisów wszystkich. Zapisane wpisy są zamrożone, więc historia się nie zmienia.
+
+Testy: `backend/tests/test_isolation_step3.py` (dwa zalogowane konta, w tym przegląd wszystkich endpointów `GET`) i migracja `0028` na bazie z danymi we wszystkich tabelach diety (`test_migrations.py`, w CI także na Postgresie).
+
+## Co sprawdzić na iPhonie (krok 3)
+
+1. Po wdrożeniu otwórz aplikację bez logowania. W Diecie są dzisiejsze i wcześniejsze wpisy, „Ostatnie”, „Ulubione” z gwiazdkami i „Dania”, a w kafelku Suplementy lista z odhaczeniami i serią dni.
+2. Cele dzienne i Profil (plan kalorii, zapotrzebowanie z wagi i dziennika) pokazują to samo co przed wdrożeniem. Cel płynów też.
+3. Tryb samolotowy: dodaj wpis z „Ostatnich”, odhacz suplement, zmień gwiazdkę, zapisz własny produkt i danie. Zamknij aplikację z przełącznika, otwórz ją i włącz sieć: licznik niewysłanych spada do zera, a wszystko zostaje.
+4. Zeskanuj produkt, dodaj go, a potem zrób zdjęcie posiłku i dodaj szkic: oba wpisy są w dniu, a składnik ze zdjęcia jest w wyszukiwarce.
+5. Zaloguj się na konto testowe: Dieta jest pusta, w kafelku Płyny jest „Woda”, nie ma ulubionych, dań, suplementów, celów ani profilu. Wyszukiwarka nie znajduje Twojego własnego produktu bez kodu, a zeskanowany serek znajduje.
+6. Na koncie testowym dodaj wpis, gwiazdkę i suplement, odhacz go i odznacz. Wróć na konto #1: dzień, gwiazdki i odhaczenia są bez zmian.

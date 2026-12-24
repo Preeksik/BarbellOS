@@ -12,7 +12,7 @@ from pydantic import BaseModel, Field
 from sqlalchemy import delete, or_, select
 from sqlalchemy.orm import Session
 
-from app.api.deps import require_user
+from app.api.deps import current_user_id, require_user
 from app.core.micros import MICRO_LIMITS
 from app.core.supplements import (
     HISTORY_DAYS,
@@ -35,6 +35,7 @@ router = APIRouter(
     prefix="/api/supplements", tags=["supplements"], dependencies=[Depends(require_user)]
 )
 
+NOT_FOUND = "Nie ma takiego suplementu."
 STREAK_LOOKBACK_DAYS = 366  # seria dłuższa niż rok i tak wyświetla się jako „365+"
 
 
@@ -111,12 +112,13 @@ class DayIn(BaseModel):
     taken_ids: list[uuid.UUID]
 
 
-def _active(db: Session, day: dt.date) -> list[Supplement]:
+def _active(db: Session, user_id: int, day: dt.date) -> list[Supplement]:
     """Lista na dzień: stałe i jednorazowe z tego dnia."""
     return list(
         db.scalars(
             select(Supplement)
             .where(
+                Supplement.user_id == user_id,
                 Supplement.archived_at.is_(None),
                 or_(Supplement.only_on.is_(None), Supplement.only_on == day),
             )
@@ -129,12 +131,16 @@ def _active(db: Session, day: dt.date) -> list[Supplement]:
 RECENT_ONCE = 5
 
 
-def _recent_once(db: Session, day: dt.date) -> list[Supplement]:
+def _recent_once(db: Session, user_id: int, day: dt.date) -> list[Supplement]:
     """Ostatnie jednorazowe z innych dni, każda nazwa raz."""
     out: dict[str, Supplement] = {}
     for s in db.scalars(
         select(Supplement)
-        .where(Supplement.only_on.is_not(None), Supplement.only_on != day)
+        .where(
+            Supplement.user_id == user_id,
+            Supplement.only_on.is_not(None),
+            Supplement.only_on != day,
+        )
         .order_by(Supplement.only_on.desc(), Supplement.created_at.desc())
         .limit(50)
     ):
@@ -142,19 +148,22 @@ def _recent_once(db: Session, day: dt.date) -> list[Supplement]:
     return list(out.values())[:RECENT_ONCE]
 
 
-def _taken_on(db: Session, day: dt.date) -> set[uuid.UUID]:
-    return set(
-        db.scalars(select(SupplementIntake.supplement_id).where(SupplementIntake.date == day))
+def _taken_on(db: Session, user_id: int, day: dt.date) -> set[uuid.UUID]:
+    return set(repo.supplement_intakes_between(db, user_id, day, day))
+
+
+def _set_day(db: Session, user_id: int, day: dt.date, wanted: list[uuid.UUID]) -> None:
+    known = set(
+        db.scalars(
+            select(Supplement.id).where(Supplement.user_id == user_id, Supplement.id.in_(wanted))
+        )
     )
-
-
-def _set_day(db: Session, day: dt.date, wanted: list[uuid.UUID]) -> None:
-    known = {s.id for s in db.scalars(select(Supplement).where(Supplement.id.in_(wanted)))}
     if missing := [str(i) for i in wanted if i not in known]:
         raise HTTPException(404, f"Nie ma suplementów: {', '.join(missing)}.")
-    current = _taken_on(db, day)
-    # Tylko to, co było widać na liście: odhaczenia usuniętych z listy to historia (4.12).
-    visible = {s.id for s in _active(db, day)}
+    current = _taken_on(db, user_id, day)
+    # Tylko to, co konto widziało na liście: odhaczenia usuniętych z listy to historia (4.12),
+    # a odhaczenia innych kont z tego dnia nie mogą zniknąć.
+    visible = {s.id for s in _active(db, user_id, day)}
     db.execute(
         delete(SupplementIntake).where(
             SupplementIntake.date == day,
@@ -170,12 +179,17 @@ def _set_day(db: Session, day: dt.date, wanted: list[uuid.UUID]) -> None:
 
 
 @router.get("/day/{day}", response_model=SupplementDayOut)
-def get_day(day: dt.date, db: Session = Depends(get_db)) -> SupplementDayOut:
+def get_day(
+    day: dt.date, db: Session = Depends(get_db), user_id: int = Depends(current_user_id)
+) -> SupplementDayOut:
     """Lista suplementów z tym, co wzięte w `day`, serią dni i ostatnim tygodniem."""
-    supplements = _active(db, day)
-    once = _recent_once(db, day)
+    supplements = _active(db, user_id, day)
+    once = _recent_once(db, user_id, day)
     rows = db.execute(
-        select(SupplementIntake.supplement_id, SupplementIntake.date).where(
+        select(SupplementIntake.supplement_id, SupplementIntake.date)
+        .join(Supplement, Supplement.id == SupplementIntake.supplement_id)
+        .where(
+            Supplement.user_id == user_id,
             SupplementIntake.date <= day,
             SupplementIntake.date > day - dt.timedelta(days=STREAK_LOOKBACK_DAYS),
         )
@@ -236,21 +250,29 @@ def get_day(day: dt.date, db: Session = Depends(get_db)) -> SupplementDayOut:
 
 
 @router.put("/day/{day}", status_code=204)
-def put_day(day: dt.date, body: DayIn, db: Session = Depends(get_db)) -> Response:
+def put_day(
+    day: dt.date,
+    body: DayIn,
+    db: Session = Depends(get_db),
+    user_id: int = Depends(current_user_id),
+) -> Response:
     """Stan dnia w całości: wzięte są dokładnie te suplementy. Powtórka niczego nie zmienia."""
-    _set_day(db, day, body.taken_ids)
+    _set_day(db, user_id, day, body.taken_ids)
     return Response(status_code=204)
 
 
 @router.post("/day/{day}/as-yesterday", status_code=204)
-def like_yesterday(day: dt.date, db: Session = Depends(get_db)) -> Response:
+def like_yesterday(
+    day: dt.date, db: Session = Depends(get_db), user_id: int = Depends(current_user_id)
+) -> Response:
     """„To co wczoraj": odhacza to, co wzięte dzień wcześniej, niczego nie odznaczając.
 
     Idempotentne (suma zbiorów), więc może czekać w kolejce offline.
     """
-    active = [s.id for s in _active(db, day)]
-    wanted = as_yesterday(_taken_on(db, day), _taken_on(db, day - dt.timedelta(days=1)), active)
-    _set_day(db, day, wanted)
+    active = [s.id for s in _active(db, user_id, day)]
+    yesterday = _taken_on(db, user_id, day - dt.timedelta(days=1))
+    wanted = as_yesterday(_taken_on(db, user_id, day), yesterday, active)
+    _set_day(db, user_id, day, wanted)
     return Response(status_code=204)
 
 
@@ -284,9 +306,15 @@ def _native_micros(
 
 @router.put("/{supplement_id}", status_code=204)
 def put_supplement(
-    supplement_id: uuid.UUID, body: SupplementIn, db: Session = Depends(get_db)
+    supplement_id: uuid.UUID,
+    body: SupplementIn,
+    db: Session = Depends(get_db),
+    user_id: int = Depends(current_user_id),
 ) -> Response:
     """Dodaje suplement albo zmienia nazwę i dawkę. Usunięty wraca na listę przy zapisie."""
+    supplement = db.get(Supplement, supplement_id)
+    if supplement is not None and supplement.user_id != user_id:
+        raise HTTPException(404, NOT_FOUND)
     dose = (body.dose or "").strip() or default_dose(body.taken_amount, body.amount_unit)
     extras = [Extra(e.name.strip(), e.amount, e.unit) for e in body.extras]
     errors = [
@@ -297,10 +325,9 @@ def put_supplement(
     if errors:
         raise HTTPException(422, " ".join(errors))
     micros = _native_micros(db, body.micros, portion_ratio(body.serving_amount, body.taken_amount))
-    supplement = db.get(Supplement, supplement_id)
     created = supplement is None
     if created:
-        supplement = Supplement(id=supplement_id)
+        supplement = Supplement(id=supplement_id, user_id=user_id)
         db.add(supplement)
     supplement.name, supplement.dose, supplement.archived_at = body.name.strip(), dose, None
     supplement.serving_amount, supplement.taken_amount = body.serving_amount, body.taken_amount
@@ -324,13 +351,19 @@ def put_supplement(
 
 
 @router.delete("/{supplement_id}", status_code=204)
-def delete_supplement(supplement_id: uuid.UUID, db: Session = Depends(get_db)) -> Response:
+def delete_supplement(
+    supplement_id: uuid.UUID,
+    db: Session = Depends(get_db),
+    user_id: int = Depends(current_user_id),
+) -> Response:
     """Usuwa z listy; historia odhaczeń zostaje. Usunięcie nieistniejącego też się udaje.
 
     Jednorazowy znika w całości: nie ma listy, z której by schodził, a pomyłkowy wpis nie
     może zostać w witaminach tygodnia.
     """
     supplement = db.get(Supplement, supplement_id)
+    if supplement is not None and supplement.user_id != user_id:
+        raise HTTPException(404, NOT_FOUND)
     if supplement is not None and supplement.only_on is not None:
         for table in (SupplementIntake, SupplementNutrient):
             db.execute(delete(table).where(table.supplement_id == supplement_id))

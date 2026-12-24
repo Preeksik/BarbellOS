@@ -4,7 +4,7 @@ import uuid
 from collections.abc import Iterable
 from datetime import UTC, date, datetime
 
-from sqlalchemy import delete, func, insert, select
+from sqlalchemy import ColumnElement, delete, func, insert, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
@@ -26,8 +26,10 @@ from app.db.models import (
     MealTemplate,
     MealTemplateItem,
     Nutrient,
+    Supplement,
     SupplementIntake,
     SupplementNutrient,
+    UserFoodFavorite,
 )
 from app.off.client import FoodDraft
 
@@ -120,6 +122,18 @@ def health_summary(db: Session, user_id: int) -> list[dict]:
     return sorted(out, key=lambda r: r["type"])
 
 
+# ---------- produkty: wspólny katalog i prywatne produkty kont (etap 8, krok 3) ----------
+
+
+def food_visible(user_id: int) -> ColumnElement[bool]:
+    """Warunek: produkt wspólny albo prywatny tego konta. Cudzy prywatny nie istnieje."""
+    return Food.owner_id.is_(None) | (Food.owner_id == user_id)
+
+
+def visible_food(db: Session, user_id: int, food_id: int) -> Food | None:
+    return db.scalars(select(Food).where(Food.id == food_id, food_visible(user_id))).first()
+
+
 def find_food_by_barcode(db: Session, barcode: str) -> Food | None:
     return db.scalars(select(Food).where(Food.barcode == barcode)).first()
 
@@ -167,16 +181,21 @@ def set_food_micros(
     return food
 
 
-def entries_of_food(db: Session, food_id: int) -> list[MealEntry]:
-    return list(db.scalars(select(MealEntry).where(MealEntry.food_id == food_id)))
+def entries_of_food(db: Session, food_id: int, user_id: int) -> list[MealEntry]:
+    """Wpisy konta z tym produktem. Produkt bywa wspólny, wpisy nigdy."""
+    return list(
+        db.scalars(
+            select(MealEntry).where(MealEntry.food_id == food_id, MealEntry.user_id == user_id)
+        )
+    )
 
 
-def meal_entries_between(db: Session, start: date, end: date) -> list[MealEntry]:
-    """Wpisy z dni od `start` do `end` włącznie."""
+def meal_entries_between(db: Session, user_id: int, start: date, end: date) -> list[MealEntry]:
+    """Wpisy konta z dni od `start` do `end` włącznie."""
     return list(
         db.scalars(
             select(MealEntry)
-            .where(MealEntry.date >= start, MealEntry.date <= end)
+            .where(MealEntry.user_id == user_id, MealEntry.date >= start, MealEntry.date <= end)
             .order_by(MealEntry.date, MealEntry.created_at)
         )
     )
@@ -238,6 +257,7 @@ def update_food(
 
 def create_user_food(
     db: Session,
+    owner_id: int | None,
     barcode: str | None,
     name: str,
     brand: str | None,
@@ -252,8 +272,11 @@ def create_user_food(
     `origin` mówi, skąd wziął się szkic: `user` (wpisany ręcznie) albo `ai_label`
     (odczytany ze zdjęcia etykiety). W obu przypadkach wartości zatwierdził człowiek,
     więc `macro_source` to `user`, a produkt jest od razu zweryfikowany.
+
+    `owner_id`: konto dla produktu bez kodu, None dla produktu z kodem (wspólny katalog).
     """
     food = Food(
+        owner_id=owner_id,
         kind="packaged",
         barcode=barcode,
         name=name,
@@ -303,6 +326,7 @@ def create_generic_food(
 
 def food_from_estimate(
     db: Session,
+    user_id: int,
     name: str,
     per_100: dict[str, float | None],
     micros_per_100: dict[str, tuple[float, str]],
@@ -312,13 +336,16 @@ def food_from_estimate(
     Ta sama nazwa (bez wielkości liter i polskich znaków) to ten sam produkt, więc kolejny
     szacunek „pączka z polewą" nie tworzy duplikatu, tylko odświeża wartości, dopóki są
     szacunkiem. Wartości poprawione przez użytkownika (`macro_source = user`) zostają, a
-    mikroskładniki dopasowane już z tabeli USDA też.
+    mikroskładniki dopasowane już z tabeli USDA też. Szacunki są prywatne: ta sama nazwa na
+    dwóch kontach to dwa produkty.
     """
     key = " ".join(words(name))
     existing = next(
         (
             food
-            for food in db.scalars(select(Food).where(Food.origin == "ai"))
+            for food in db.scalars(
+                select(Food).where(Food.origin == "ai", Food.owner_id == user_id)
+            )
             if " ".join(words(food.name)) == key
         ),
         None,
@@ -332,6 +359,7 @@ def food_from_estimate(
         db.commit()
         return existing
     food = Food(
+        owner_id=user_id,
         kind="generic",
         name=name[:255],
         unit="g",
@@ -347,29 +375,52 @@ def food_from_estimate(
 
 
 def find_food_by_client_id(db: Session, client_id: uuid.UUID) -> Food | None:
+    """Produkt o tym identyfikatorze, także wbudowany albo cudzy: właściciela sprawdza wołający."""
     return db.scalars(select(Food).where(Food.client_id == client_id)).first()
 
 
-def set_favorite(db: Session, food: Food, favorite: bool) -> Food:
+def set_favorite(db: Session, user_id: int, food: Food, favorite: bool) -> Food:
     """Idempotentne: ponowne dodanie do ulubionych nie zmienia daty dodania."""
-    if favorite and food.favorite_at is None:
-        food.favorite_at = datetime.now(UTC)
-    elif not favorite:
-        food.favorite_at = None
-    db.commit()
+    row = db.get(UserFoodFavorite, (user_id, food.id))
+    if favorite and row is None:
+        db.add(UserFoodFavorite(user_id=user_id, food_id=food.id))
+    elif not favorite and row is not None:
+        db.delete(row)
+    try:
+        db.commit()
+    except IntegrityError:
+        db.rollback()  # równoległe żądanie dodało gwiazdkę pierwsze
     return food
 
 
-def favorite_foods(db: Session) -> list[Food]:
+def favorite_foods(db: Session, user_id: int) -> list[Food]:
     return list(
         db.scalars(
-            select(Food).where(Food.favorite_at.is_not(None)).order_by(Food.favorite_at.desc())
+            select(Food)
+            .join(UserFoodFavorite, UserFoodFavorite.food_id == Food.id)
+            .where(UserFoodFavorite.user_id == user_id, food_visible(user_id))
+            .order_by(UserFoodFavorite.created_at.desc())
+        )
+    )
+
+
+def favorite_ids(db: Session, user_id: int, food_ids: Iterable[int]) -> set[int]:
+    """Które z podanych produktów konto ma w ulubionych (jedno zapytanie na całą listę)."""
+    ids = list(food_ids)
+    if not ids:
+        return set()
+    return set(
+        db.scalars(
+            select(UserFoodFavorite.food_id).where(
+                UserFoodFavorite.user_id == user_id, UserFoodFavorite.food_id.in_(ids)
+            )
         )
     )
 
 
 def water_food(db: Session) -> Food:
     """Produkt „Woda” dla kafelka Płyny (08.12.2026), zakładany przy pierwszej potrzebie.
+    Jeden dla wszystkich kont (`owner_id` puste), jak wbudowane napoje z kofeiną.
 
     Stały `client_id` chroni przed drugą wodą także przy dwóch równoczesnych żądaniach.
     Wartości są z tabel (`reference`), a `fdc_checked_at` mówi automatowi witamin, żeby
@@ -432,12 +483,12 @@ def builtin_caffeine_foods(db: Session) -> list[tuple[Food, float]]:
     return out
 
 
-def recent_entries(db: Session, limit: int = 300) -> list[MealEntry]:
-    """Ostatnie wpisy dziennika z produktem, od najnowszego (źródła kofeiny)."""
+def recent_entries(db: Session, user_id: int, limit: int = 300) -> list[MealEntry]:
+    """Ostatnie wpisy dziennika konta z produktem, od najnowszego (źródła kofeiny)."""
     return list(
         db.scalars(
             select(MealEntry)
-            .where(MealEntry.food_id.is_not(None))
+            .where(MealEntry.user_id == user_id, MealEntry.food_id.is_not(None))
             .order_by(MealEntry.created_at.desc())
             .limit(limit)
         )
@@ -506,65 +557,77 @@ def delete_caffeine_dose(db: Session, user_id: int, dose_id: uuid.UUID) -> bool:
     return True
 
 
-def drink_entries(db: Session, limit: int = 200) -> list[MealEntry]:
+def drink_entries(db: Session, user_id: int, limit: int = 200) -> list[MealEntry]:
     """Ostatnie wpisy z „Napojów”, od najnowszego: źródło listy napojów w kafelku."""
     return list(
         db.scalars(
             select(MealEntry)
-            .where(MealEntry.meal_slot == DRINKS_SLOT)
+            .where(MealEntry.user_id == user_id, MealEntry.meal_slot == DRINKS_SLOT)
             .order_by(MealEntry.created_at.desc())
             .limit(limit)
         )
     )
 
 
-def foods_by_ids(db: Session, ids: list[int]) -> list[Food]:
-    """Produkty w kolejności podanych identyfikatorów."""
+def foods_by_ids(db: Session, user_id: int, ids: list[int]) -> list[Food]:
+    """Produkty w kolejności podanych identyfikatorów. Cudze prywatne są pomijane."""
     if not ids:
         return []
-    found = {food.id: food for food in db.scalars(select(Food).where(Food.id.in_(ids)))}
+    query = select(Food).where(Food.id.in_(ids), food_visible(user_id))
+    found = {food.id: food for food in db.scalars(query)}
     return [found[food_id] for food_id in ids if food_id in found]
 
 
-def eaten_brands(db: Session) -> list[str]:
-    """Marki produktów z dziennika i ulubionych: te idą najwyżej w dużej bazie (4.8)."""
-    used = select(MealEntry.food_id).where(MealEntry.food_id.is_not(None))
+def eaten_brands(db: Session, user_id: int) -> list[str]:
+    """Marki produktów z dziennika i ulubionych konta: idą najwyżej w dużej bazie (4.8)."""
+    used = select(MealEntry.food_id).where(
+        MealEntry.user_id == user_id, MealEntry.food_id.is_not(None)
+    )
+    starred = select(UserFoodFavorite.food_id).where(UserFoodFavorite.user_id == user_id)
     rows = db.scalars(
         select(Food.brand)
-        .where(Food.brand.is_not(None), (Food.id.in_(used)) | (Food.favorite_at.is_not(None)))
+        .where(
+            Food.brand.is_not(None),
+            food_visible(user_id),
+            Food.id.in_(used) | Food.id.in_(starred),
+        )
         .distinct()
     )
     return [brand for brand in rows if brand and brand.strip()]
 
 
-def search_candidates(db: Session) -> list[Candidate]:
-    """Wszystkie produkty z liczbą użyć w dzienniku: materiał dla `core.search.rank`."""
+def search_candidates(db: Session, user_id: int) -> list[Candidate]:
+    """Produkty widoczne dla konta, z jego gwiazdką i liczbą użyć w jego dzienniku:
+    materiał dla `core.search.rank`."""
     uses = dict(
         db.execute(
             select(MealEntry.food_id, func.count())
-            .where(MealEntry.food_id.is_not(None))
+            .where(MealEntry.user_id == user_id, MealEntry.food_id.is_not(None))
             .group_by(MealEntry.food_id)
         ).all()
     )
-    rows = db.execute(select(Food.id, Food.name, Food.brand, Food.favorite_at)).all()
+    starred = set(
+        db.scalars(select(UserFoodFavorite.food_id).where(UserFoodFavorite.user_id == user_id))
+    )
+    rows = db.execute(select(Food.id, Food.name, Food.brand).where(food_visible(user_id))).all()
     return [
         Candidate(
             id=food_id,
             name=name,
             brand=brand,
-            favorite=favorite_at is not None,
+            favorite=food_id in starred,
             uses=uses.get(food_id, 0),
         )
-        for food_id, name, brand, favorite_at in rows
+        for food_id, name, brand in rows
     ]
 
 
-def recent_foods(db: Session, limit: int = 20) -> list[tuple[Food, MealEntry]]:
+def recent_foods(db: Session, user_id: int, limit: int = 20) -> list[tuple[Food, MealEntry]]:
     """Ostatnio jedzone produkty, każdy raz, z ostatnim wpisem (ilość, posiłek)."""
     latest: dict[int, MealEntry] = {}
     entries = db.scalars(
         select(MealEntry)
-        .where(MealEntry.food_id.is_not(None))
+        .where(MealEntry.user_id == user_id, MealEntry.food_id.is_not(None))
         .order_by(MealEntry.created_at.desc())
         .limit(limit * 10)
     )
@@ -572,7 +635,7 @@ def recent_foods(db: Session, limit: int = 20) -> list[tuple[Food, MealEntry]]:
         latest.setdefault(entry.food_id, entry)
         if len(latest) >= limit:
             break
-    foods = {food.id: food for food in foods_by_ids(db, list(latest))}
+    foods = {food.id: food for food in foods_by_ids(db, user_id, list(latest))}
     return [(foods[food_id], entry) for food_id, entry in latest.items() if food_id in foods]
 
 
@@ -586,22 +649,38 @@ def mark_food_verified(db: Session, food: Food) -> Food:
 # ---------- cele dzienne ----------
 
 
-def target_versions(db: Session) -> list[date]:
-    return list(db.scalars(select(DailyTarget.date_from).distinct()))
+def target_versions(db: Session, user_id: int) -> list[date]:
+    return list(
+        db.scalars(select(DailyTarget.date_from).where(DailyTarget.user_id == user_id).distinct())
+    )
 
 
-def target_rows(db: Session, date_from: date) -> list[TargetRow]:
+def target_rows(db: Session, user_id: int, date_from: date) -> list[TargetRow]:
     return [
         TargetRow(row.nutrient_id, row.min, row.max)
-        for row in db.scalars(select(DailyTarget).where(DailyTarget.date_from == date_from))
+        for row in db.scalars(
+            select(DailyTarget).where(
+                DailyTarget.user_id == user_id, DailyTarget.date_from == date_from
+            )
+        )
     ]
 
 
-def replace_targets(db: Session, date_from: date, rows: list[TargetRow]) -> None:
-    """Zastępuje cele z danej daty. Inne wersje (wcześniejsze i późniejsze) zostają."""
-    db.execute(delete(DailyTarget).where(DailyTarget.date_from == date_from))
+def replace_targets(db: Session, user_id: int, date_from: date, rows: list[TargetRow]) -> None:
+    """Zastępuje cele konta z danej daty. Inne wersje (wcześniejsze i późniejsze) zostają."""
+    db.execute(
+        delete(DailyTarget).where(
+            DailyTarget.user_id == user_id, DailyTarget.date_from == date_from
+        )
+    )
     db.add_all(
-        DailyTarget(date_from=date_from, nutrient_id=row.nutrient_id, min=row.low, max=row.high)
+        DailyTarget(
+            user_id=user_id,
+            date_from=date_from,
+            nutrient_id=row.nutrient_id,
+            min=row.low,
+            max=row.high,
+        )
         for row in rows
     )
     db.commit()
@@ -610,11 +689,18 @@ def replace_targets(db: Session, date_from: date, rows: list[TargetRow]) -> None
 # ---------- zapisane posiłki ----------
 
 
-def list_meals(db: Session) -> list[tuple[MealTemplate, list[tuple[MealTemplateItem, Food]]]]:
-    meals = list(db.scalars(select(MealTemplate).order_by(MealTemplate.name)))
+def list_meals(
+    db: Session, user_id: int
+) -> list[tuple[MealTemplate, list[tuple[MealTemplateItem, Food]]]]:
+    meals = list(
+        db.scalars(
+            select(MealTemplate).where(MealTemplate.user_id == user_id).order_by(MealTemplate.name)
+        )
+    )
     rows = db.execute(
         select(MealTemplateItem, Food)
         .join(Food, Food.id == MealTemplateItem.food_id)
+        .where(MealTemplateItem.meal_id.in_([meal.id for meal in meals]))
         .order_by(MealTemplateItem.meal_id, MealTemplateItem.position)
     ).all()
     items: dict[uuid.UUID, list[tuple[MealTemplateItem, Food]]] = {}
@@ -625,15 +711,21 @@ def list_meals(db: Session) -> list[tuple[MealTemplate, list[tuple[MealTemplateI
 
 def save_meal(
     db: Session,
+    user_id: int,
     meal_id: uuid.UUID,
     name: str,
     items: list[tuple[int, float]],
     as_dish: bool | None = None,
-) -> MealTemplate:
-    """Tworzy zestaw albo zastępuje jego nazwę i skład (idempotentne)."""
+) -> MealTemplate | None:
+    """Tworzy zestaw albo zastępuje jego nazwę i skład (idempotentne).
+
+    None: ten UUID ma posiłek innego konta, więc nic nie zostało zapisane.
+    """
     meal = db.get(MealTemplate, meal_id)
+    if meal is not None and meal.user_id != user_id:
+        return None
     if meal is None:
-        meal = MealTemplate(id=meal_id, name=name)
+        meal = MealTemplate(id=meal_id, user_id=user_id, name=name)
         db.add(meal)
     else:
         meal.name = name
@@ -650,10 +742,10 @@ def save_meal(
     return meal
 
 
-def set_meal_favorite(db: Session, meal_id: uuid.UUID, favorite: bool) -> bool:
-    """Idempotentne, jak `set_favorite`. False, gdy posiłku już nie ma."""
+def set_meal_favorite(db: Session, user_id: int, meal_id: uuid.UUID, favorite: bool) -> bool:
+    """Idempotentne, jak `set_favorite`. False, gdy konto nie ma (już) takiego posiłku."""
     meal = db.get(MealTemplate, meal_id)
-    if meal is None:
+    if meal is None or meal.user_id != user_id:
         return False
     if favorite and meal.favorite_at is None:
         meal.favorite_at = datetime.now(UTC)
@@ -663,10 +755,17 @@ def set_meal_favorite(db: Session, meal_id: uuid.UUID, favorite: bool) -> bool:
     return True
 
 
-def delete_meal(db: Session, meal_id: uuid.UUID) -> None:
+def delete_meal(db: Session, user_id: int, meal_id: uuid.UUID) -> bool:
+    """Brak posiłku to sukces (powtórka z kolejki); False: posiłek innego konta."""
+    meal = db.get(MealTemplate, meal_id)
+    if meal is None:
+        return True
+    if meal.user_id != user_id:
+        return False
     db.execute(delete(MealTemplateItem).where(MealTemplateItem.meal_id == meal_id))
-    db.execute(delete(MealTemplate).where(MealTemplate.id == meal_id))
+    db.delete(meal)
     db.commit()
+    return True
 
 
 # ---------- AI ----------
@@ -712,11 +811,11 @@ def ai_runs_between(db: Session, user_id: int, start: datetime, end: datetime) -
 
 
 def save_meal_entry(
-    db: Session, entry: MealEntry | None, entry_id: uuid.UUID, **fields
+    db: Session, user_id: int, entry: MealEntry | None, entry_id: uuid.UUID, **fields
 ) -> MealEntry:
-    """Tworzy wpis albo nadpisuje pola istniejącego."""
+    """Tworzy wpis konta albo nadpisuje pola istniejącego (`entry` należy już do konta)."""
     if entry is None:
-        entry = MealEntry(id=entry_id, **fields)
+        entry = MealEntry(id=entry_id, user_id=user_id, **fields)
         db.add(entry)
     else:
         for name, value in fields.items():
@@ -726,44 +825,62 @@ def save_meal_entry(
     return entry
 
 
-def delete_meal_entry(db: Session, entry_id: uuid.UUID) -> None:
+def delete_meal_entry(db: Session, user_id: int, entry_id: uuid.UUID) -> bool:
+    """Brak wpisu to sukces (powtórka z kolejki); False: wpis innego konta, zostaje."""
     entry = db.get(MealEntry, entry_id)
-    if entry is not None:
-        db.delete(entry)
-        db.commit()
+    if entry is None:
+        return True
+    if entry.user_id != user_id:
+        return False
+    db.delete(entry)
+    db.commit()
+    return True
 
 
-def supplement_doses(
-    db: Session, supplement_ids: Iterable[uuid.UUID] | None = None
-) -> dict[uuid.UUID, dict[str, float]]:
-    """Skład dawki suplementów: {suplement: {składnik: ilość}}. Bez listy: wszystkich."""
-    query = select(SupplementNutrient)
-    if supplement_ids is not None:
-        query = query.where(SupplementNutrient.supplement_id.in_(list(supplement_ids)))
+def supplement_doses(db: Session, user_id: int) -> dict[uuid.UUID, dict[str, float]]:
+    """Skład dawki suplementów konta (także usuniętych z listy): {suplement: {składnik: ilość}}."""
+    query = (
+        select(SupplementNutrient)
+        .join(Supplement, Supplement.id == SupplementNutrient.supplement_id)
+        .where(Supplement.user_id == user_id)
+    )
     doses: dict[uuid.UUID, dict[str, float]] = {}
     for row in db.scalars(query):
         doses.setdefault(row.supplement_id, {})[row.nutrient_id] = row.amount
     return doses
 
 
-def supplement_intakes_between(db: Session, start: date, end: date) -> list[uuid.UUID]:
-    """Suplement przy każdym odhaczeniu w okresie (także usuniętych z listy: historia)."""
+def supplement_intakes_between(
+    db: Session, user_id: int, start: date, end: date
+) -> list[uuid.UUID]:
+    """Suplement konta przy każdym odhaczeniu w okresie (także usuniętych z listy: historia)."""
     return list(
         db.scalars(
-            select(SupplementIntake.supplement_id).where(
-                SupplementIntake.date >= start, SupplementIntake.date <= end
+            select(SupplementIntake.supplement_id)
+            .join(Supplement, Supplement.id == SupplementIntake.supplement_id)
+            .where(
+                Supplement.user_id == user_id,
+                SupplementIntake.date >= start,
+                SupplementIntake.date <= end,
             )
         )
     )
 
 
-def meal_entries_by_ids(db: Session, ids: list[uuid.UUID]) -> list[MealEntry]:
+def meal_entries_by_ids(db: Session, user_id: int, ids: list[uuid.UUID]) -> list[MealEntry]:
+    """Wpisy konta o podanych identyfikatorach. Cudze są pomijane, jak nieistniejące."""
     if not ids:
         return []
-    return list(db.scalars(select(MealEntry).where(MealEntry.id.in_(ids))))
-
-
-def meal_entries_for_day(db: Session, day: date) -> list[MealEntry]:
     return list(
-        db.scalars(select(MealEntry).where(MealEntry.date == day).order_by(MealEntry.created_at))
+        db.scalars(select(MealEntry).where(MealEntry.user_id == user_id, MealEntry.id.in_(ids)))
+    )
+
+
+def meal_entries_for_day(db: Session, user_id: int, day: date) -> list[MealEntry]:
+    return list(
+        db.scalars(
+            select(MealEntry)
+            .where(MealEntry.user_id == user_id, MealEntry.date == day)
+            .order_by(MealEntry.created_at)
+        )
     )

@@ -1,6 +1,8 @@
-# BarbellOS — dokumentacja techniczna v0.61
+# BarbellOS — dokumentacja techniczna v0.62
 
 Stan: 24.12.2026.
+
+Zmiany w v0.62: etap 8, krok 3: dieta, profil i cele osobne dla każdego konta (3.5, 8), więc konta są już w pełni rozdzielone. `user_id` w dzienniku, zapisanych posiłkach, suplementach, celach i profilu (migracja `0028`; dotychczasowe dane należą do konta #1). Baza produktów jest hybrydowa: wspólny katalog (OFF, USDA, produkty z kodem, woda i wbudowane napoje) oraz prywatne produkty konta (`food.owner_id`: własne bez kodu i szacunki AI); ulubione w tabeli `user_food_favorite` zamiast `food.favorite_at` (4.2, 4.6, 4.8). Usunięcie konta z bazy usuwa komplet jego danych bez błędów kluczy obcych.
 
 Zmiany w v0.61: etap 8, krok 2: dane osobne dla każdego konta w treningu, zdrowiu, masie ciała, Coachu i liczniku AI (3.5, 8). Kolumna `user_id` w dziesięciu tabelach (migracja `0027`; dotychczasowe dane należą do konta #1), cudzy plan, analiza wideo i dawka kofeiny zwracają 404, import z Apple Zdrowie trafia na konto #1. Dieta, cele, profil i baza produktów są wspólne do kroku 3.
 
@@ -266,8 +268,8 @@ Podtrzymanie rozwiązuje przy okazji minutowe czekanie przy otwieraniu aplikacji
 - **Konto #1** to dotychczasowy właściciel (`pro`, administrator). Zakłada je aplikacja przy pustej tabeli kont: e-mail z `OWNER_EMAIL` (domyślnie `owner@barbellos.local`; po wpisaniu własnego adresu konto go przejmuje), hasło startowe z `APP_PASSWORD_HASH`. Hasło zmienione w aplikacji ma pierwszeństwo przed zmienną. Ciasteczko sprzed kont należy do konta #1, więc iPhone właściciela nie musi logować się ponownie. Lokalnie bez hasła wszystko należy do konta #1.
 - **Wylogowanie** kończy sesję na serwerze i usuwa z telefonu dane, kolejkę zapisów offline i kopię w IndexedDB; przy niewysłanych zapisach jest zablokowane (wymuszenie po potwierdzeniu odrzuca kolejkę). Gdy na telefonie zaloguje się inne konto niż to, którego dane są w pamięci, dane i zapisy poprzedniego znikają przed pierwszym pobraniem. Dane bez zapamiętanego konta (sprzed etapu 8) należą do właściciela, więc zostają tylko przy koncie #1. Zablokowane konto (`disabled_at`) traci sesję przy następnym żądaniu.
 - **Zakładki, dolny pasek i przycisk Profil** pojawiają się dopiero przy znanej sesji: z kopii w IndexedDB (także offline) albo z `/api/auth/me`. Wcześniej widać „Wczytywanie…”, brak połączenia albo błąd z „Spróbuj ponownie”. Dzięki temu bez sesji nie idzie ani jedno zapytanie o dane.
-- **Dane osobne dla konta (etap 8, krok 2, 24.12.2026):** trening, zdrowie, masa ciała, tydzień startowy, kofeina z tabletek, Coach i licznik AI. Serwer bierze `user_id` wyłącznie z sesji (`current_user_id` w `backend/app/api/deps.py`), nigdy z adresu ani treści żądania, i filtruje nim każde zapytanie. Rekord innego konta wygląda jak nieistniejący: 404, bez zmiany i bez usunięcia (także gdy UUID z telefonu już jest na innym koncie). Dziennik, TM, przełożenia i analizy wideo należą do konta przez swój plan; każde konto ma własny aktywny plan.
-- Dziennik posiłków, zapisane posiłki, suplementy, cele, profil i baza produktów są jeszcze **wspólne** do kroku 3 (`docs/etap-8.md`). Do tego czasu nie rozdawaj kodów zaproszeń.
+- **Dane osobne dla konta (etap 8, kroki 2 i 3, 24.12.2026):** wszystkie dane użytkownika: dziennik posiłków, zapisane posiłki, suplementy, cele, profil, ulubione, trening, zdrowie, masa ciała, tydzień startowy, kofeina z tabletek, Coach i licznik AI. Serwer bierze `user_id` wyłącznie z sesji (`current_user_id` w `backend/app/api/deps.py`), nigdy z adresu ani treści żądania, i filtruje nim każde zapytanie. Rekord innego konta wygląda jak nieistniejący: 404, bez zmiany i bez usunięcia (także gdy UUID z telefonu już jest na innym koncie). Dziennik, TM, przełożenia i analizy wideo należą do konta przez swój plan; każde konto ma własny aktywny plan.
+- **Produkty są hybrydowe:** konto widzi wspólny katalog i swoje prywatne produkty (`food.owner_id`, 8). Cudzy prywatny produkt daje 404 w karcie, wyszukiwarce, dzienniku, posiłku i ulubionych, a jego nazwa nie trafia do modelu AI. Produkt wspólny może poprawić każde konto: zmiana dotyczy przyszłych wpisów wszystkich, ale zapisanych wpisów innych kont nigdy nie rusza (także przy uzupełnianiu witamin i kofeiny).
 - Endpoint dla Skrótów ma osobny, długi token w nagłówku `Authorization`, z prawem wyłącznie do zapisu próbek zdrowotnych. Token jest jeden, więc próbki trafiają na konto #1; osobny token na konto to krok 4 etapu 8.
 - Kopia zapasowa bazy: codzienny zrzut (`pg_dump`) poza serwer. Eksport wszystkich danych do JSON z poziomu aplikacji.
 
@@ -329,7 +331,7 @@ Czytane pola `nutriments` (na 100 g): `energy-kcal_100g`, `proteins_100g`, `fat_
 1. AI tłumaczy nazwę na zapytanie w stylu USDA („Płatki owsiane" → „Oats, rolled", „Serek wiejski lekki" → „Cheese, cottage, low fat"). Tłumaczenie jest zapamiętywane w `food.name_en`. Zapytanie można poprawić ręcznie.
 2. Wyszukiwarka USDA zwraca kandydatów. Kod ustala kolejność (`core/micros.py`, `fdc_score`): najważniejsza jest zgodność pierwszego słowa opisu („Oats, …"), a słowa porównywane są w całości z liczbą mnogą. Powód: w teście z 18.11.2026 USDA postawiło na pierwszym miejscu „Rolls, dinner, oat bran" dla zapytania o płatki, a porównanie po początkach słów myliło „rolled" z „rolls".
 3. **Od 18.11.2026 dopasowanie jest automatyczne** (decyzja właściciela: zatwierdzanie każdego produktu było zbyt uciążliwe). Rekord jest przyjmowany bez pytania, gdy ma ocenę od 0,35 (do 19.11.2026: 0,5), a jego kalorie nie różnią się od produktu więcej niż 2,5 raza w żadną stronę (`core/micros.py`, `auto_match`). 0,35 przepuszcza te same słowa w innej kolejności („Iceberg lettuce” przy „Lettuce, iceberg…”, ok. 0,4), a odrzuca jedno wspólne słowo („Apple juice” przy „Pineapple juice”, ok. 0,25). Migracja `0010` zdjęła znacznik `fdc_checked_at` z produktów odrzuconych przy starym progu, żeby spróbowały jeszcze raz. Produkt bez wyniku zostaje bez witamin; aplikacja nie prosi o ręczny wybór (decyzja z 19.11.2026: to szacunek, a nie pomiar), choć dopasowanie można zmienić w karcie produktu.
-4. Zapis kopiuje mikroskładniki rekordu do `food_nutrient` (wartości z etykiety mają pierwszeństwo) i od razu uzupełnia brakujące mikroskładniki wpisów tego produktu.
+4. Zapis kopiuje mikroskładniki rekordu do `food_nutrient` (wartości z etykiety mają pierwszeństwo) i od razu uzupełnia brakujące mikroskładniki wpisów tego produktu (tylko w dzienniku zalogowanego konta).
 
 Kiedy automat działa (`backend/app/services/micros_fill.py`):
 
@@ -459,7 +461,7 @@ Formularz produktu (ten sam co „Popraw") ma przycisk „Zdjęcie etykiety". Zd
 
 **Własny produkt.** Gdy zeskanowanego kodu nie ma ani w naszej bazie, ani w Open Food Facts, karta proponuje „Dodaj produkt": ten sam formularz, pusty.
 
-- `PUT /api/foods/barcode/{kod}` tworzy produkt. Kluczem jest kod kreskowy, więc powtórzona wysyłka nie tworzy duplikatu; dla kodu, który już istnieje, działa jak poprawka.
+- `PUT /api/foods/barcode/{kod}` tworzy produkt we wspólnym katalogu (ten sam kod to ten sam produkt dla wszystkich kont). Kluczem jest kod kreskowy, więc powtórzona wysyłka nie tworzy duplikatu; dla kodu, który już istnieje, działa jak poprawka.
 - `origin` to `ai_label`, gdy formularz wypełniło zdjęcie, albo `user`, gdy wartości wpisano ręcznie. W obu przypadkach `macro_source = 'user'` i produkt jest od razu zweryfikowany, bo wartości zatwierdził człowiek.
 - Kolejny skan tego kodu odpowiada z własnej bazy i nie pyta Open Food Facts.
 - Zapis jest zarejestrowany w kolejce offline, ale bez podglądu: produkt dostaje identyfikator dopiero na serwerze, więc do dnia można go dodać po wysłaniu.
@@ -487,10 +489,10 @@ Cele dotyczą ośmiu wartości z etykiety. Każda ma stały rodzaj celu (`backen
 
 Ekran „Dodaj do: [posiłek]” (z przycisku przy posiłku w Diecie): wyszukiwarka, kafelki „Skanuj kod”, „Zdjęcie posiłku (AI)”, „Opisz posiłek (AI)”, „Dodaj własny”, a pod spodem zakładki (od 30.11.2026): **Ostatnie** (kopiowanie z innego dnia, poprzednie posiłki, ostatnie produkty), **Ulubione** (dania i produkty z gwiazdką) i **Dania** (wszystkie zapisane). Telefon pamięta ostatnio wybraną zakładkę. Wynik wyszukiwania to jedna lista: najpierw własna baza, potem duża baza produktów; użytkownik nie widzi, skąd pochodzi wynik.
 
-- **Własna baza** jest przeszukiwana przy pisaniu (`GET /api/foods/search?q=`). Każde słowo zapytania musi być początkiem słowa w nazwie albo marce, bez polskich znaków i wielkości liter („ser wiej" znajduje „Serek wiejski"). Wyżej są całe słowa, nazwa zaczynająca się od zapytania, produkty często dodawane do dziennika i ulubione. Logika: `backend/app/core/search.py`. Dopasowanie jest liczone w Pythonie, bo baza jednego użytkownika ma setki produktów; indeksy pg_trgm przydadzą się w etapie 6.
+- **Własna baza** (katalog wspólny i prywatne produkty konta) jest przeszukiwana przy pisaniu (`GET /api/foods/search?q=`). Każde słowo zapytania musi być początkiem słowa w nazwie albo marce, bez polskich znaków i wielkości liter („ser wiej" znajduje „Serek wiejski"). Wyżej są całe słowa, nazwa zaczynająca się od zapytania, produkty często dodawane do dziennika i ulubione (liczy się dziennik i gwiazdki zalogowanego konta). Logika: `backend/app/core/search.py`. Dopasowanie jest liczone w Pythonie, bo baza ma setki produktów; indeksy pg_trgm przydadzą się w etapie 6.
 - **Open Food Facts** jest przeszukiwane samo, po 0,9 s pauzy w pisaniu (od 3 znaków) albo od razu po „Szukaj” na klawiaturze, które też chowa klawiaturę (`GET /api/foods/search/off?q=`; do 19.11.2026 tylko na przycisk). Wyniki są pamiętane na czas sesji, więc powrót do tego samego zapytania nie zużywa limitu. Wyszukiwanie idzie przez search-a-licious (`https://search.openfoodfacts.org/search`): stare API v2 nie ma wyszukiwania po nazwie. OFF pozwala na 10 wyszukiwań na minutę z jednego adresu i za przekroczenie blokuje adres, dlatego serwer przepuszcza najwyżej 8 na minutę i nie wyszukuje przy każdym znaku. Wynik z OFF nie zapisuje się w bazie: po wybraniu produkt jest pobierany po kodzie kreskowym, jak przy skanie.
 - **Ostatnie** (`GET /api/foods/recent`): 20 ostatnio jedzonych produktów, każdy raz, z ilością z ostatniego wpisu, która jest podpowiedzią przy dodawaniu.
-- **Ulubione:** gwiazdka na karcie produktu i (od 30.11.2026) wprost na listach: ostatnich, ulubionych i w wynikach z własnej bazy. Zmienia się od razu, także bez sieci (`PUT /api/foods/{id}/favorite` ze stanem, nie przełącznikiem, więc powtórka jest bezpieczna).
+- **Ulubione** (osobne dla każdego konta, tabela `user_food_favorite`)**:** gwiazdka na karcie produktu i (od 30.11.2026) wprost na listach: ostatnich, ulubionych i w wynikach z własnej bazy. Zmienia się od razu, także bez sieci (`PUT /api/foods/{id}/favorite` ze stanem, nie przełącznikiem, więc powtórka jest bezpieczna).
 - **Produkty podstawowe z tabel USDA** (od 19.11.2026, `GET /api/foods/search/generic?q=`, `services/generic_search.py`): duża baza zna głównie produkty paczkowane, więc „papryka” dawała chipsy i przyprawy. Tani model tłumaczy zapytanie na styl USDA („papryka czerwona” → „Peppers, sweet, red”), USDA zwraca rekordy (Foundation i SR Legacy), kod wybiera najwyżej 6 z kaloriami i oceną nazwy od 0,35 (`core/micros.py`, `generic_candidates`), a drugi krótki model nadaje im polskie nazwy w tej samej kolejności (bez identyfikatorów, zasada 8; przy złej liczbie nazw zostają opisy USDA). Ta sama polska nazwa dwa razy (dwa zbiory USDA) zostaje raz. Wynik jest pamiętany dla zapytania (do 200 zapytań w pamięci serwera), więc powtórka nic nie kosztuje. Pomiar 19.11.2026: ok. 4 s na nowe zapytanie, trafne wyniki dla „papryka”, „sałata lodowa”, „pierś z kurczaka”. Wybór wyniku (`PUT /api/foods/generic/{fdc_id}` z polską nazwą) zapisuje produkt `kind = generic`, `origin = fdc`, `macro_source = reference` z makro (sól = sód × 2,5) i witaminami z rekordu; kluczem jest rekord USDA, więc powtórny wybór zwraca ten sam produkt. Brak wartości w rekordzie to NULL. Karta takiego produktu nie proponuje porównania z etykietą.
 - **Rynek polski** (od 24.11.2026): zapytanie do search-a-licious ma filtr kraju sprzedaży `countries:"en:poland"` (`OFF_SEARCH_COUNTRY`, puste = wszystkie kraje) i sortowanie po popularności (`sort_by=-popularity_key`), więc „chleb tostowy” daje Pano z Biedronki, Carrefour, Lidl, Dan Cake, a nie marki z innych krajów. Marki przychodzą z przedrostkiem języka („xx:Pano”), który serwer zdejmuje.
 - **Kalorie na liście:** search-a-licious przestał zwracać pole `nutriments` (sprawdzone 24.11.2026), przez co wszystkie wyniki miały „brak kcal” i poprzednia reguła je odrzucała, zostawiając praktycznie tylko skan kodu. Teraz kalorie są brane z `nutriscore_data` (energia w kJ). Produkt bez nich (np. masło, którego Nutri-Score nie podaje całkowitej energii) zostaje na liście z „–”, a jego karta pobiera pełne dane po kodzie kreskowym.
@@ -499,7 +501,7 @@ Ekran „Dodaj do: [posiłek]” (z przycisku przy posiłku w Diecie): wyszukiwa
   - **Marka w zapytaniu:** baza szuka słów tylko w nazwie, więc „chleb tostowy pano” dawało zero wyników (sprawdzone 12.12.2026), a Pano nazywa chleb „Tost”. Serwer rozpoznaje markę (marki własne z listy i marki z Twojego dziennika, bez polskich znaków i wielkości liter, od 3 liter) i wysyła ją jako filtr `brands:("xx:Pano" OR "xx:pano" OR "xx:PANO")`, bo baza zapisuje markę różnie. Gdy z nazwą i marką jest mniej niż 5 wyników, drugie zapytanie pyta o samą markę (o ile pozwala limit 8 na minutę) i dokłada wyniki bez powtórek.
   - **Sieć w zapytaniu** („jogurt lidl”) nie zawęża, bo produkty marek własnych mają w marce co innego (Milbona, Pilos), tylko podnosi produkty tej sieci; samo „lidl” szuka po marce sieci. Na liście najpierw własne produkty, potem produkty podstawowe z tabel (najwyżej 3, gdy są wyniki ze sklepów), potem duża baza.
 - **Oszacuj (AI):** pod wynikami jest „Oszacuj „…” (AI)”, który otwiera opis posiłku z wpisanym zapytaniem. Warzywa na wagę i dania domowe rzadko są w bazie produktów (np. „sałata lodowa” daje tam tylko mieszanki paczkowane).
-- **Dodaj własny** (do 19.11.2026 „Produkt bez kodu”; danie domowe, produkt na wagę): ten sam formularz co „Popraw", także ze zdjęciem etykiety. `PUT /api/foods/custom/{uuid}` z identyfikatorem nadanym na telefonie, więc zapis może czekać w kolejce offline bez ryzyka duplikatu.
+- **Dodaj własny** (do 19.11.2026 „Produkt bez kodu”; danie domowe, produkt na wagę): ten sam formularz co „Popraw", także ze zdjęciem etykiety. `PUT /api/foods/custom/{uuid}` z identyfikatorem nadanym na telefonie, więc zapis może czekać w kolejce offline bez ryzyka duplikatu. Taki produkt jest prywatny; identyfikator zajęty przez inne konto albo produkt wbudowany (woda, kawa) daje 404 bez nadpisania.
 
 ### 4.9 Dania i zapisane posiłki
 
@@ -959,9 +961,10 @@ Zakładka „Zdrowie”, logika w `core/meet_weight.py`, pomiary w `services/wei
 nutrient(id TEXT PK, name_pl, unit, grp, rda)          -- mikroskładniki: grp 'vitamin' | 'mineral',
                                                        -- 'other' = kofeina (bez normy, 4.14)
 
-food(id PK, kind,                 -- 'packaged' | 'generic' | 'recipe'
+food(id PK, owner_id NULL → app_user,  -- NULL = wspólny katalog; konto = produkt prywatny
+     kind,                        -- 'packaged' | 'generic' | 'recipe'
      barcode UNIQUE NULL, name, name_en NULL, brand, category, serving_g,
-     origin,                      -- 'off' | 'fdc' | 'user' | 'ai_label'
+     origin,                      -- 'off' | 'fdc' | 'user' | 'ai_label' | 'ai'
      unit,                        -- 'g' | 'ml': wartości na 100 g albo na 100 ml (napoje)
      -- osiem wartości z etykiety UE jako kolumny; NULL = brak danych
      kcal, protein_g, fat_g, sat_fat_g, carbs_g, sugars_g, fiber_g, salt_g,
@@ -969,17 +972,19 @@ food(id PK, kind,                 -- 'packaged' | 'generic' | 'recipe'
      source_updated_at NULL,      -- kiedy dane zmieniono w źródle (np. w OFF)
      verified_at NULL,            -- kiedy użytkownik potwierdził zgodność z etykietą
      generic_parent_id NULL, fetched_at, raw JSONB,   -- raw: oryginalna odpowiedź źródła
-     favorite_at NULL,            -- kiedy dodany do ulubionych
      client_id UUID UNIQUE NULL,  -- produkt bez kodu: identyfikator z telefonu (idempotentny zapis)
      fdc_id NULL, fdc_description NULL,  -- rekord USDA, z którego są mikroskładniki (4.2)
      fdc_checked_at NULL)         -- kiedy sprawdzany w USDA (automat nie powtarza)
+user_food_favorite(user_id, food_id, created_at,       -- ulubione konta: wiersz = gwiazdka
+                   PRIMARY KEY(user_id, food_id))
 food_alias(food_id, alias)        -- synonimy do wyszukiwania; indeks GIN pg_trgm na name i alias
 food_nutrient(food_id, nutrient_id, amount_per_100g,   -- mikroskładniki
               source,             -- 'label' | 'reference' | 'estimated'
               PRIMARY KEY(food_id, nutrient_id))
 
 meal_entry(id UUID PK,            -- nadawany na telefonie (idempotentny zapis offline)
-           date, meal_slot,       -- 'breakfast' | 'second_breakfast' | 'lunch' | 'snack' | 'dinner'
+           user_id, date,         -- indeks (user_id, date)
+           meal_slot,           -- 'breakfast' | 'second_breakfast' | 'lunch' | 'snack' | 'dinner'
                                   -- | 'drinks' (napoje, kafelek Płyny, 4.13)
            food_id NULL, food_name,
            amount, unit,          -- ilość w gramach albo mililitrach, jak w produkcie
@@ -988,14 +993,20 @@ meal_entry(id UUID PK,            -- nadawany na telefonie (idempotentny zapis o
            micros JSONB,          -- { "magnesium": { "amount": 48, "source": "estimated" } }
            macro_source NULL,     -- źródło wartości: jak w produkcie albo 'estimated' (szacunek AI)
            source,                -- 'scan' | 'search' | 'photo' | 'text' | 'manual' | 'meal'
-           ai_run_id NULL,
+           ai_run_id NULL → ai_run,             -- ON DELETE SET NULL: wpis zostaje
            dish_id UUID NULL, dish_name NULL,   -- wpisy jednego dania (4.9)
            created_at)
-daily_target(date_from, nutrient_id, min, max)  -- wersja celów od date_from; min i max puste = bez celu
-user_profile(id PK = 1, sex, birth_date, height_cm, weight_kg,              -- 4.10
+daily_target(user_id, date_from, nutrient_id, min, max,   -- wersja celów od date_from;
+             PRIMARY KEY(user_id, date_from, nutrient_id))  -- min i max puste = bez celu
+user_profile(user_id PK, sex, birth_date, height_cm, weight_kg,             -- 4.10
              lifestyle, steps_per_day, strength_sessions_week, strength_minutes,
-             cardio_minutes_week, goal, pace_kg_week, protein_g_per_kg NULL, updated_at)
-meal_template(id UUID PK, name, as_dish, favorite_at NULL,
+             cardio_minutes_week, goal, pace_kg_week, protein_g_per_kg NULL,
+             use_measurements, updated_at)
+supplement(id UUID PK, user_id, name, dose, serving_amount, taken_amount, amount_unit,
+           extras JSONB, only_on NULL, created_at, archived_at NULL)        -- 4.12
+supplement_nutrient(supplement_id, nutrient_id, amount, label_amount NULL)  -- skład dawki
+supplement_intake(date, supplement_id, created_at)        -- wiersz = wzięty tego dnia
+meal_template(id UUID PK, user_id, name, as_dish, favorite_at NULL,
               created_at, updated_at)                     -- zapisane danie albo zestaw (4.9)
 meal_template_item(meal_id, position, food_id, amount,   -- skład: produkty i ilości, bez wartości
                    PRIMARY KEY(meal_id, position))
@@ -1027,6 +1038,7 @@ app_user(id PK, email UNIQUE, password_hash, tier, is_admin,   -- konta (3.5); t
          ingest_token_hash NULL, created_at, disabled_at NULL)  -- #1 = właściciel, admin
 invite_code(code PK, tier, note NULL, created_by → app_user,    -- jednorazowe zaproszenie
             created_at, expires_at NULL, used_by NULL → app_user, used_at NULL)
+                                   -- po usunięciu konta used_by jest puste, a kod dalej zużyty
 ai_run(id PK, user_id, task, provider, model, input_tokens, output_tokens, cost_usd, status,
        created_at)                      -- indeks (user_id, created_at): licznik konta
 coach_note(id PK, user_id, date, scope, text, body JSONB, facts JSONB, created_at, ai_run_id,
@@ -1042,7 +1054,9 @@ caffeine_dose(id UUID PK, user_id, date, taken_at, mg, name, created_at,
               INDEX(user_id, date))                -- tabletki z kofeiną (4.14)
 ```
 
-**Konto w tabelach (`user_id`).** Każdy `user_id` to klucz obcy do `app_user` z `ON DELETE CASCADE`. Mają go tabele treningu, zdrowia, Coacha i `ai_run` (migracja `0027`, etap 8, krok 2); tabele diety i `user_profile` dostaną go w kroku 3. Migracja przypisuje istniejące wiersze do konta #1, a gdy konto jeszcze nie istnieje (obie migracje etapu 8 naraz), zakłada je bez hasła i aplikacja uzupełnia je przy starcie z `OWNER_EMAIL` i `APP_PASSWORD_HASH`. Cofnięcie do `0026` zostawia tylko dane konta #1.
+**Konto w tabelach (`user_id`).** Każdy `user_id` to klucz obcy do `app_user` z `ON DELETE CASCADE`. Mają go tabele treningu, zdrowia, Coacha i `ai_run` (migracja `0027`, etap 8, krok 2) oraz diety i profilu (`0028`, krok 3). Tabele zależne (składniki posiłku, skład i odhaczenia suplementu, dziennik treningu) należą do konta przez rekord nadrzędny. Migracja przypisuje istniejące wiersze do konta #1, a gdy konto jeszcze nie istnieje (kilka migracji etapu 8 naraz), zakłada je bez hasła i aplikacja uzupełnia je przy starcie z `OWNER_EMAIL` i `APP_PASSWORD_HASH`. Cofnięcie do `0027` albo `0026` zostawia tylko dane konta #1 (i produkty wspólne).
+
+**Produkt wspólny czy prywatny (`food.owner_id`, od 24.12.2026).** Wspólne (`NULL`): produkty z OFF i USDA, każdy produkt z kodem kreskowym oraz woda i napoje z kofeiną zakładane przez serwer. Prywatne: własny produkt bez kodu i produkt z szacunku AI; ta sama nazwa szacunku na dwóch kontach to dwa produkty. Warunek widoczności jest w jednym miejscu (`food_visible` w `app/db/repo.py`). Liczba użyć, ostatnie, marki z dziennika i gwiazdki liczą się z danych zalogowanego konta.
 
 **Historia spożycia jest zamrożona.** Wpis w `meal_entry` przechowuje wartości policzone w chwili zapisu. Poprawienie produktu albo zmiana przepisu działa od tej pory w przód i nie zmienia dziennika wstecz. Gdy produkt miał zwykły błąd w danych, dostępna jest jawna akcja „przelicz wpisy od daty" — świadoma decyzja, a nie efekt uboczny edycji. `food_id` może być pusty dla składników ze zdjęcia, których nie udało się dopasować.
 

@@ -2,7 +2,7 @@
 
 import pytest
 from fastapi.testclient import TestClient
-from sqlalchemy import create_engine
+from sqlalchemy import create_engine, text
 from sqlalchemy.orm import sessionmaker
 from sqlalchemy.pool import StaticPool
 
@@ -205,6 +205,26 @@ def client(settings, db_factory, off_calls, label_ai, off_search):
     # Adres https, bo ciasteczko sesji w trybie prod ma flagę Secure.
     with TestClient(app, base_url="https://testserver") as test_client:
         yield test_client
+
+
+@pytest.fixture
+def owner(db_factory, logged_in):
+    """Konto #1 na bazie z włączonymi kluczami obcymi, tak jak Postgres (testy izolacji)."""
+    with db_factory() as db:
+        db.execute(text("PRAGMA foreign_keys=ON"))
+        assert db.execute(text("PRAGMA foreign_keys")).scalar() == 1
+    return logged_in
+
+
+@pytest.fixture
+def friend(owner):
+    """Konto #2 z zaproszenia: własna przeglądarka (ciasteczka), ta sama aplikacja i baza."""
+    from tests.test_accounts import invite, register
+
+    test_client = TestClient(owner.app, base_url="https://testserver")
+    assert register(test_client, invite(owner, tier="free")).status_code == 200
+    assert test_client.get("/api/auth/me").json()["user"]["id"] == 2
+    return test_client
 
 
 @pytest.fixture

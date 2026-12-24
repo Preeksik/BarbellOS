@@ -13,7 +13,8 @@ Zasady:
   łączy dwóch historii, więc nie powstaną duplikaty,
 - słownik mikroskładników i plan treningowy wgrywa serwer sam (`app.tools.seed`), więc
   te tabele są pomijane, jeśli w bazie docelowej już coś mają,
-- konta (`app_user`) zostają z bazy docelowej, a dane należą do kont po numerze (`user_id`),
+- konta (`app_user`) zostają z bazy docelowej, a dane należą do kont po numerze (`user_id`,
+  a prywatny produkt po `food.owner_id`),
   więc każde konto ze źródła musi już być w celu (konto #1 zakłada migracja).
 """
 
@@ -27,7 +28,14 @@ from app.db.models import AppUser, Base
 # Tabele wypełniane przy starcie serwera: kopiowane tylko do pustej tabeli docelowej.
 SEEDED = {"nutrient", "plan", "plan_settings"}
 # Własne dane użytkownika: baza docelowa musi je mieć puste.
-MUST_BE_EMPTY = {"food", "meal_entry", "daily_target", "user_profile", "meal_template"}
+MUST_BE_EMPTY = {
+    "food",
+    "user_food_favorite",
+    "meal_entry",
+    "daily_target",
+    "user_profile",
+    "meal_template",
+}
 
 
 def _url(raw: str) -> str:

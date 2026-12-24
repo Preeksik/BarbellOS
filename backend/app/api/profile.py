@@ -34,7 +34,6 @@ from app.services.health_steps import load_daily_steps
 
 router = APIRouter(prefix="/api/profile", tags=["profile"], dependencies=[Depends(require_user)])
 
-PROFILE_ID = 1
 WEIGHT_WINDOW_DAYS = 35  # trend z 7 dni i zapas na przerwę w ważeniu
 
 
@@ -114,7 +113,7 @@ def _measured(
     steps = steps_average(load_daily_steps(db, user_id, steps_from, today, zone), today)
     start = today - dt.timedelta(days=BLEND_FULL_DAYS)
     intake: dict[dt.date, float] = {}
-    for entry in repo.meal_entries_between(db, start, today - dt.timedelta(days=1)):
+    for entry in repo.meal_entries_between(db, user_id, start, today - dt.timedelta(days=1)):
         intake[entry.date] = intake.get(entry.date, 0.0) + (entry.kcal or 0.0)
     # Dzisiejszy dzień jeszcze trwa: jego jedzenie nie wchodzi do średniej.
     estimate = adaptive_tdee(intake, weight_trend(values), max_days=BLEND_FULL_DAYS)
@@ -194,7 +193,7 @@ def get_profile(
     user_id: int = Depends(current_user_id),
 ) -> ProfileOut:
     zone = ZoneInfo(settings.default_timezone)
-    return _out(db.get(UserProfile, PROFILE_ID), _today(settings), db, user_id, zone)
+    return _out(db.get(UserProfile, user_id), _today(settings), db, user_id, zone)
 
 
 @router.put("", response_model=ProfileOut)
@@ -208,9 +207,9 @@ def put_profile(
     today = _today(settings)
     if errors := profile_errors(Profile(**body.model_dump(exclude={"use_measurements"})), today):
         raise HTTPException(422, " ".join(errors))
-    row = db.get(UserProfile, PROFILE_ID)
+    row = db.get(UserProfile, user_id)
     if row is None:
-        row = UserProfile(id=PROFILE_ID, **body.model_dump())
+        row = UserProfile(user_id=user_id, **body.model_dump())
         db.add(row)
     else:
         for name, value in body.model_dump().items():

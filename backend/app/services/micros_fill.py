@@ -86,11 +86,15 @@ def apply_record(db: Session, food: Food, record: FdcFood) -> None:
     db.commit()
 
 
-def backfill_entries(db: Session, food: Food) -> int:
-    """Uzupełnia brakujące mikroskładniki wpisów produktu. Zwraca liczbę zmienionych wpisów."""
+def backfill_entries(db: Session, food: Food, user_id: int) -> int:
+    """Uzupełnia brakujące mikroskładniki wpisów konta z tym produktem.
+
+    Produkt bywa wspólny, ale dziennik innego konta nigdy się od tego nie zmienia.
+    Zwraca liczbę zmienionych wpisów.
+    """
     per_100 = {m.nutrient_id: (m.amount_per_100g, m.source) for m in repo.food_micros(db, food.id)}
     updated = 0
-    for entry in repo.entries_of_food(db, food.id):
+    for entry in repo.entries_of_food(db, food.id, user_id):
         filled = fill_missing_micros(entry.micros, per_100, entry.amount)
         if filled is not None:
             entry.micros = filled
@@ -99,10 +103,10 @@ def backfill_entries(db: Session, food: Food) -> int:
     return updated
 
 
-def _settled(db: Session, food: Food) -> Outcome | None:
+def _settled(db: Session, user_id: int, food: Food) -> Outcome | None:
     """Wynik bez sieci, gdy produkt ma dane albo był już sprawdzany; inaczej None."""
     if len(repo.food_micros(db, food.id)) >= MIN_MICROS:
-        backfill_entries(db, food)
+        backfill_entries(db, food, user_id)
         return Outcome.ALREADY
     if food.fdc_checked_at is not None:
         return Outcome.NO_MATCH  # już sprawdzany bez wyniku albo dopasowanie usunięte ręcznie
@@ -110,12 +114,12 @@ def _settled(db: Session, food: Food) -> Outcome | None:
 
 
 async def auto_fill(db: Session, user_id: int, food: Food, fdc: FdcClient, ai: AiRouter) -> Outcome:
-    """Dopasowuje produkt do tabeli USDA bez pytania i uzupełnia jego wpisy.
-    Tłumaczenie nazwy przez model liczy się kontu `user_id`.
+    """Dopasowuje produkt do tabeli USDA bez pytania i uzupełnia jego wpisy
+    na koncie `user_id`. Temu kontu liczy się też tłumaczenie nazwy przez model.
 
     Baza i synchroniczny klient USDA idą przez pulę wątków, model jest wołany bez niej.
     """
-    settled = await run_in_threadpool(_settled, db, food)
+    settled = await run_in_threadpool(_settled, db, user_id, food)
     if settled is not None:
         return settled
     try:
@@ -124,10 +128,12 @@ async def auto_fill(db: Session, user_id: int, food: Food, fdc: FdcClient, ai: A
     except (QueryUnavailable, FdcError) as exc:
         log.info("Uzupełnianie witamin dla %s odłożone: %s", food.id, exc)
         return Outcome.ERROR
-    return await run_in_threadpool(_apply_match, db, food, query, candidates)
+    return await run_in_threadpool(_apply_match, db, user_id, food, query, candidates)
 
 
-def _apply_match(db: Session, food: Food, query: str, candidates: list[FdcFood]) -> Outcome:
+def _apply_match(
+    db: Session, user_id: int, food: Food, query: str, candidates: list[FdcFood]
+) -> Outcome:
     chosen = auto_match(query, food.kcal, [(c.fdc_id, c.description, c.kcal) for c in candidates])
     if chosen is None:
         food.fdc_checked_at = datetime.now(UTC)
@@ -135,5 +141,5 @@ def _apply_match(db: Session, food: Food, query: str, candidates: list[FdcFood])
         return Outcome.NO_MATCH
     record = next(c for c in candidates if c.fdc_id == chosen)
     apply_record(db, food, record)
-    backfill_entries(db, food)
+    backfill_entries(db, food, user_id)
     return Outcome.FILLED

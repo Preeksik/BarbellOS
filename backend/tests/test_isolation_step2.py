@@ -1,7 +1,7 @@
 """Izolacja kont (etap 8, krok 2): trening, zdrowie, waga, Coach i licznik AI.
 
-Dwa zalogowane konta na jednej bazie: właściciel (#1) i osoba z zaproszenia (#2). Baza ma
-włączone klucze obce, tak jak Postgres. Migracja 0027 jest w `test_migrations.py`.
+Dwa zalogowane konta na jednej bazie (`owner` i `friend` w `conftest.py`). Dieta, profil
+i produkty: `test_isolation_step3.py`. Migracja 0027 jest w `test_migrations.py`.
 """
 
 import datetime as dt
@@ -10,7 +10,6 @@ import uuid
 
 import pytest
 from fastapi import HTTPException
-from fastapi.testclient import TestClient
 from sqlalchemy import func, select, text
 
 from app.ai.provider import ProviderUnavailable
@@ -37,7 +36,6 @@ from app.db.models import (
 from app.services import generic_search
 from app.tools.seed import seed_plan
 from tests.conftest import INGEST_TOKEN
-from tests.test_accounts import invite, register
 from tests.test_ai_meals import estimate, item
 from tests.test_coach import GOOD, log_food
 from tests.test_generic_search import GenericFdc
@@ -49,23 +47,6 @@ from tests.training_plan import make_general_plan, make_plan
 OWNER, FRIEND = 1, 2
 TODAY = "2026-10-28"
 IMAGE = {"content": JPEG, "headers": {"Content-Type": "image/jpeg"}}
-
-
-@pytest.fixture
-def owner(db_factory, logged_in):
-    with db_factory() as db:  # jak Postgres: `user_id` musi wskazywać istniejące konto
-        db.execute(text("PRAGMA foreign_keys=ON"))
-        assert db.execute(text("PRAGMA foreign_keys")).scalar() == 1
-    return logged_in
-
-
-@pytest.fixture
-def friend(owner):
-    """Drugie konto we własnej przeglądarce (osobne ciasteczka), ta sama aplikacja i baza."""
-    client = TestClient(owner.app, base_url="https://testserver")
-    assert register(client, invite(owner, tier="free")).status_code == 200
-    assert client.get("/api/auth/me").json()["user"]["id"] == FRIEND
-    return client
 
 
 def put_plan(client, plan: dict, **extra) -> int:
@@ -410,14 +391,15 @@ def test_caffeine_doses_are_per_account(owner, friend, db_factory):
 def test_profile_and_fluid_goal_use_own_measurements(
     owner, friend, trained, db_factory, monkeypatch
 ):
-    """Profil jest jeszcze wspólny (krok 3), ale waga, kroki i treningi już nie."""
+    """Ten sam profil na obu kontach, ale waga, kroki i treningi tylko swoje."""
     monkeypatch.setattr("app.api.profile._today", lambda settings: dt.date(2026, 10, 28))
     profile = {
         "sex": "male", "birth_date": "1998-05-10", "height_cm": 180, "weight_kg": 70,
         "lifestyle": "sitting", "steps_per_day": 3000, "strength_sessions_week": 4,
         "strength_minutes": 75, "goal": "lose", "pace_kg_week": 0.5,
     }  # fmt: skip
-    assert owner.put("/api/profile", json=profile).status_code == 200
+    for client in (owner, friend):
+        assert client.put("/api/profile", json=profile).status_code == 200
     add(db_factory, *(sample(OWNER, day=d, value=100.0) for d in (25, 26, 27, 28)))
     add(db_factory, *(sample(OWNER, "steps", day=d, value=9000) for d in range(10, 28)))
 
@@ -440,7 +422,8 @@ WEEK = "/api/coach/week/2026-10-28"
 
 
 def test_coach_settings_and_notes_are_per_account(owner, friend, label_ai, db_factory):
-    log_food(owner, dt.date(2026, 10, 28))  # dziennik jest wspólny do kroku 3
+    for client in (owner, friend):
+        log_food(client, dt.date(2026, 10, 28))
     assert owner.put("/api/coach/settings", json={"share_health": True}).status_code == 204
     assert friend.get("/api/coach/settings").json() == {"share_health": False}
     assert friend.put("/api/coach/settings", json={"share_health": False}).status_code == 204
@@ -508,7 +491,7 @@ def ai_requests(client, food_id: int) -> dict:
 def test_every_ai_call_is_logged_on_the_calling_account(
     owner, friend, usda, label_ai, db_factory, settings
 ):
-    log_food(owner, dt.date(2026, 10, 28), name="Płatki")
+    log_food(friend, dt.date(2026, 10, 28), name="Płatki")
     food_id = rows(db_factory, MealEntry)[0]["food_id"]
     for name, call in ai_requests(friend, food_id).items():
         seen = len(rows(db_factory, AiRun))
@@ -591,7 +574,6 @@ def test_deleting_an_account_removes_only_its_data(owner, friend, trained, db_fa
     add(db_factory, sample(FRIEND), sample(OWNER))
     kept = rows(db_factory, SetLog)
     with db_factory() as db:
-        db.execute(text("UPDATE invite_code SET used_by = NULL"))
         db.execute(text("DELETE FROM app_user WHERE id = 2"))
         db.commit()
         for model in (Plan, HealthSample, BodyWeight, CoachSettings):

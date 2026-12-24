@@ -17,6 +17,8 @@ from sqlalchemy import create_engine, inspect, text
 from sqlalchemy.orm import sessionmaker
 
 from app.config import get_settings
+from app.core.caffeine import BUILTIN_DRINKS
+from app.core.fluids import WATER_CLIENT_ID
 from app.db.models import Base, Food
 from app.db.session import get_db
 from app.main import create_app
@@ -580,4 +582,328 @@ def test_isolation_migration_on_empty_database(tmp_path):
         settings = Settings(_env_file=None, owner_email="ja@example.com", app_password_hash="h")
         user = ensure_owner_user(db, settings)
         assert (user.id, user.email, user.password_hash) == (1, "ja@example.com", "h")
+    engine.dispose()
+
+
+# ---------- migracja 0028: dieta, profil i produkty (etap 8, krok 3) ----------
+
+NIGHT = dt.datetime(2026, 12, 2, 21, 15, tzinfo=dt.UTC)
+MEAL_ID, SUPPLEMENT_ID = uuid.UUID(int=0xA1), uuid.UUID(int=0xB1)
+# (id, origin, barcode, client_id, favorite_at) i oczekiwany właściciel po migracji.
+FOODS_BEFORE_0028 = [
+    ((1, "off", "5900000000015", None, AT), None),
+    ((2, "fdc", None, None, None), None),
+    ((3, "user", "5901234123457", None, None), None),
+    ((4, "ai_label", "4006381333931", None, NIGHT), None),
+    ((5, "user", None, WATER_CLIENT_ID, NIGHT), None),
+    *(
+        ((6 + i, "user", None, drink.client_id, None), None)
+        for i, drink in enumerate(BUILTIN_DRINKS)
+    ),
+    ((20, "user", None, uuid.UUID(int=0xC1), AT), 1),
+    ((21, "user", None, None, None), 1),
+    ((22, "ai_label", None, uuid.UUID(int=0xC2), None), 1),
+    ((23, "ai", None, None, NIGHT), 1),
+    ((24, "off", None, None, None), None),  # stary produkt z OFF bez kodu zostaje wspólny
+]
+
+
+def _diet_rows_before_0028(run_id: int | None) -> dict[str, list[dict]]:
+    """Wiersze we wszystkich tabelach diety i profilu w kształcie z 0027."""
+    macros = {"kcal": 100.0, "protein_g": 5.0, "fat_g": None}
+    entry = {
+        "date": AT.date(),
+        "meal_slot": "lunch",
+        "food_name": "Zupa",
+        "amount": 250.0,
+        "unit": "g",
+        "micros": {"calcium": {"amount": 5, "source": "estimated"}},
+        "source": "photo",
+        "created_at": AT,
+        **macros,
+    }
+    return {
+        "nutrient": [
+            {"id": "calcium", "name_pl": "Wapń", "unit": "mg", "grp": "mineral", "rda": 800.0}
+        ],
+        "food": [
+            {
+                "id": id_,
+                "kind": "packaged",
+                "name": f"Produkt {id_}",
+                "origin": origin,
+                "macro_source": "user",
+                "unit": "g",
+                "barcode": barcode,
+                "client_id": client_id,
+                "favorite_at": favorite_at,
+                "raw": {"id": id_},
+                **macros,
+            }
+            for (id_, origin, barcode, client_id, favorite_at), _ in FOODS_BEFORE_0028
+        ],
+        "food_nutrient": [
+            {"food_id": id_, "nutrient_id": "calcium", "amount_per_100g": 5.0, "source": "label"}
+            for id_ in (1, 23)
+        ],
+        "food_alias": [{"food_id": 20, "alias": "obiad"}],
+        "meal_entry": [
+            {"id": uuid.UUID(int=0xD1), "food_id": 23, "ai_run_id": run_id, **entry},
+            {"id": uuid.UUID(int=0xD2), "food_id": 1, "ai_run_id": None, **entry},
+            {"id": uuid.UUID(int=0xD3), "food_id": None, "ai_run_id": None, **entry},
+        ],
+        "meal_template": [
+            {
+                "id": MEAL_ID,
+                "name": "Śniadanie",
+                "as_dish": True,
+                "favorite_at": AT,
+                "created_at": AT,
+                "updated_at": NIGHT,
+            }
+        ],
+        "meal_template_item": [
+            {"meal_id": MEAL_ID, "position": i, "food_id": food_id, "amount": 60.0}
+            for i, food_id in enumerate((20, 1))
+        ],
+        "supplement": [
+            {
+                "id": SUPPLEMENT_ID,
+                "name": "Kreatyna",
+                "dose": "5 g",
+                "serving_amount": 10.0,
+                "taken_amount": 5.0,
+                "amount_unit": "g",
+                "extras": [{"name": "Kreatyna", "amount": 10, "unit": "g"}],
+                "only_on": None,
+                "created_at": AT,
+                "archived_at": NIGHT,
+            }
+        ],
+        "supplement_nutrient": [
+            {
+                "supplement_id": SUPPLEMENT_ID,
+                "nutrient_id": "calcium",
+                "amount": 1.0,
+                "label_amount": 2.0,
+            }
+        ],
+        "supplement_intake": [
+            {"supplement_id": SUPPLEMENT_ID, "date": AT.date(), "created_at": AT}
+        ],
+        "daily_target": [
+            {"date_from": day, "nutrient_id": key, "min": low, "max": None}
+            for day in (dt.date(2026, 11, 1), AT.date())
+            for key, low in (("kcal", 2500.0), ("protein_g", None))
+        ],
+        "user_profile": [
+            {
+                "id": 1,
+                "sex": "male",
+                "birth_date": dt.date(1998, 5, 10),
+                "height_cm": 180.0,
+                "weight_kg": 78.4,
+                "goal": "lose",
+                "pace_kg_week": 0.5,
+                "protein_g_per_kg": None,
+                "updated_at": AT,
+                "lifestyle": "mixed",
+                "steps_per_day": 7000,
+                "strength_sessions_week": 4,
+                "strength_minutes": 75,
+                "cardio_minutes_week": 30,
+                "use_measurements": False,
+            }
+        ],
+    }
+
+
+def _add_diet_account(db, email: str) -> int:
+    """Drugie konto z danymi pod tymi samymi kluczami naturalnymi co właściciel."""
+    from app.db import models as m
+
+    user = m.AppUser(email=email, password_hash="h")
+    db.add(user)
+    db.flush()
+    run = m.AiRun(user_id=user.id, task="meal_photo", provider="g", model="m", status="ok")
+    private = m.Food(
+        id=100 + user.id,  # wiersze testu mają jawne id, więc licznik Postgresa stoi na początku
+        owner_id=user.id,
+        kind="generic",
+        name="Prywatny",
+        origin="ai",
+        macro_source="estimated",
+    )
+    meal = m.MealTemplate(id=uuid.uuid4(), user_id=user.id, name="Moje")
+    supplement = m.Supplement(id=uuid.uuid4(), user_id=user.id, name="Moje")
+    db.add(m.InviteCode(code=f"KOD-{email[:5]}", created_by=1, used_by=user.id, used_at=AT))
+    db.add_all([run, private, meal, supplement])
+    db.flush()
+    calcium = {"nutrient_id": "calcium", "amount": 1.0}
+    db.add_all(
+        [
+            m.FoodNutrient(
+                food_id=private.id, nutrient_id="calcium", amount_per_100g=1.0, source="estimated"
+            ),
+            m.FoodAlias(food_id=private.id, alias="moje"),
+            m.UserFoodFavorite(user_id=user.id, food_id=private.id),
+            m.UserFoodFavorite(user_id=user.id, food_id=1),
+            m.MealEntry(
+                id=uuid.uuid4(),
+                user_id=user.id,
+                date=AT.date(),
+                meal_slot="lunch",
+                food_id=private.id,
+                food_name="Prywatny",
+                amount=100,
+                source="photo",
+                ai_run_id=run.id,
+            ),
+            m.MealTemplateItem(meal_id=meal.id, position=0, food_id=private.id, amount=10),
+            m.SupplementNutrient(supplement_id=supplement.id, **calcium),
+            m.SupplementIntake(supplement_id=supplement.id, date=AT.date()),
+            m.DailyTarget(user_id=user.id, date_from=AT.date(), nutrient_id="kcal", min=1800),
+            m.UserProfile(
+                user_id=user.id,
+                sex="female",
+                birth_date=dt.date(2000, 1, 1),
+                height_cm=170,
+                weight_kg=60,
+                lifestyle="sitting",
+                steps_per_day=5000,
+                strength_sessions_week=0,
+                strength_minutes=60,
+                cardio_minutes_week=0,
+                goal="maintain",
+                pace_kg_week=0,
+            ),
+        ]
+    )
+    db.commit()
+    return user.id
+
+
+def check_diet_isolation_migration(
+    url: str, *, start: str = "0027", owner: bool = True, prepare=None
+) -> None:
+    """Migracja 0028 na bazie z danymi we wszystkich tabelach diety i profilu.
+
+    `start` = "0025": wszystkie migracje etapu 8 naraz. `owner` = False: w bazie na 0027 nie ma
+    konta #1, więc zakłada je dopiero 0028. Wspólne dla SQLite i Postgresa (w CI).
+    """
+    from app.config import DEFAULT_OWNER_EMAIL
+    from app.db.models import AppUser
+
+    engine = create_engine(url)
+    if prepare:
+        prepare(engine)
+    config = Config(str(BACKEND / "alembic.ini"))
+    config.set_main_option("script_location", str(BACKEND / "app" / "db" / "migrations"))
+    config.set_main_option("sqlalchemy.url", url)
+    config.attributes["configure_logging"] = False
+    command.upgrade(config, start)
+
+    with engine.begin() as conn:
+        if not owner:  # 0027 zakłada konto dla ustawień treningu; tu mają zostać same dane diety
+            conn.execute(text("DELETE FROM training_settings"))
+            conn.execute(text("DELETE FROM app_user"))
+        if owner or start == "0025":
+            run = dict(ROWS_BEFORE_0027["ai_run"][0])
+            conn.execute(
+                _table(conn, "ai_run").insert(), run if start == "0025" else {**run, "user_id": 1}
+            )
+        source = _diet_rows_before_0028(5 if owner or start == "0025" else None)
+        for name, rows in source.items():
+            conn.execute(_table(conn, name).insert(), rows)
+    before = {name: _contents(engine, name) for name in source}
+    assert all(before.values())
+
+    def check_upgraded() -> None:
+        for name in ("meal_entry", "meal_template", "supplement", "daily_target"):
+            expected = _by_value({"user_id": 1, **row} for row in before[name])
+            assert _contents(engine, name) == expected, name
+        profile = {**before["user_profile"][0], "user_id": 1}
+        assert profile.pop("id") == 1
+        assert _contents(engine, "user_profile") == [profile]
+        for name in ("nutrient", "food_nutrient", "food_alias", "meal_template_item",
+                     "supplement_nutrient", "supplement_intake"):  # fmt: skip
+            assert _contents(engine, name) == before[name], name
+
+        owners = {row[0]: owner_id for row, owner_id in FOODS_BEFORE_0028}
+        foods = [{**row, "owner_id": owners[row["id"]]} for row in before["food"]]
+        for row in foods:
+            del row["favorite_at"]
+        assert _contents(engine, "food") == _by_value(foods)
+        stars = [
+            {"user_id": 1, "food_id": row[0], "created_at": row[4]}
+            for row, _ in FOODS_BEFORE_0028
+            if row[4] is not None
+        ]
+        assert len(stars) == 5
+        assert _contents(engine, "user_food_favorite") == _by_value(stars)
+
+    command.upgrade(config, "head")
+    check_upgraded()
+    columns = {c["name"] for c in inspect(engine).get_columns("food")}
+    assert "favorite_at" not in columns
+    indexes = {i["name"] for i in inspect(engine).get_indexes("meal_entry")}
+    assert "ix_meal_entry_user_date" in indexes and "ix_meal_entry_date" not in indexes
+
+    factory = sessionmaker(engine, expire_on_commit=False)
+    with factory() as db:
+        placed = db.get(AppUser, 1)
+        assert (placed.email, placed.tier, placed.is_admin) == (DEFAULT_OWNER_EMAIL, "pro", True)
+        # Usunięcie konta z kompletem danych (wpis ze zdjęcia, prywatny produkt w posiłku,
+        # kod zaproszenia) przechodzi na kluczach obcych i nie rusza danych właściciela.
+        friend = _add_diet_account(db, "kolega@example.com")
+        assert friend == 2  # licznik id stoi za kontem #1
+    with engine.connect() as conn:
+        if engine.dialect.name == "sqlite":
+            conn.exec_driver_sql("PRAGMA foreign_keys=ON")
+            assert conn.exec_driver_sql("PRAGMA foreign_keys").scalar() == 1
+        conn.execute(text("DELETE FROM app_user WHERE id = 2"))
+        conn.commit()
+        used = conn.execute(text("SELECT used_by, used_at FROM invite_code")).one()
+        assert used[0] is None and used[1] is not None
+        if engine.dialect.name == "sqlite":
+            conn.exec_driver_sql("PRAGMA foreign_keys=OFF")
+    check_upgraded()
+
+    # Powrót do 0027 zostawia dane właściciela w starym kształcie i produkty wspólne.
+    with factory() as db:
+        _add_diet_account(db, "druga@example.com")
+    command.downgrade(config, "0027")
+    for name, rows in before.items():
+        assert _contents(engine, name) == rows, name
+    assert "user_food_favorite" not in inspect(engine).get_table_names()
+    command.upgrade(config, "head")
+    check_upgraded()
+    engine.dispose()
+
+
+DIET_CASES = [("0027", True), ("0027", False), ("0025", True)]
+
+
+@pytest.mark.parametrize(("start", "owner"), DIET_CASES)
+def test_diet_isolation_migration_keeps_data(tmp_path, start, owner):
+    check_diet_isolation_migration(f"sqlite:///{tmp_path / 'diet.db'}", start=start, owner=owner)
+
+
+def test_shared_foods_alone_do_not_need_an_owner(tmp_path):
+    """Sama woda w bazie bez kont: migracja nie zakłada konta na zapas."""
+    url = f"sqlite:///{tmp_path / 'water.db'}"
+    config = Config(str(BACKEND / "alembic.ini"))
+    config.set_main_option("script_location", str(BACKEND / "app" / "db" / "migrations"))
+    config.set_main_option("sqlalchemy.url", url)
+    config.attributes["configure_logging"] = False
+    command.upgrade(config, "0027")
+    engine = create_engine(url)
+    with engine.begin() as conn:
+        conn.execute(text("DELETE FROM training_settings"))
+        conn.execute(text("DELETE FROM app_user"))
+        water = {**_diet_rows_before_0028(None)["food"][4], "favorite_at": None}
+        conn.execute(_table(conn, "food").insert(), water)
+    command.upgrade(config, "head")
+    assert _contents(engine, "app_user") == []
+    assert [row["owner_id"] for row in _contents(engine, "food")] == [None]
     engine.dispose()

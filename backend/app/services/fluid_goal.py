@@ -10,7 +10,6 @@ from zoneinfo import ZoneInfo
 
 from sqlalchemy.orm import Session
 
-from app.api.profile import PROFILE_ID
 from app.api.training import Loaded
 from app.api.weight import weights_for
 from app.core.energy import weight_rate
@@ -44,7 +43,7 @@ def fluid_goals(
     first = start - dt.timedelta(days=WEIGHT_WINDOW_DAYS)
     measured = weights_for(db, user_id, data, first, end, zone)
     weights = {d: m.kg for d, m in measured.items()}
-    profile = db.get(UserProfile, PROFILE_ID)
+    profile = db.get(UserProfile, user_id)
     profile_kg = profile.weight_kg if profile else None
     out = {}
     for i in range((end - start).days + 1):

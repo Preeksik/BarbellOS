@@ -45,7 +45,7 @@ from app.core.text_pl import num
 from app.core.week import MIN_MICROS, average, micro_gaps, micro_week
 from app.core.week import day_totals as day_totals_range
 from app.db import repo
-from app.db.models import AiRun, CaffeineDose, Food, MealEntry
+from app.db.models import AiRun, CaffeineDose, MealEntry
 from app.db.session import get_db, get_session_factory
 from app.fdc.client import FdcClient
 from app.services import micros_fill
@@ -229,6 +229,8 @@ def put_entry(
     skalowane, a nie pobierane ponownie z produktu.
     """
     entry = db.get(MealEntry, entry_id)
+    if entry is not None and entry.user_id != user_id:
+        raise HTTPException(404, "Nie ma takiego wpisu.")
     dish = _dish(body, entry)
     food_id = body.food_id
     if entry is not None and (body.food_id is None or entry.food_id == body.food_id):
@@ -240,7 +242,7 @@ def put_entry(
     elif body.food_id is None and body.copy_of is not None:
         # Kopia wpisu: te same zamrożone wartości (przeskalowane do ilości), ten sam produkt.
         original = db.get(MealEntry, body.copy_of)
-        if original is None:
+        if original is None or original.user_id != user_id:
             raise HTTPException(404, "Kopiowany wpis już nie istnieje.")
         values, micros = scale_portion(
             _values(original), original.micros, body.amount / original.amount
@@ -258,9 +260,9 @@ def put_entry(
         per_100 = estimate.per_100.model_dump()
         values, micros = freeze_portion(per_100, micros_per_100, body.amount)
         food_name, unit, macro_source = estimate.name.strip(), "g", "estimated"
-        food_id = repo.food_from_estimate(db, food_name, per_100, micros_per_100).id
+        food_id = repo.food_from_estimate(db, user_id, food_name, per_100, micros_per_100).id
     else:
-        food = db.get(Food, body.food_id)
+        food = repo.visible_food(db, user_id, body.food_id)
         if food is None:
             raise HTTPException(404, "Nie ma takiego produktu.")
         per_100 = {key: getattr(food, key) for key in MACRO_KEYS}
@@ -272,6 +274,7 @@ def put_entry(
 
     entry = repo.save_meal_entry(
         db,
+        user_id,
         entry,
         entry_id,
         date=body.date,
@@ -299,7 +302,7 @@ async def _autofill_in_background(
     """Uzupełnianie po odpowiedzi. Błąd nie może zepsuć dziennika: tylko trafia do logu."""
     try:
         with sessions() as db:
-            food = await run_in_threadpool(db.get, Food, food_id)
+            food = await run_in_threadpool(repo.visible_food, db, user_id, food_id)
             if food is not None:
                 await micros_fill.auto_fill(db, user_id, food, fdc, ai)
     except Exception:  # noqa: BLE001 - zadanie w tle: zapis wpisu już się udał
@@ -307,9 +310,12 @@ async def _autofill_in_background(
 
 
 @router.delete("/entries/{entry_id}", status_code=204)
-def delete_entry(entry_id: uuid.UUID, db: Session = Depends(get_db)) -> Response:
+def delete_entry(
+    entry_id: uuid.UUID, db: Session = Depends(get_db), user_id: int = Depends(current_user_id)
+) -> Response:
     """Idempotentne: usunięcie wpisu, którego już nie ma, też kończy się powodzeniem."""
-    repo.delete_meal_entry(db, entry_id)
+    if not repo.delete_meal_entry(db, user_id, entry_id):
+        raise HTTPException(404, "Nie ma takiego wpisu.")
     return Response(status_code=204)
 
 
@@ -326,9 +332,11 @@ class RecentMealOut(BaseModel):
 
 
 @router.get("/recent-meals/{day}", response_model=list[RecentMealOut])
-def get_recent_meals(day: dt.date, db: Session = Depends(get_db)) -> list[RecentMealOut]:
+def get_recent_meals(
+    day: dt.date, db: Session = Depends(get_db), user_id: int = Depends(current_user_id)
+) -> list[RecentMealOut]:
     """Posiłki z ostatnich dwóch tygodni do `day` włącznie, do skopiowania jednym stuknięciem."""
-    entries = repo.meal_entries_between(db, day - dt.timedelta(days=RECENT_DAYS - 1), day)
+    entries = repo.meal_entries_between(db, user_id, day - dt.timedelta(days=RECENT_DAYS - 1), day)
     rows = [{"date": e.date, "meal_slot": e.meal_slot, **_values(e)} for e in entries]
     meals = []
     # Jeden więcej: telefon pomija posiłek, do którego właśnie dodaje.
@@ -352,13 +360,15 @@ class MonthDayOut(BaseModel):
 
 
 @router.get("/month/{month}", response_model=list[MonthDayOut])
-def get_month(month: str, db: Session = Depends(get_db)) -> list[MonthDayOut]:
+def get_month(
+    month: str, db: Session = Depends(get_db), user_id: int = Depends(current_user_id)
+) -> list[MonthDayOut]:
     """Dni miesiąca („RRRR-MM") z wpisami: kropki w kalendarzu kopiowania posiłku."""
     try:
         days = month_days(month)
     except ValueError as exc:
         raise HTTPException(422, str(exc)) from exc
-    entries = repo.meal_entries_between(db, days[0], days[-1])
+    entries = repo.meal_entries_between(db, user_id, days[0], days[-1])
     totals = day_totals_range(days, ({"date": e.date, **_values(e)} for e in entries))
     return [
         MonthDayOut(date=d.date, entries=d.entries, kcal=d.totals["kcal"])
@@ -420,14 +430,16 @@ class GapsOut(BaseModel):
 
 
 @router.get("/week/{end}/gaps", response_model=GapsOut)
-def get_week_gaps(end: dt.date, db: Session = Depends(get_db)) -> GapsOut:
+def get_week_gaps(
+    end: dt.date, db: Session = Depends(get_db), user_id: int = Depends(current_user_id)
+) -> GapsOut:
     """Produkty z tygodnia bez danych o witaminach: lista do uzupełnienia z tabeli USDA."""
     start = end - dt.timedelta(days=WEEK_DAYS - 1)
-    entries = repo.meal_entries_between(db, start, end)
+    entries = repo.meal_entries_between(db, user_id, start, end)
     gaps, orphan = micro_gaps(
         {"food_id": e.food_id, "kcal": e.kcal, "micros": e.micros} for e in entries
     )
-    foods = {f.id: f for f in repo.foods_by_ids(db, [g.food_id for g in gaps])}
+    foods = {f.id: f for f in repo.foods_by_ids(db, user_id, [g.food_id for g in gaps])}
     return GapsOut(
         foods=[
             GapOut(
@@ -467,7 +479,7 @@ async def autofill_week(
     Idempotentne: produkt sprawdzony bez wyniku nie jest wyszukiwany ponownie.
     """
     start = end - dt.timedelta(days=WEEK_DAYS - 1)
-    entries = await run_in_threadpool(repo.meal_entries_between, db, start, end)
+    entries = await run_in_threadpool(repo.meal_entries_between, db, user_id, start, end)
     gaps, _ = micro_gaps(
         {"food_id": e.food_id, "kcal": e.kcal, "micros": e.micros} for e in entries
     )
@@ -479,7 +491,7 @@ async def autofill_week(
         micros_fill.Outcome.ERROR: out.postponed,
     }
     for gap in gaps:
-        food = await run_in_threadpool(db.get, Food, gap.food_id)
+        food = await run_in_threadpool(repo.visible_food, db, user_id, gap.food_id)
         if food is None:
             continue
         name = food.name
@@ -494,10 +506,12 @@ async def autofill_week(
 
 
 @router.get("/week/{end}", response_model=WeekOut)
-def get_week(end: dt.date, db: Session = Depends(get_db)) -> WeekOut:
+def get_week(
+    end: dt.date, db: Session = Depends(get_db), user_id: int = Depends(current_user_id)
+) -> WeekOut:
     """Ostatnie 7 dni do `end` włącznie: sumy dni, średnia i pokrycie norm mikroskładników."""
     start = end - dt.timedelta(days=WEEK_DAYS - 1)
-    entries = repo.meal_entries_between(db, start, end)
+    entries = repo.meal_entries_between(db, user_id, start, end)
     days = day_totals_range(
         [start + dt.timedelta(days=i) for i in range(WEEK_DAYS)],
         ({"date": e.date, **_values(e)} for e in entries),
@@ -506,7 +520,9 @@ def get_week(end: dt.date, db: Session = Depends(get_db)) -> WeekOut:
     dictionary = {n.id: n for n in repo.micro_nutrients(db)}
     # Suplementy odhaczone w tych 7 dniach: średnio na dzień, doliczane do jedzenia.
     from_supplements = supplement_daily(
-        repo.supplement_intakes_between(db, start, end), repo.supplement_doses(db), WEEK_DAYS
+        repo.supplement_intakes_between(db, user_id, start, end),
+        repo.supplement_doses(db, user_id),
+        WEEK_DAYS,
     )
     coverage = micro_week(
         ({"kcal": e.kcal, "micros": e.micros} for e in entries),
@@ -635,7 +651,7 @@ def get_day(
     settings: Settings = Depends(get_settings),
     user_id: int = Depends(current_user_id),
 ) -> DayOut:
-    entries = repo.meal_entries_for_day(db, day)
+    entries = repo.meal_entries_for_day(db, user_id, day)
     sums = day_totals({"meal_slot": e.meal_slot, **_values(e)} for e in entries)
     order = {slot: i for i, slot in enumerate(MEAL_SLOTS)}
     entries.sort(key=lambda e: order.get(e.meal_slot, len(order)))  # stabilne: w posiłku wg czasu

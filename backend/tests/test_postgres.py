@@ -26,9 +26,11 @@ from .conftest import PASSWORD
 from .test_copy_db import source as source  # noqa: F401 - fixture z danymi w SQLite
 from .test_migrations import (
     BACKEND,
+    DIET_CASES,
     ISOLATION_CASES,
     TRACK_GYM_CASES,
     check_accounts_after_migration,
+    check_diet_isolation_migration,
     check_existing_plan_becomes_active,
     check_isolation_migration,
     check_old_ai_entries_become_products,
@@ -179,3 +181,14 @@ def test_isolation_migration_keeps_data_on_postgres(start, owner):
             connection.execute(text("drop schema public cascade; create schema public"))
 
     check_isolation_migration(_url(URL), start=start, owner=owner, prepare=clean)
+
+
+@pytest.mark.parametrize(("start", "owner"), DIET_CASES)
+def test_diet_isolation_migration_keeps_data_on_postgres(start, owner):
+    """Migracja 0028 na Postgresie: prywatne produkty, ulubione i kaskadowe usunięcie konta."""
+
+    def clean(engine):
+        with engine.begin() as connection:
+            connection.execute(text("drop schema public cascade; create schema public"))
+
+    check_diet_isolation_migration(_url(URL), start=start, owner=owner, prepare=clean)

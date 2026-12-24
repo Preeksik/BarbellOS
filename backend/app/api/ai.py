@@ -21,7 +21,7 @@ from app.ai.provider import AiResult
 from app.ai.router import AiRouter, AllProvidersFailed, FailureKind, Task
 from app.ai.schemas import MealEstimate, SupplementLabel
 from app.api.deps import current_user_id, get_ai_router, require_user
-from app.api.diet import FoodOut, Per100, _food_out, _label_image
+from app.api.diet import FoodOut, Per100, _label_image, foods_out
 from app.config import Settings, get_settings
 from app.core.ai_cost import usage_summary
 from app.core.label import image_mime
@@ -99,7 +99,8 @@ async def _run(
         raise HTTPException(status, message) from exc
 
 
-def _draft(db: Session, result: AiResult, run_id: int, source: str) -> MealDraftOut:
+def _draft(db: Session, user_id: int, result: AiResult, run_id: int, source: str) -> MealDraftOut:
+    """Szkic z produktami widocznymi dla konta (wspólne i własne)."""
     estimate: MealEstimate = result.data
     items, warnings = clean_items(item.model_dump() for item in estimate.items)
     if not items:
@@ -107,11 +108,13 @@ def _draft(db: Session, result: AiResult, run_id: int, source: str) -> MealDraft
             422,
             "Nie rozpoznano jedzenia. Zrób zdjęcie z góry, w dobrym świetle, albo opisz posiłek.",
         )
-    candidates = repo.search_candidates(db)
+    candidates = repo.search_candidates(db, user_id)
     out = []
     for item in items:
         matching = match_item(item.name, item.name_en, candidates)
-        foods = {f.id: f for f in repo.foods_by_ids(db, matching.candidates)}
+        found = repo.foods_by_ids(db, user_id, matching.candidates)
+        foods = {f.id: f for f in found}
+        shown = {f.id: f for f in foods_out(db, user_id, found)}
         match = foods.get(matching.food_id) if matching.food_id is not None else None
         per_100 = (
             {key: getattr(match, key) for key in MACRO_KEYS} if match else item.estimate_per_100
@@ -126,11 +129,11 @@ def _draft(db: Session, result: AiResult, run_id: int, source: str) -> MealDraft
                 confidence=item.confidence
                 if item.confidence in ("low", "medium", "high")
                 else "low",
-                match=_food_out(db, match, cached=True) if match else None,
+                match=shown[match.id] if match else None,
                 candidates=[
-                    _food_out(db, foods[food_id], cached=True)
+                    shown[food_id]
                     for food_id in matching.candidates
-                    if food_id in foods and food_id != matching.food_id
+                    if food_id in shown and food_id != matching.food_id
                 ],
                 estimate_per_100=Per100(**item.estimate_per_100),
                 estimate_micros=item.micros_per_100,
@@ -159,7 +162,7 @@ async def meal_from_photo(
         raise HTTPException(415, "To nie jest zdjęcie (JPEG, PNG, WebP albo HEIC).")
     prompt = with_description(MEAL_PHOTO_PROMPT, description)
     result, run_id = await _run(db, user_id, ai, Task.MEAL_PHOTO, prompt, [image])
-    return await run_in_threadpool(_draft, db, result, run_id, "photo")
+    return await run_in_threadpool(_draft, db, user_id, result, run_id, "photo")
 
 
 @router.post("/meal/text", response_model=MealDraftOut)
@@ -172,7 +175,7 @@ async def meal_from_text(
     """Opis słowami („2 jajka sadzone, 2 kromki chleba") -> szkic składników z gramaturą."""
     prompt = with_description(MEAL_TEXT_PROMPT, body.text)
     result, run_id = await _run(db, user_id, ai, Task.TEXT_TO_ITEMS, prompt, None)
-    return await run_in_threadpool(_draft, db, result, run_id, "text")
+    return await run_in_threadpool(_draft, db, user_id, result, run_id, "text")
 
 
 # ---------- etykieta suplementu (30.11.2026) ----------

@@ -134,17 +134,17 @@ def _sessions(data: Loaded, start: dt.date, zone: ZoneInfo) -> list[core.Session
     return out
 
 
-def _micros(db: Session, end: dt.date) -> list[core.Micro]:
+def _micros(db: Session, user_id: int, end: dt.date) -> list[core.Micro]:
     start = end - dt.timedelta(days=core.WEEK_DAYS - 1)
-    entries = repo.meal_entries_between(db, start, end)
+    entries = repo.meal_entries_between(db, user_id, start, end)
     dictionary = {n.id: n for n in repo.micro_nutrients(db)}
     coverage = micro_week(
         ({"kcal": e.kcal, "micros": e.micros} for e in entries),
         {nid: n.rda for nid, n in dictionary.items()},
         len({e.date for e in entries}),
         supplement_daily(
-            repo.supplement_intakes_between(db, start, end),
-            repo.supplement_doses(db),
+            repo.supplement_intakes_between(db, user_id, start, end),
+            repo.supplement_doses(db, user_id),
             core.WEEK_DAYS,
         ),
     )
@@ -174,8 +174,8 @@ def _meet_day(
     return None
 
 
-def _pace(db: Session, end: dt.date) -> float | None:
-    row = db.get(UserProfile, 1)
+def _pace(db: Session, user_id: int, end: dt.date) -> float | None:
+    row = db.get(UserProfile, user_id)
     if row is None:
         return None
     fields = {name: getattr(row, name) for name in Profile.__dataclass_fields__}
@@ -258,12 +258,12 @@ def _facts(
     last_night = end + dt.timedelta(days=1)
     sleep, hrv, resting = load_nights(db, user_id, health_start, last_night, zone)
     data = load_or_none(db, user_id)
-    entries = repo.meal_entries_between(db, start, end)
+    entries = repo.meal_entries_between(db, user_id, start, end)
     totals = day_totals(
         [start + dt.timedelta(days=i) for i in range(core.HISTORY_DAYS)],
         ({"date": e.date, **{k: getattr(e, k) for k in MACRO_KEYS}} for e in entries),
     )
-    versions = repo.target_versions(db)
+    versions = repo.target_versions(db, user_id)
     goals_by_version: dict[dt.date, dict] = {}
 
     def goals(day: dt.date) -> dict:
@@ -271,7 +271,7 @@ def _facts(
         if version is None:
             return {}
         if version not in goals_by_version:
-            goals_by_version[version] = rows_to_goals(repo.target_rows(db, version))
+            goals_by_version[version] = rows_to_goals(repo.target_rows(db, user_id, version))
         return goals_by_version[version]
 
     weights_from = end - dt.timedelta(days=WEIGHT_HISTORY_DAYS - 1)
@@ -283,12 +283,12 @@ def _facts(
         days=[core.DayInput(d.date, d.entries, d.totals, goals(d.date)) for d in totals],
         sessions=_sessions(data, start, zone) if data else [],
         points=data.points if data else [],
-        micros=_micros(db, end) if scope == "week" else [],
+        micros=_micros(db, user_id, end) if scope == "week" else [],
         weights=weights,
         tdee=adaptive_tdee(
             {d.date: d.totals["kcal"] for d in totals if d.entries > 0}, weight_trend(weights)
         ),
-        pace_kg_week=_pace(db, end),
+        pace_kg_week=_pace(db, user_id, end),
         meet=_meet(db, user_id, data),
         meet_day=_meet_day(db, user_id, data, end, measured),
         steps=steps,

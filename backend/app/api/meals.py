@@ -12,7 +12,7 @@ from fastapi import APIRouter, Depends, HTTPException, Response
 from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
 
-from app.api.deps import require_user
+from app.api.deps import current_user_id, require_user
 from app.api.diet import Per100
 from app.core.meals import meal_errors, meal_totals
 from app.core.nutrients import MACRO_KEYS
@@ -65,9 +65,11 @@ def _per_100(food: Food) -> dict[str, float | None]:
 
 
 @router.get("", response_model=list[MealOut])
-def list_meals(db: Session = Depends(get_db)) -> list[MealOut]:
+def list_meals(
+    db: Session = Depends(get_db), user_id: int = Depends(current_user_id)
+) -> list[MealOut]:
     out = []
-    for meal, items in repo.list_meals(db):
+    for meal, items in repo.list_meals(db, user_id):
         out.append(
             MealOut(
                 id=meal.id,
@@ -91,10 +93,18 @@ def list_meals(db: Session = Depends(get_db)) -> list[MealOut]:
 
 
 @router.put("/{meal_id}", status_code=204)
-def put_meal(meal_id: uuid.UUID, body: MealIn, db: Session = Depends(get_db)) -> Response:
-    """Tworzy zestaw albo zastępuje jego nazwę i skład. Identyfikator nadaje telefon."""
+def put_meal(
+    meal_id: uuid.UUID,
+    body: MealIn,
+    db: Session = Depends(get_db),
+    user_id: int = Depends(current_user_id),
+) -> Response:
+    """Tworzy zestaw albo zastępuje jego nazwę i skład. Identyfikator nadaje telefon.
+
+    Wpisy i produkty muszą należeć do konta (albo do wspólnego katalogu), inaczej 404.
+    """
     if body.entry_ids is not None:
-        entries = {e.id: e for e in repo.meal_entries_by_ids(db, body.entry_ids)}
+        entries = {e.id: e for e in repo.meal_entries_by_ids(db, user_id, body.entry_ids)}
         if missing_entries := [str(i) for i in body.entry_ids if i not in entries]:
             raise HTTPException(404, f"Nie ma wpisów: {', '.join(missing_entries)}.")
         # W kolejności wybranej na telefonie; wpis bez produktu (przed migracją 0011) odpada.
@@ -107,23 +117,32 @@ def put_meal(meal_id: uuid.UUID, body: MealIn, db: Session = Depends(get_db)) ->
         items = [(item.food_id, item.amount) for item in body.items]
     if errors := meal_errors(body.name, items):
         raise HTTPException(422, " ".join(errors))
-    known = {food.id for food in repo.foods_by_ids(db, [food_id for food_id, _ in items])}
+    known = {food.id for food in repo.foods_by_ids(db, user_id, [i for i, _ in items])}
     if missing := sorted({food_id for food_id, _ in items} - known):
         raise HTTPException(404, f"Nie ma produktów: {', '.join(map(str, missing))}.")
-    repo.save_meal(db, meal_id, body.name.strip(), items, body.as_dish)
+    if repo.save_meal(db, user_id, meal_id, body.name.strip(), items, body.as_dish) is None:
+        raise HTTPException(404, "Nie ma takiego posiłku.")
     return Response(status_code=204)
 
 
 @router.put("/{meal_id}/favorite", status_code=204)
-def put_favorite(meal_id: uuid.UUID, body: FavoriteIn, db: Session = Depends(get_db)) -> Response:
+def put_favorite(
+    meal_id: uuid.UUID,
+    body: FavoriteIn,
+    db: Session = Depends(get_db),
+    user_id: int = Depends(current_user_id),
+) -> Response:
     """Stan, nie przełącznik: powtórka z kolejki offline niczego nie psuje."""
-    if not repo.set_meal_favorite(db, meal_id, body.favorite):
+    if not repo.set_meal_favorite(db, user_id, meal_id, body.favorite):
         raise HTTPException(404, "Nie ma takiego posiłku.")
     return Response(status_code=204)
 
 
 @router.delete("/{meal_id}", status_code=204)
-def delete_meal(meal_id: uuid.UUID, db: Session = Depends(get_db)) -> Response:
+def delete_meal(
+    meal_id: uuid.UUID, db: Session = Depends(get_db), user_id: int = Depends(current_user_id)
+) -> Response:
     """Idempotentne. Wpisy dodane wcześniej z zestawu zostają w dzienniku."""
-    repo.delete_meal(db, meal_id)
+    if not repo.delete_meal(db, user_id, meal_id):
+        raise HTTPException(404, "Nie ma takiego posiłku.")
     return Response(status_code=204)

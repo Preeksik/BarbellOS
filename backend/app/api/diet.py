@@ -144,7 +144,12 @@ class LabelDraftOut(BaseModel):
     warnings: list[str]
 
 
-def _food_out(db: Session, food: Food, cached: bool) -> FoodOut:
+def _food_out(
+    db: Session, user_id: int, food: Food, cached: bool, favorites: set[int] | None = None
+) -> FoodOut:
+    """Produkt z gwiazdką konta. `favorites`: ulubione z całej listy (`foods_out`)."""
+    if favorites is None:
+        favorites = repo.favorite_ids(db, user_id, [food.id])
     macros = {key: getattr(food, key) for key in MACRO_KEYS}
     return FoodOut(
         id=food.id,
@@ -164,14 +169,21 @@ def _food_out(db: Session, food: Food, cached: bool) -> FoodOut:
         ],
         warnings=macro_warnings(macros),
         cached=cached,
-        favorite=food.favorite_at is not None,
+        favorite=food.id in favorites,
         fdc_id=food.fdc_id,
         fdc_description=food.fdc_description,
     )
 
 
-def _get_food(db: Session, food_id: int) -> Food:
-    food = db.get(Food, food_id)
+def foods_out(db: Session, user_id: int, foods: list[Food]) -> list[FoodOut]:
+    """Lista produktów z bazy: gwiazdki konta jednym zapytaniem."""
+    favorites = repo.favorite_ids(db, user_id, [food.id for food in foods])
+    return [_food_out(db, user_id, food, True, favorites) for food in foods]
+
+
+def _get_food(db: Session, user_id: int, food_id: int) -> Food:
+    """Produkt widoczny dla konta. Cudzy prywatny daje ten sam 404 co nieistniejący."""
+    food = repo.visible_food(db, user_id, food_id)
     if food is None:
         raise HTTPException(404, "Nie ma takiego produktu.")
     return food
@@ -182,11 +194,12 @@ def by_barcode(
     barcode: str,
     db: Session = Depends(get_db),
     fetch: OffFetcher = Depends(get_off_fetcher),
+    user_id: int = Depends(current_user_id),
 ) -> FoodOut:
     if not is_valid_ean(barcode):
         raise HTTPException(422, "Nieprawidłowy kod kreskowy.")
     if food := repo.find_food_by_barcode(db, barcode):
-        return _food_out(db, food, cached=True)
+        return _food_out(db, user_id, food, cached=True)
     try:
         draft = fetch(barcode)
     except httpx.HTTPError as exc:
@@ -194,13 +207,13 @@ def by_barcode(
     if draft is None:
         raise HTTPException(404, "Produktu nie ma w Open Food Facts.")
     draft.barcode = barcode
-    return _food_out(db, repo.save_food_draft(db, draft), cached=False)
+    return _food_out(db, user_id, repo.save_food_draft(db, draft), cached=False)
 
 
-def _apply_caffeine(db: Session, food: Food, body: FoodUpdate) -> None:
+def _apply_caffeine(db: Session, user_id: int, food: Food, body: FoodUpdate) -> None:
     """Kofeina z formularza jako składnik produktu ze źródłem `label` (08.12.2026).
 
-    Wpisy produktu bez kofeiny dostają ją od razu (`backfill_entries` uzupełnia tylko braki,
+    Wpisy konta bez kofeiny dostają ją od razu (`backfill_entries` uzupełnia tylko braki,
     nie zmienia zamrożonych wartości), więc dzisiejszy napój liczy się po poprawce produktu.
     """
     if "caffeine_mg" not in body.model_fields_set:
@@ -211,7 +224,7 @@ def _apply_caffeine(db: Session, food: Food, body: FoodUpdate) -> None:
     else:
         micros[CAFFEINE] = (body.caffeine_mg, "label")
     repo.set_food_micros(db, food, micros, food.fdc_id, food.fdc_description)
-    micros_fill.backfill_entries(db, food)
+    micros_fill.backfill_entries(db, food, user_id)
 
 
 def _checked_macros(body: FoodUpdate) -> dict[str, float | None]:
@@ -225,11 +238,17 @@ def _checked_macros(body: FoodUpdate) -> dict[str, float | None]:
 
 
 @router.put("/barcode/{barcode}", response_model=FoodOut)
-def put_by_barcode(barcode: str, body: FoodCreate, db: Session = Depends(get_db)) -> FoodOut:
+def put_by_barcode(
+    barcode: str,
+    body: FoodCreate,
+    db: Session = Depends(get_db),
+    user_id: int = Depends(current_user_id),
+) -> FoodOut:
     """Własny produkt dla zeskanowanego kodu, np. przepisany ze zdjęcia etykiety.
 
     Idempotentne: kluczem jest kod kreskowy, więc powtórzona wysyłka nie tworzy
-    duplikatu, tylko zapisuje te same wartości jeszcze raz.
+    duplikatu, tylko zapisuje te same wartości jeszcze raz. Kod oznacza ten sam produkt
+    ze sklepu dla wszystkich, więc trafia on do wspólnego katalogu (bez właściciela).
     """
     if not is_valid_ean(barcode):
         raise HTTPException(422, "Nieprawidłowy kod kreskowy.")
@@ -237,12 +256,20 @@ def put_by_barcode(barcode: str, body: FoodCreate, db: Session = Depends(get_db)
     food = repo.find_food_by_barcode(db, barcode)
     if food is None:
         food = repo.create_user_food(
-            db, barcode, body.name, body.brand, body.serving_g, body.unit, macros, body.origin
+            db,
+            None,
+            barcode,
+            body.name,
+            body.brand,
+            body.serving_g,
+            body.unit,
+            macros,
+            body.origin,
         )
     else:
         repo.update_food(db, food, body.name, body.brand, body.serving_g, body.unit, macros)
-    _apply_caffeine(db, food, body)
-    return _food_out(db, food, cached=True)
+    _apply_caffeine(db, user_id, food, body)
+    return _food_out(db, user_id, food, cached=True)
 
 
 async def _label_image(request: Request) -> bytes:
@@ -299,17 +326,26 @@ async def read_label(
 
 
 @router.put("/custom/{client_id}", response_model=FoodOut)
-def put_custom(client_id: uuid.UUID, body: FoodCreate, db: Session = Depends(get_db)) -> FoodOut:
+def put_custom(
+    client_id: uuid.UUID,
+    body: FoodCreate,
+    db: Session = Depends(get_db),
+    user_id: int = Depends(current_user_id),
+) -> FoodOut:
     """Własny produkt bez kodu kreskowego (np. obiad domowy, produkt z wagi w sklepie).
 
     Identyfikator nadaje telefon, więc zapis może czekać w kolejce offline,
-    a powtórzona wysyłka poprawia ten sam produkt zamiast tworzyć drugi.
+    a powtórzona wysyłka poprawia ten sam produkt zamiast tworzyć drugi. Produkt jest
+    prywatny; identyfikator zajęty przez inne konto albo produkt wbudowany to 404.
     """
     macros = _checked_macros(body)
     food = repo.find_food_by_client_id(db, client_id)
+    if food is not None and food.owner_id != user_id:
+        raise HTTPException(404, "Nie ma takiego produktu.")
     if food is None:
         food = repo.create_user_food(
             db,
+            user_id,
             None,
             body.name,
             body.brand,
@@ -321,8 +357,8 @@ def put_custom(client_id: uuid.UUID, body: FoodCreate, db: Session = Depends(get
         )
     else:
         repo.update_food(db, food, body.name, body.brand, body.serving_g, body.unit, macros)
-    _apply_caffeine(db, food, body)
-    return _food_out(db, food, cached=True)
+    _apply_caffeine(db, user_id, food, body)
+    return _food_out(db, user_id, food, cached=True)
 
 
 # ---------- wyszukiwanie, ostatnie, ulubione ----------
@@ -352,12 +388,17 @@ class FavoriteIn(BaseModel):
 
 
 @router.get("/search", response_model=SearchOut)
-def search(q: str = Query(max_length=100), db: Session = Depends(get_db)) -> SearchOut:
-    """Wyszukiwanie we własnej bazie. Szybkie, więc może działać przy każdym znaku."""
-    ids = rank(q, repo.search_candidates(db), limit=30)
-    return SearchOut(
-        foods=[_food_out(db, food, cached=True) for food in repo.foods_by_ids(db, ids)]
-    )
+def search(
+    q: str = Query(max_length=100),
+    db: Session = Depends(get_db),
+    user_id: int = Depends(current_user_id),
+) -> SearchOut:
+    """Wyszukiwanie w katalogu wspólnym i własnych produktach konta.
+
+    Szybkie, więc może działać przy każdym znaku.
+    """
+    ids = rank(q, repo.search_candidates(db, user_id), limit=30)
+    return SearchOut(foods=foods_out(db, user_id, repo.foods_by_ids(db, user_id, ids)))
 
 
 @router.get("/search/off", response_model=list[OffHitOut])
@@ -365,6 +406,7 @@ def search_off(
     q: str = Query(min_length=2, max_length=100),
     searcher: OffSearcher = Depends(get_off_searcher),
     db: Session = Depends(get_db),
+    user_id: int = Depends(current_user_id),
 ) -> list[OffHitOut]:
     """Wyszukiwanie w Open Food Facts. Produkt zapisuje się dopiero po wybraniu (po kodzie).
 
@@ -376,7 +418,7 @@ def search_off(
         raise HTTPException(
             429, "Open Food Facts pozwala na kilka wyszukiwań na minutę. Spróbuj za chwilę."
         )
-    eaten = repo.eaten_brands(db)
+    eaten = repo.eaten_brands(db, user_id)
     split = split_query(q.strip(), eaten)
     brands = split.brands or ((split.store,) if split.store and not split.text else ())
     variants = tuple(v for brand in brands for v in brand_variants(brand))
@@ -466,6 +508,7 @@ def put_generic(
     body: GenericIn,
     db: Session = Depends(get_db),
     fdc: FdcClient = Depends(get_fdc_client),
+    user_id: int = Depends(current_user_id),
 ) -> FoodOut:
     """Produkt podstawowy wybrany w wyszukiwarce: zapis z wartościami i witaminami z USDA.
 
@@ -474,7 +517,7 @@ def put_generic(
     """
     food = repo.find_generic_food(db, fdc_id)
     if food is not None:
-        return _food_out(db, food, cached=True)
+        return _food_out(db, user_id, food, cached=True)
     try:
         record = fdc.food(fdc_id)
     except FdcRateLimited as exc:
@@ -487,19 +530,19 @@ def put_generic(
         db, body.name.strip(), record.description[:255], {"kcal": record.kcal, **record.macros}
     )
     micros_fill.apply_record(db, food, record)
-    return _food_out(db, food, cached=False)
+    return _food_out(db, user_id, food, cached=False)
 
 
 @router.get("/recent", response_model=list[RecentOut])
-def recent(db: Session = Depends(get_db)) -> list[RecentOut]:
+def recent(
+    db: Session = Depends(get_db), user_id: int = Depends(current_user_id)
+) -> list[RecentOut]:
     """Ostatnio jedzone produkty z ostatnią ilością: najszybsza droga do powtórki."""
+    found = repo.recent_foods(db, user_id)
+    foods = foods_out(db, user_id, [food for food, _ in found])
     return [
-        RecentOut(
-            food=_food_out(db, food, cached=True),
-            last_amount=entry.amount,
-            last_slot=entry.meal_slot,
-        )
-        for food, entry in repo.recent_foods(db)
+        RecentOut(food=food, last_amount=entry.amount, last_slot=entry.meal_slot)
+        for food, (_, entry) in zip(foods, found, strict=True)
     ]
 
 
@@ -509,18 +552,22 @@ class DrinkOut(BaseModel):
 
 
 @router.get("/drinks", response_model=list[DrinkOut])
-def drinks(db: Session = Depends(get_db)) -> list[DrinkOut]:
+def drinks(
+    db: Session = Depends(get_db), user_id: int = Depends(current_user_id)
+) -> list[DrinkOut]:
     """Napoje do kafelka Płyny (08.12.2026): woda zawsze pierwsza, potem ostatnio pite.
 
     Przy pierwszym wywołaniu serwer zakłada produkt „Woda” (`repo.water_food`).
     """
     water = repo.water_food(db)
     picks = recent_drinks(
-        ({"food_id": e.food_id, "amount": e.amount} for e in repo.drink_entries(db)), water.id
+        ({"food_id": e.food_id, "amount": e.amount} for e in repo.drink_entries(db, user_id)),
+        water.id,
     )
-    foods = {food.id: food for food in repo.foods_by_ids(db, [food_id for food_id, _ in picks])}
+    found = repo.foods_by_ids(db, user_id, [food_id for food_id, _ in picks])
+    foods = {food.id: food for food in foods_out(db, user_id, found)}
     return [
-        DrinkOut(food=_food_out(db, foods[food_id], cached=True), last_amount=amount)
+        DrinkOut(food=foods[food_id], last_amount=amount)
         for food_id, amount in picks
         if food_id in foods
     ]
@@ -533,23 +580,26 @@ class CaffeineSourceOut(BaseModel):
 
 
 @router.get("/caffeine-sources", response_model=list[CaffeineSourceOut])
-def caffeine_source_list(db: Session = Depends(get_db)) -> list[CaffeineSourceOut]:
+def caffeine_source_list(
+    db: Session = Depends(get_db), user_id: int = Depends(current_user_id)
+) -> list[CaffeineSourceOut]:
     """Źródła kofeiny do kafelka Kofeina (09.12.2026): ostatnio pite i jedzone produkty
     z kofeiną, potem kawa, espresso, herbata i energetyk zakładane przez serwer."""
     builtins = repo.builtin_caffeine_foods(db)
     picks = caffeine_sources(
         (
             {"food_id": e.food_id, "amount": e.amount, "caffeine_mg": entry_caffeine(e.micros)}
-            for e in repo.recent_entries(db)
+            for e in repo.recent_entries(db, user_id)
         ),
         [(food.id, amount) for food, amount in builtins],
     )
-    foods = {food.id: food for food in repo.foods_by_ids(db, [food_id for food_id, _ in picks])}
+    found = repo.foods_by_ids(db, user_id, [food_id for food_id, _ in picks])
+    foods = {food.id: food for food in foods_out(db, user_id, found)}
     out = []
     for food_id, amount in picks:
         if food_id not in foods:
             continue
-        food = _food_out(db, foods[food_id], cached=True)
+        food = foods[food_id]
         per_100 = next((m.amount_per_100g for m in food.micros if m.nutrient_id == CAFFEINE), None)
         if per_100 is None:
             continue  # produkt stracił kofeinę (poprawka etykiety): nie jest już źródłem
@@ -558,14 +608,22 @@ def caffeine_source_list(db: Session = Depends(get_db)) -> list[CaffeineSourceOu
 
 
 @router.get("/favorites", response_model=list[FoodOut])
-def favorites(db: Session = Depends(get_db)) -> list[FoodOut]:
-    return [_food_out(db, food, cached=True) for food in repo.favorite_foods(db)]
+def favorites(
+    db: Session = Depends(get_db), user_id: int = Depends(current_user_id)
+) -> list[FoodOut]:
+    return foods_out(db, user_id, repo.favorite_foods(db, user_id))
 
 
 @router.put("/{food_id}/favorite", response_model=FoodOut)
-def put_favorite(food_id: int, body: FavoriteIn, db: Session = Depends(get_db)) -> FoodOut:
+def put_favorite(
+    food_id: int,
+    body: FavoriteIn,
+    db: Session = Depends(get_db),
+    user_id: int = Depends(current_user_id),
+) -> FoodOut:
     """Dodaje do ulubionych albo usuwa z nich. Idempotentne (stan, nie przełącznik)."""
-    return _food_out(db, repo.set_favorite(db, _get_food(db, food_id), body.favorite), True)
+    food = repo.set_favorite(db, user_id, _get_food(db, user_id, food_id), body.favorite)
+    return _food_out(db, user_id, food, cached=True)
 
 
 # ---------- dopasowanie do tabeli USDA (etap 6) ----------
@@ -633,7 +691,7 @@ async def fdc_candidates(
     user_id: int = Depends(current_user_id),
 ) -> FdcSearchOut:
     """Kandydaci z tabeli USDA dla produktu. Nic nie zapisuje."""
-    food = await run_in_threadpool(_get_food, db, food_id)
+    food = await run_in_threadpool(_get_food, db, user_id, food_id)
     query = (q or "").strip() or await _fdc_query(db, user_id, food, ai)
     try:
         found = await run_in_threadpool(fdc.search, query)
@@ -667,13 +725,14 @@ def fdc_choose(
     body: FdcChoiceIn,
     db: Session = Depends(get_db),
     fdc: FdcClient = Depends(get_fdc_client),
+    user_id: int = Depends(current_user_id),
 ) -> FoodOut:
     """Zatwierdzone dopasowanie: mikroskładniki produktu z rekordu USDA (idempotentne).
 
     Produkt bez kodu (banan) dostaje źródło `reference`, paczkowany (z kodem) `estimated`:
     dziedziczy wartości z produktu podstawowego, który go przypomina.
     """
-    food = _get_food(db, food_id)
+    food = _get_food(db, user_id, food_id)
     try:
         record = fdc.food(body.fdc_id)
     except FdcRateLimited as exc:
@@ -681,8 +740,9 @@ def fdc_choose(
     except FdcError as exc:
         raise HTTPException(502, "Tabele USDA nie odpowiadają. Spróbuj za chwilę.") from exc
     micros_fill.apply_record(db, food, record)
-    micros_fill.backfill_entries(db, food)  # od 18.11.2026 automatycznie, bez osobnej akcji
-    return _food_out(db, food, cached=True)
+    # Od 18.11.2026 automatycznie, bez osobnej akcji; tylko wpisy tego konta.
+    micros_fill.backfill_entries(db, food, user_id)
+    return _food_out(db, user_id, food, cached=True)
 
 
 class BackfillOut(BaseModel):
@@ -690,44 +750,58 @@ class BackfillOut(BaseModel):
 
 
 @router.post("/{food_id}/micros/backfill", response_model=BackfillOut)
-def backfill_micros(food_id: int, db: Session = Depends(get_db)) -> BackfillOut:
-    """Uzupełnia brakujące witaminy i minerały we wcześniejszych wpisach tego produktu.
+def backfill_micros(
+    food_id: int, db: Session = Depends(get_db), user_id: int = Depends(current_user_id)
+) -> BackfillOut:
+    """Uzupełnia brakujące witaminy i minerały we wcześniejszych wpisach konta z tym produktem.
 
     Świadoma decyzja użytkownika (dokumentacja 8: „przelicz wpisy"), nie efekt dopasowania.
     Kalorie i makro wpisów pozostają zamrożone; dodawane są tylko brakujące składniki.
     Idempotentne: drugie wywołanie nie ma już czego dodać.
     """
-    return BackfillOut(updated=micros_fill.backfill_entries(db, _get_food(db, food_id)))
+    food = _get_food(db, user_id, food_id)
+    return BackfillOut(updated=micros_fill.backfill_entries(db, food, user_id))
 
 
 @router.delete("/{food_id}/fdc", response_model=FoodOut)
-def fdc_remove(food_id: int, db: Session = Depends(get_db)) -> FoodOut:
+def fdc_remove(
+    food_id: int, db: Session = Depends(get_db), user_id: int = Depends(current_user_id)
+) -> FoodOut:
     """Usuwa dopasowanie i mikroskładniki z tabeli (z etykiety zostają)."""
-    food = _get_food(db, food_id)
+    food = _get_food(db, user_id, food_id)
     repo.set_food_micros(db, food, micros_fill.kept_micros(db, food), None, None)
     # Automat nie dopasuje produktu ponownie wbrew decyzji użytkownika.
     food.fdc_checked_at = datetime.now(UTC)
     db.commit()
-    return _food_out(db, food, cached=True)
+    return _food_out(db, user_id, food, cached=True)
 
 
 @router.get("/{food_id}", response_model=FoodOut)
-def get_food(food_id: int, db: Session = Depends(get_db)) -> FoodOut:
-    return _food_out(db, _get_food(db, food_id), cached=True)
+def get_food(
+    food_id: int, db: Session = Depends(get_db), user_id: int = Depends(current_user_id)
+) -> FoodOut:
+    return _food_out(db, user_id, _get_food(db, user_id, food_id), cached=True)
 
 
 @router.put("/{food_id}", response_model=FoodOut)
-def update_food(food_id: int, body: FoodUpdate, db: Session = Depends(get_db)) -> FoodOut:
+def update_food(
+    food_id: int,
+    body: FoodUpdate,
+    db: Session = Depends(get_db),
+    user_id: int = Depends(current_user_id),
+) -> FoodOut:
     """Poprawka wartości według etykiety. Idempotentne: ten sam zapis można wysłać ponownie."""
-    food = _get_food(db, food_id)
+    food = _get_food(db, user_id, food_id)
     macros = _checked_macros(body)
     repo.update_food(db, food, body.name, body.brand, body.serving_g, body.unit, macros)
-    _apply_caffeine(db, food, body)
-    return _food_out(db, food, cached=True)
+    _apply_caffeine(db, user_id, food, body)
+    return _food_out(db, user_id, food, cached=True)
 
 
 @router.post("/{food_id}/verify", response_model=FoodOut)
-def verify_food(food_id: int, db: Session = Depends(get_db)) -> FoodOut:
+def verify_food(
+    food_id: int, db: Session = Depends(get_db), user_id: int = Depends(current_user_id)
+) -> FoodOut:
     """Wartości zgadzają się z etykietą: produkt zostaje oznaczony jako zweryfikowany."""
-    food = _get_food(db, food_id)
-    return _food_out(db, repo.mark_food_verified(db, food), cached=True)
+    food = _get_food(db, user_id, food_id)
+    return _food_out(db, user_id, repo.mark_food_verified(db, food), cached=True)

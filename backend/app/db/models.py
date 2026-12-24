@@ -5,8 +5,10 @@ Zasady:
 - `meal_entry` przechowuje wartości zamrożone w chwili zapisu (historia nie zmienia się wstecz),
 - `health_sample` ma klucz naturalny (user_id, type, starts_at, source), więc import jest
   idempotentny,
-- trening, zdrowie, Coach i `ai_run` należą do konta (`user_id`, etap 8, krok 2). Dziennik, TM,
-  przełożenia i analizy wideo należą do konta przez swój plan. Dieta i profil: krok 3.
+- dane użytkownika należą do konta (`user_id`, etap 8, kroki 2 i 3). Dziennik treningu, TM,
+  przełożenia i analizy wideo należą do konta przez swój plan, składniki zapisanego posiłku
+  przez posiłek, a skład i odhaczenia suplementu przez suplement,
+- `food` jest wspólnym katalogiem (`owner_id` puste) z prywatnymi produktami kont.
 """
 
 from __future__ import annotations
@@ -103,9 +105,18 @@ class Nutrient(Base):
 
 
 class Food(MacroColumns, Base):
+    """Produkt: wspólny (`owner_id` puste) albo prywatny jednego konta (etap 8, krok 3).
+
+    Wspólne są produkty z OFF i USDA, każdy produkt z kodem kreskowym oraz wbudowana woda
+    i napoje z kofeiną. Prywatne są własne produkty bez kodu i szacunki AI.
+    """
+
     __tablename__ = "food"
 
     id: Mapped[int] = mapped_column(primary_key=True)
+    owner_id: Mapped[int | None] = mapped_column(
+        ForeignKey("app_user.id", ondelete="CASCADE"), index=True
+    )
     kind: Mapped[str] = mapped_column(String(16))  # packaged | generic | recipe
     barcode: Mapped[str | None] = mapped_column(String(14), unique=True)
     name: Mapped[str] = mapped_column(String(255))
@@ -125,8 +136,6 @@ class Food(MacroColumns, Base):
     generic_parent_id: Mapped[int | None] = mapped_column(ForeignKey("food.id"))
     fetched_at: Mapped[datetime | None] = mapped_column(TZDateTime)
     raw: Mapped[dict | None] = mapped_column(JsonType)
-    # Kiedy produkt trafił do ulubionych. NULL = nie jest ulubiony.
-    favorite_at: Mapped[datetime | None] = mapped_column(TZDateTime)
     # Produkt bez kodu kreskowego: identyfikator nadany na telefonie (idempotentny zapis).
     client_id: Mapped[uuid.UUID | None] = mapped_column(Uuid, unique=True)
     # Rekord USDA FoodData Central, z którego pochodzą mikroskładniki (etap 6).
@@ -135,6 +144,20 @@ class Food(MacroColumns, Base):
     # Kiedy produkt był sprawdzany w tabeli USDA (automatycznie albo ręcznie). Produkt bez
     # pewnego dopasowania nie jest wyszukiwany ponownie przy każdym wpisie.
     fdc_checked_at: Mapped[datetime | None] = mapped_column(TZDateTime)
+
+
+class UserFoodFavorite(Base):
+    """Ulubiony produkt konta. Wiersz jest = ulubiony; osobno od produktu, bo ten bywa wspólny."""
+
+    __tablename__ = "user_food_favorite"
+
+    user_id: Mapped[int] = mapped_column(
+        ForeignKey("app_user.id", ondelete="CASCADE"), primary_key=True
+    )
+    food_id: Mapped[int] = mapped_column(
+        ForeignKey("food.id", ondelete="CASCADE"), primary_key=True
+    )
+    created_at: Mapped[datetime] = mapped_column(TZDateTime, default=utcnow)
 
 
 class FoodAlias(Base):
@@ -159,10 +182,12 @@ class FoodNutrient(Base):
 
 class MealEntry(MacroColumns, Base):
     __tablename__ = "meal_entry"
+    __table_args__ = (Index("ix_meal_entry_user_date", "user_id", "date"),)
 
     # UUID nadaje telefon: powtórzona wysyłka z kolejki offline nie tworzy duplikatu.
     id: Mapped[uuid.UUID] = mapped_column(Uuid, primary_key=True)
-    date: Mapped[date] = mapped_column(Date, index=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("app_user.id", ondelete="CASCADE"))
+    date: Mapped[date] = mapped_column(Date)
     meal_slot: Mapped[str] = mapped_column(String(16))
     food_id: Mapped[int | None] = mapped_column(ForeignKey("food.id"))
     food_name: Mapped[str] = mapped_column(String(255))
@@ -174,7 +199,8 @@ class MealEntry(MacroColumns, Base):
     # gdy składnika ze zdjęcia lub opisu nie było w bazie i liczy się szacunek modelu.
     macro_source: Mapped[str | None] = mapped_column(String(16))
     source: Mapped[str] = mapped_column(String(16))  # scan | search | photo | text | manual | meal
-    ai_run_id: Mapped[int | None] = mapped_column(ForeignKey("ai_run.id"))
+    # Usunięcie wywołania (np. razem z kontem) nie usuwa wpisu, tylko zdejmuje powiązanie.
+    ai_run_id: Mapped[int | None] = mapped_column(ForeignKey("ai_run.id", ondelete="SET NULL"))
     # Wpisy z tym samym `dish_id` to w Diecie jedna pozycja o nazwie `dish_name` (30.11.2026).
     # Wartości zostają we wpisach, więc sumy, witaminy i historia liczą się jak dotąd.
     dish_id: Mapped[uuid.UUID | None] = mapped_column(Uuid)
@@ -193,6 +219,9 @@ class DailyTarget(Base):
 
     __tablename__ = "daily_target"
 
+    user_id: Mapped[int] = mapped_column(
+        ForeignKey("app_user.id", ondelete="CASCADE"), primary_key=True
+    )
     date_from: Mapped[date] = mapped_column(Date, primary_key=True)
     # Identyfikator mikroskładnika albo nazwa kolumny makro (np. "kcal", "protein_g").
     nutrient_id: Mapped[str] = mapped_column(String(32), primary_key=True)
@@ -201,11 +230,13 @@ class DailyTarget(Base):
 
 
 class UserProfile(Base):
-    """Dane do szacowania zapotrzebowania. Aplikacja ma jednego użytkownika: jeden wiersz."""
+    """Dane do szacowania zapotrzebowania: jeden wiersz na konto."""
 
     __tablename__ = "user_profile"
 
-    id: Mapped[int] = mapped_column(primary_key=True)  # zawsze 1
+    user_id: Mapped[int] = mapped_column(
+        ForeignKey("app_user.id", ondelete="CASCADE"), primary_key=True
+    )
     sex: Mapped[str] = mapped_column(String(8))  # male | female
     birth_date: Mapped[date] = mapped_column(Date)
     height_cm: Mapped[float]
@@ -231,6 +262,7 @@ class Supplement(Base):
 
     # UUID nadaje telefon: dodanie suplementu może czekać w kolejce offline.
     id: Mapped[uuid.UUID] = mapped_column(Uuid, primary_key=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("app_user.id", ondelete="CASCADE"), index=True)
     name: Mapped[str] = mapped_column(String(80))
     dose: Mapped[str | None] = mapped_column(String(40))  # np. „2000 IU", „5 g", „1 kapsułka"
     # Etykieta podaje skład na `serving_amount`, a bierzesz `taken_amount` (30.11.2026).
@@ -282,6 +314,7 @@ class MealTemplate(Base):
 
     # UUID nadaje telefon: zapis zestawu może czekać w kolejce offline.
     id: Mapped[uuid.UUID] = mapped_column(Uuid, primary_key=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("app_user.id", ondelete="CASCADE"), index=True)
     name: Mapped[str] = mapped_column(String(120))
     # Danie: w Diecie jedna pozycja zamiast osobnych produktów (30.11.2026).
     as_dish: Mapped[bool] = mapped_column(default=False, server_default=false())
@@ -297,7 +330,8 @@ class MealTemplateItem(Base):
         ForeignKey("meal_template.id", ondelete="CASCADE"), primary_key=True
     )
     position: Mapped[int] = mapped_column(primary_key=True)
-    food_id: Mapped[int] = mapped_column(ForeignKey("food.id"))
+    # CASCADE: przy usuwaniu konta jego prywatny produkt może zniknąć przed posiłkiem.
+    food_id: Mapped[int] = mapped_column(ForeignKey("food.id", ondelete="CASCADE"))
     amount: Mapped[float]  # g albo ml, jak w produkcie
 
 
@@ -582,5 +616,6 @@ class InviteCode(Base):
     created_by: Mapped[int] = mapped_column(ForeignKey("app_user.id"))
     created_at: Mapped[datetime] = mapped_column(TZDateTime, default=utcnow)
     expires_at: Mapped[datetime | None] = mapped_column(TZDateTime)
-    used_by: Mapped[int | None] = mapped_column(ForeignKey("app_user.id"))
+    # Kod usuniętego konta zostaje użyty: rozstrzyga `used_at`, nie `used_by`.
+    used_by: Mapped[int | None] = mapped_column(ForeignKey("app_user.id", ondelete="SET NULL"))
     used_at: Mapped[datetime | None] = mapped_column(TZDateTime)
