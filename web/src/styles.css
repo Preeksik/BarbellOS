@@ -3021,6 +3021,60 @@ button.tap:focus-visible {
   stroke-linecap: round;
 }
 
+/* Wpis wagi leży nad polem karty (.tap::after): stuknięcie obok pola nie otwiera Zdrowia. */
+.today-weight {
+  position: relative;
+  z-index: 1;
+  margin-top: 14px;
+  padding-top: 12px;
+  border-top: 1px solid var(--line);
+}
+
+button.tap + .today-weight {
+  margin-top: 0;
+  padding-top: 0;
+  border-top: 0;
+}
+
+.today-weight label {
+  margin-bottom: 6px;
+  color: var(--muted);
+  font-size: 0.875rem;
+}
+
+.today-weight .row > button {
+  flex: 0 0 auto;
+}
+
+.today-weight .error {
+  margin-top: 8px;
+  font-size: 0.875rem;
+}
+
+.today-weighed {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.today-weighed p {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 2px 8px;
+}
+
+.today-weighed span,
+.today-weighed small {
+  color: var(--muted);
+  font-size: 0.875rem;
+}
+
+.today-weighed strong {
+  font-variant-numeric: tabular-nums;
+}
+
 /* ---------- etap 8: konta, logowanie i zaproszenia ---------- */
 
 .loginform form,

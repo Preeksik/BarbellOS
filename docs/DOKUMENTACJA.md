@@ -1,6 +1,8 @@
-# BarbellOS — dokumentacja techniczna v0.63
+# BarbellOS — dokumentacja techniczna v0.64
 
-Stan: 24.12.2026.
+Stan: 25.12.2026.
+
+Zmiany w v0.64: wpis dzisiejszej wagi na ekranie „Dziś” (6.5, 7.4): pole w karcie „Masa ciała i kroki”, widoczne także na nowym koncie, ten sam zapis offline co w Zdrowiu. „Dziś” zmienia dzień po północy także w aplikacji zostawionej w tle, więc poranna waga nie trafia pod wczorajszą datę. Bez zmian w API i bazie.
 
 Zmiany w v0.63: etap 8, krok 4 (koniec etapu): twarde miesięczne limity AI według planu konta (`core/ai_limits.py`, 7.2) i osobny token Skrótów na konto (3.5, 6.2). Plan `free` ma 10 posiłków i etykiet oraz 2 komentarze Coacha na miesiąc, a układanie i ocena planu przez AI są tylko w `pro`. Limit sprawdza jedno miejsce (`services/ai_calls.py`) przed wywołaniem modelu; odmowa to 403 albo 429 z polskim komunikatem. `GET /api/ai/usage` zwraca `tier` i `limits`, `GET /api/auth/me` zwraca `has_ingest_token` (`CACHE_VERSION` 8). Migracja `0029`: unikalny `app_user.ingest_token_hash` i `ON DELETE SET NULL` na `meal_entry.food_id` (8). Dotychczasowy `INGEST_TOKEN` działa bez zmian dla konta #1.
 
@@ -845,9 +847,11 @@ Od 07.12.2026 (wygląd OLED, 2.1) każda karta jest w całości stukalna: nagł�
 - **Regeneracja:** stan (kolor stanu i świecenie tylko w słowie stanu i ikonie) i zdanie z 6.3, pod spodem trzy kolumny: sen, HRV i tętno z tej nocy ze „zwykle …”; pomiar odbiegający od normy na żółto. Przed danymi z opaski jedna linijka.
 - **Trening:** sesja, którą podpowiada serwer (ta sama co po otwarciu Treningu), opisana względem dziś: „Dziś: …” z czasem albo stanem, „Do zrobienia: …” przy zaległej, „Dziś wolne” z najbliższym treningiem. Pod spodem do czterech bojów sesji (kropka w kolorze talerza boju, serie, RPE, ciężar z planu), liczba pozostałych ćwiczeń i wszystkie odliczania (test, zawody) jako chipy.
 - **Jedzenie:** zjedzone kcal z celem, ile zostało kalorii i białka, świecący pasek kalorii i B/W/T z celem w trzech kolumnach z cienkimi paskami w kolorach talerzy.
-- **Masa ciała i kroki:** trend z tempem i małym wykresem trendu z ostatnich 14 dni, obok kroki z wczoraj ze średnią; pod spodem ostatnie ważenie, a od 8 tygodni przed startem zdanie o wadze na start (te same stany co w Coachu).
+- **Masa ciała i kroki:** trend z tempem i małym wykresem trendu z ostatnich 14 dni, obok kroki z wczoraj ze średnią; pod spodem ostatnie ważenie (gdy nie było dzisiejszego), a od 8 tygodni przed startem zdanie o wadze na start (te same stany co w Coachu). Na dole „Dzisiejsza waga” (od 25.12.2026): pole z „Zapisz”, a gdy jest już dzisiejszy pomiar, sama wartość z „Zmień” i źródłem, jeśli nie jest wpisana ręcznie. To ten sam zapis co w Zdrowiu (7.4), przez kolejkę offline. Karta jest widoczna także na nowym koncie bez pomiarów. Stuknięcie w obszar wpisu nie otwiera Zdrowia.
 
 Ekran nie ma własnego endpointu: używa tych samych zapytań co pozostałe zakładki (`lib/today.ts` składa z nich zdania i liczby do wyświetlenia). Działa więc z pamięci telefonu bez sieci, a jedzenie dodane offline od razu się w nim liczy. Regeneracja oraz masa ciała i kroki otwierają Zdrowie, trening otwiera Trening, jedzenie Dziennik na dzisiejszym dniu.
+
+Dzień ekranu pilnuje `lib/useToday.ts` (od 25.12.2026): po powrocie do aplikacji i co minutę sprawdza datę, więc aplikacja otwarta wczoraj rano pokazuje już nowy dzień i puste pole wagi.
 
 ## 7. Warstwa AI
 
@@ -960,7 +964,7 @@ Zakładka „Coach” ma dwa zakresy: dzień i tydzień (7 dni do wybranej daty 
 
 Zakładka „Zdrowie”, logika w `core/meet_weight.py`, pomiary w `services/weights.py`.
 
-- **Pomiar:** jeden na dzień. Poranny wpis ręczny (`PUT /api/weight/{data}`, działa bez sieci) ma pierwszeństwo przed Apple Zdrowie (średnia z dnia), a ono przed wagą wpisaną przy treningu. Usunięcie wpisu ręcznego przywraca pomiar z niższego źródła.
+- **Pomiar:** jeden na dzień. Poranny wpis ręczny (`PUT /api/weight/{data}`, działa bez sieci) ma pierwszeństwo przed Apple Zdrowie (średnia z dnia), a ono przed wagą wpisaną przy treningu. Usunięcie wpisu ręcznego przywraca pomiar z niższego źródła. Dzisiejszą wagę można wpisać i zmienić też na „Dziś” (6.5); inne dni i usuwanie są w Zdrowiu.
 - **Trend i tempo:** średnia z 7 dni; tempo z ok. 14 dni (od 10 do 21) przy co najmniej 4 pomiarach. Pomiar starszy niż 7 dni nie jest trendem. Duża liczba na górze karty to trend, a pod nią „Ostatnie ważenie: dziś, 78,5 kg” (od 07.12.2026), żeby pojedynczy skok wody nie mylił się z trendem.
 - **Stan** (`start_status`), z datą zawodów z ustawień planu i limitem z pliku planu: w limicie; wcześniej niż 8 tygodni przed startem (sama informacja); dieta wystarczy; potrzebne tempo ponad 1% masy ciała na tydzień; ostatnie 7 dni w granicach szablonu albo ponad próg. Próg ostatniego tygodnia ustawia użytkownik (0,5–5%, domyślnie 2%).
 - **Prognoza** na dzień startu przy obecnym tempie jest pokazywana od 8 tygodni przed startem.

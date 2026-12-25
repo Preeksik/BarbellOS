@@ -2,7 +2,7 @@ import { useMutation, useQuery } from "@tanstack/react-query";
 import { type FormEvent, useState } from "react";
 import { type StartState, type Weight, type WeightStart, api } from "../../lib/api";
 import { dayLabel, toIsoDay } from "../../lib/diary";
-import { INVALID, formatDecimal, parseDecimal } from "../../lib/number";
+import { formatDecimal } from "../../lib/number";
 import {
   WEIGHT_KEY,
   type WeightDeleteInput,
@@ -10,7 +10,7 @@ import {
   mutationKeys,
 } from "../../lib/offline";
 import { dayMonth } from "../../lib/training";
-import { SOURCE_LABELS, kg, lastWeighing, signedKg } from "../../lib/weight";
+import { SOURCE_LABELS, kg, lastWeighing, parseWeight, signedKg } from "../../lib/weight";
 import { MeetWeekCard } from "./MeetWeekCard";
 import { WeightChart } from "./WeightChart";
 
@@ -68,12 +68,12 @@ function WeightForm({ data }: { data: Weight }) {
   const put = useMutation<void, Error, WeightPutInput>({ mutationKey: mutationKeys.weightPut });
   const saved = data.entries.find((e) => e.date === date && e.source === "manual");
   const shown = text ?? formatDecimal(saved?.kg);
-  const value = parseDecimal(shown);
-  const valid = value !== INVALID && value != null && value >= 30 && value <= 250;
+  const value = parseWeight(shown);
+  const valid = value != null;
 
   function submit(e: FormEvent) {
     e.preventDefault();
-    if (!valid) return;
+    if (value == null) return;
     put.mutate({ date, kg: value });
     setText(null);
   }

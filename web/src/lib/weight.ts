@@ -1,6 +1,7 @@
 /** Masa ciała i tydzień startowy: wyświetlanie i podgląd zmian czekających w kolejce. */
 import type { MeetField, MeetWeek, Weight, WeightEntry } from "./api";
 import { shiftDay } from "./diary";
+import { INVALID, parseDecimal } from "./number";
 import { dayMonth } from "./training";
 
 export const SOURCE_LABELS: Record<WeightEntry["source"], string> = {
@@ -8,6 +9,17 @@ export const SOURCE_LABELS: Record<WeightEntry["source"], string> = {
   health: "Apple Zdrowie",
   session: "z treningu",
 };
+
+// Te same granice sprawdza serwer (`WEIGHT_RANGE` w `core/meet_weight.py`).
+const MIN_KG = 30;
+const MAX_KG = 250;
+export const WEIGHT_RANGE_TEXT = `Podaj wagę od ${MIN_KG} do ${MAX_KG} kg, np. 78,5.`;
+
+/** Waga z pola formularza; null, gdy pole jest puste, nieczytelne albo poza zakresem. */
+export function parseWeight(text: string): number | null {
+  const value = parseDecimal(text);
+  return value === INVALID || value == null || value < MIN_KG || value > MAX_KG ? null : value;
+}
 
 /** Podgląd wpisu przed wysłaniem. Trend policzy serwer. */
 export function withWeight(data: Weight, date: string, kg: number): Weight {

@@ -3,6 +3,7 @@ import type { MeetWeek, Weight } from "./api";
 import { MEET_WEEK_KEY, WEIGHT_KEY, mutationKeys, queryClient } from "./offline";
 import {
   lastWeighing,
+  parseWeight,
   signedKg,
   weightScale,
   withCheck,
@@ -106,5 +107,18 @@ describe("ostatnie ważenie obok trendu", () => {
 
   it("bez ważeń nic nie pokazuje", () => {
     expect(lastWeighing([], "2026-12-07")).toBeNull();
+  });
+});
+
+describe("waga z pola formularza", () => {
+  it("przyjmuje przecinek i kropkę w granicach 30–250 kg", () => {
+    expect(parseWeight("78,5")).toBe(78.5);
+    expect(parseWeight(" 78.5 ")).toBe(78.5);
+    expect(parseWeight("30")).toBe(30);
+    expect(parseWeight("250")).toBe(250);
+  });
+
+  it("odrzuca puste, nieczytelne i spoza zakresu", () => {
+    for (const text of ["", "abc", "7,85", "29,9", "250,1", "785"]) expect(parseWeight(text)).toBeNull();
   });
 });

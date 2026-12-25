@@ -11,7 +11,6 @@ import {
   type Weight,
   api,
 } from "../../lib/api";
-import { toIsoDay } from "../../lib/diary";
 import {
   WEIGHT_KEY,
   diaryQueryKey,
@@ -28,7 +27,9 @@ import {
   trainingToday,
   trendSpark,
 } from "../../lib/today";
+import { useToday } from "../../lib/useToday";
 import { kg, lastWeighing, signedKg } from "../../lib/weight";
+import { TodayWeight } from "./TodayWeight";
 
 export type TodayTarget = "diet" | "training" | "health";
 
@@ -73,7 +74,7 @@ const ICONS = {
  * i mini-wskaźnikami zamiast przycisków „Otwórz…”.
  */
 export function TodayPage({ onOpen }: { onOpen: (tab: TodayTarget) => void }) {
-  const today = toIsoDay(new Date());
+  const today = useToday();
   const date = new Date().toLocaleDateString("pl-PL", {
     weekday: "long",
     day: "numeric",
@@ -88,7 +89,8 @@ export function TodayPage({ onOpen }: { onOpen: (tab: TodayTarget) => void }) {
       <Recovery today={today} onOpen={() => onOpen("health")} />
       <Training today={today} onOpen={() => onOpen("training")} />
       <Food today={today} onOpen={() => onOpen("diet")} />
-      <Body today={today} onOpen={() => onOpen("health")} />
+      {/* Nowy dzień zaczyna od pustego pola i świeżych pomiarów. */}
+      <Body key={today} today={today} onOpen={() => onOpen("health")} />
     </>
   );
 }
@@ -260,7 +262,7 @@ function Food({ today, onOpen }: { today: string; onOpen: () => void }) {
   );
 }
 
-function Body({ today, onOpen }: { today: string; onOpen: () => void }) {
+export function Body({ today, onOpen }: { today: string; onOpen: () => void }) {
   const weight = useQuery({
     queryKey: WEIGHT_KEY,
     queryFn: () => api.get<Weight>(`/api/weight?today=${today}`),
@@ -270,35 +272,40 @@ function Body({ today, onOpen }: { today: string; onOpen: () => void }) {
     queryFn: () => api.get<HealthSteps>(`/api/health/steps?today=${today}`),
   });
   const data = weight.data;
-  const last = data ? lastWeighing(data.entries, today) : null;
+  // Dzisiejsza waga ma własny wiersz, więc „Ostatnie ważenie” dotyczy tylko wcześniejszych dni.
+  const weighed = data?.entries.some((e) => e.date === today);
+  const last = data && !weighed ? lastWeighing(data.entries, today) : null;
   const walked = stepsNumbers(steps.data);
   const spark = data ? trendSpark(data.entries, today) : null;
   const start = data?.start && START_STATES.has(data.start.state) ? data.start.message : null;
-  if (data?.trend_kg == null && !last && !walked) return null;
+  if (!data && !walked) return null;
   return (
     <TapCard title="Masa ciała i kroki" icon="pulse" onOpen={onOpen}>
-      <div className="today-body">
-        {data?.trend_kg != null && (
-          <div>
-            <span>Trend z 7 dni</span>
-            <strong>
-              {kg(data.trend_kg)}
-              <small> kg</small>
-            </strong>
-            {data.rate_week != null && <small>{signedKg(data.rate_week)} kg na tydzień</small>}
-            {spark && <Spark points={spark} />}
-          </div>
-        )}
-        {walked && (
-          <div>
-            <span>Kroki wczoraj</span>
-            <strong>{walked.yesterday}</strong>
-            {walked.average && <small>średnio {walked.average}</small>}
-          </div>
-        )}
-      </div>
+      {(data?.trend_kg != null || walked) && (
+        <div className="today-body">
+          {data?.trend_kg != null && (
+            <div>
+              <span>Trend z 7 dni</span>
+              <strong>
+                {kg(data.trend_kg)}
+                <small> kg</small>
+              </strong>
+              {data.rate_week != null && <small>{signedKg(data.rate_week)} kg na tydzień</small>}
+              {spark && <Spark points={spark} />}
+            </div>
+          )}
+          {walked && (
+            <div>
+              <span>Kroki wczoraj</span>
+              <strong>{walked.yesterday}</strong>
+              {walked.average && <small>średnio {walked.average}</small>}
+            </div>
+          )}
+        </div>
+      )}
       {last && <p className="today-sub">{last}</p>}
       {start && <p className="today-sub">{start}</p>}
+      {data && <TodayWeight entries={data.entries} today={today} />}
     </TapCard>
   );
 }
