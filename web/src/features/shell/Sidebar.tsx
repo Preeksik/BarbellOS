@@ -2,7 +2,7 @@ import { type TouchEvent, useEffect, useRef } from "react";
 import { TIER_LABEL } from "../../lib/aiLimits";
 import type { Session } from "../../lib/api";
 import { type TabId, swipe } from "../../lib/nav";
-import { type Pill, eatenPill, recoveryPill, syncText, weekPill } from "../../lib/shell";
+import { type Pill, eatenPill, planLine, recoveryPill, syncText, weekPill } from "../../lib/shell";
 import { SHORTCUT_URL } from "../../lib/shortcut";
 import { useToday } from "../../lib/useToday";
 import { kg } from "../../lib/weight";
@@ -96,8 +96,8 @@ export function Sidebar({
               <NavIcon name="close" />
             </button>
           </div>
-          {user && <p>{user.email}</p>}
-          {data.season?.plan_name && <p>Plan: {data.season.plan_name}</p>}
+          {user && (user.name ? <p className="shell-name">{user.name}</p> : <p>{user.email}</p>)}
+          {data.season?.plan_name && <p>{planLine(data.season.plan_name)}</p>}
         </div>
 
         <nav className="shell-sections" aria-label="Sekcje">

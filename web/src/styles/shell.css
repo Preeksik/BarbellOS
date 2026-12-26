@@ -279,6 +279,12 @@ button.shell-close {
   white-space: nowrap;
 }
 
+.shell-account .shell-name {
+  color: var(--chrome-text);
+  font-size: 1rem;
+  font-weight: 500;
+}
+
 .shell-sections {
   display: flex;
   flex: 1 0 auto;
@@ -347,7 +353,8 @@ button.shell-item.active {
   justify-content: space-between;
   gap: 12px;
   margin: 0 20px;
-  padding: 12px 0 calc(env(safe-area-inset-bottom) + 12px);
+  /* Jak najniżej, ale nad kreską iPhone'a (jej strefa ma 34 px, a sama kreska ok. 13 px). */
+  padding: 12px 0 max(16px, calc(env(safe-area-inset-bottom) - 12px));
   border-top: 1px solid var(--line);
 }
 

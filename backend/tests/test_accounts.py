@@ -32,6 +32,13 @@ def test_email_is_normalized_and_validated():
     assert rules.email_error("a" * 250 + "@x.pl") is not None  # ponad 254 znaki
 
 
+def test_name_is_tidied_and_optional():
+    assert rules.normalize_name("  Jan \n  Testowy ") == "Jan Testowy"
+    assert rules.normalize_name("   ") is None and rules.normalize_name(None) is None
+    assert rules.name_error(None) is None and rules.name_error("ż" * 60) is None
+    assert "60" in rules.name_error("ż" * 61)
+
+
 def test_password_length_limits():
     assert rules.password_error("a" * 9) == "Hasło musi mieć co najmniej 10 znaków."
     assert rules.password_error("a" * 10) is None
@@ -157,6 +164,7 @@ def test_full_invite_cycle(client):
     assert me["user"] == {
         "id": OWNER_ID,
         "email": DEFAULT_OWNER_EMAIL,
+        "name": None,
         "tier": "pro",
         "is_admin": True,
         "has_ingest_token": False,
@@ -277,6 +285,23 @@ def test_change_password_and_logout(client):
     # Stary klient bez e-maila loguje się na konto #1 jego aktualnym hasłem.
     client.post("/api/auth/logout")
     assert client.post("/api/auth/login", json={"password": "nowe-haslo-123"}).status_code == 200
+
+
+def test_name_belongs_to_the_signed_in_account(client):
+    assert client.put("/api/auth/name", json={"name": "Jan"}).status_code == 401
+    assert login(client, DEFAULT_OWNER_EMAIL, PASSWORD).json()["user"]["name"] is None
+    code = invite(client)
+    assert client.put("/api/auth/name", json={"name": " Jan  Testowy "}).json()["name"] == (
+        "Jan Testowy"
+    )
+    assert client.get("/api/auth/me").json()["user"]["name"] == "Jan Testowy"
+    assert client.put("/api/auth/name", json={"name": "x" * 61}).status_code == 400
+    # Drugie konto ma własne pole, a cudze id w treści nic nie zmienia.
+    assert register(client, code).json()["user"]["name"] is None
+    client.put("/api/auth/name", json={"name": "Ola", "id": OWNER_ID, "user_id": OWNER_ID})
+    assert login(client, DEFAULT_OWNER_EMAIL, PASSWORD).json()["user"]["name"] == "Jan Testowy"
+    # Puste pole usuwa imię.
+    assert client.put("/api/auth/name", json={"name": " "}).json()["name"] is None
 
 
 def test_delete_unused_invite(client):

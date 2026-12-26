@@ -58,6 +58,8 @@ export type AccountTier = "free" | "pro";
 export interface SessionUser {
   id: number;
   email: string;
+  /** Imię i nazwisko; brak (także w kopii sprzed 26.12.2026): menu pokazuje e-mail. */
+  name?: string | null;
   tier: AccountTier;
   is_admin: boolean;
   /** Czy konto ma własny token Skrótów (samego tokenu serwer nigdy nie zwraca ponownie). */

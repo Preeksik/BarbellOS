@@ -62,6 +62,7 @@ const IDB_KEY = "barbellos-query-client";
 // 7: składniki suplementów w tygodniu (24.11.2026).
 // 8: licznik AI ma plan i limity, a sesja informację o tokenie Skrótów (etap 8, krok 4).
 const CACHE_VERSION = "8";
+// Bez podbicia: `name` konta (26.12.2026) jest opcjonalne, a brak znaczy to samo co `null`.
 // Bez podbicia: `fluids_ml` dnia (08.12.2026) jest opcjonalne, a dzień z pamięci sprzed tej
 // wersji nie ma napojów, więc brak pola znaczy 0 ml. Tak samo `caffeine` dnia i `caffeine_mg`
 // wpisu (08.12.2026): kopia bez nich pokazuje kafelek Kofeina pusty do pierwszego odświeżenia.

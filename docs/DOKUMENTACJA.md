@@ -1,6 +1,8 @@
-# BarbellOS — dokumentacja techniczna v0.71
+# BarbellOS — dokumentacja techniczna v0.72
 
 Stan: 26.12.2026.
+
+Zmiany w v0.72: opcjonalne imię i nazwisko na koncie (3.5, 8), w menu bocznym zamiast e-maila; ustawia się je w Profilu → „Konto i AI” (`PUT /api/auth/name`, migracja `0030`, `CACHE_VERSION` bez zmian). Dół menu stoi niżej, tuż nad kreską iPhone'a (2.1).
 
 Zmiany w v0.71: krótkie luki w zapisie Zepp → Apple Zdrowie nie rozcinają już wykresu tętna (6.7): do 3 godzin wypełnienie jest ciągłe, a brak danych łączy przerywana kreska.
 
@@ -193,7 +195,7 @@ Wybrany z trzech makiet (Kreda 2.0, OLED Pitch Black, Warm Matte) jako następca
 - **Paski postępu.** Cienkie (4 px), wypełnienie świeci w swoim kolorze (`--glow`; w jasnym motywie 0). Stan regeneracji ma na „Dziś” i w Zdrowiu kolor w słowie stanu (ze świeceniem) i w poświacie karty; bez oceny karta jest neutralna.
 - **Nawigacja** (od 26.12.2026, `web/src/features/shell/`, style w `web/src/styles/shell.css`; wcześniej pięć zakładek na dole). Sekcja, dodawanie jedzenia i otwarte menu są jednym stanem (`lib/nav.ts`), nigdy adresem ani wpisem w historii (zasada 11).
   - **Nagłówek:** `☰`, tytuł sekcji i pigułka stanu: na „Dziś” data, w Treningu nazwa planu, w Diecie „zostało … kcal” oglądanego dnia, w Zdrowiu stan regeneracji. Po prawej „niewysłane: N” (zastępuje wtedy pigułkę, bo na wąskim ekranie oba się nie mieszczą) i Profil jako plan konta (`Pro` żółty, `Free`), a bez logowania ikona. Plan konta otwiera w Profilu „Konto i AI”, ikona „Sylwetkę” (4.10).
-  - **Menu boczne** (296 px, najwyżej 84% szerokości): konto i plan treningowy, „Codzienne” (Dziś, Trening z numerem tygodnia, Dieta z kaloriami dnia), „Analiza i ciało” (Zdrowie i opaska ze stanem regeneracji, Coach AI), „System” (Profil i ustawienia z trendem masy ciała), na dole kiedy przyszły dane z Apple Health i „↻ Skrót”. Zamykają je tło, ✕, Escape, wybór sekcji i przesunięcie w lewo; otwiera też przesunięcie od lewej krawędzi (do 20 px). Otwarte menu blokuje resztę ekranu (`inert`), a po zamknięciu fokus wraca na `☰`.
+  - **Menu boczne** (296 px, najwyżej 84% szerokości): konto (imię i nazwisko, a bez nich e-mail) i plan treningowy, „Codzienne” (Dziś, Trening z numerem tygodnia, Dieta z kaloriami dnia), „Analiza i ciało” (Zdrowie i opaska ze stanem regeneracji, Coach AI), „System” (Profil i ustawienia z trendem masy ciała), na dole, tuż nad kreską iPhone'a, kiedy przyszły dane z Apple Health i „↻ Skrót”. Zamykają je tło, ✕, Escape, wybór sekcji i przesunięcie w lewo; otwiera też przesunięcie od lewej krawędzi (do 20 px). Otwarte menu blokuje resztę ekranu (`inert`), a po zamknięciu fokus wraca na `☰`.
   - **Kapsuła** pływa 10 px nad dolną strefą iPhone'a i ma tylko ekrany używane codziennie: Dziś, Trening, Dieta. Aktywny jest kredowy; w Zdrowiu, Coachu i Profilu żaden nie jest aktywny. Dolny odstęp treści (`--main-end`) jest większy o jej wysokość, a przyciski kroku kreatora planu stoją nad nią.
   - **Dane plakietek** (`useShellData.ts`) mają te same klucze co ekrany. Nagłówek i zamknięte menu tylko czytają pamięć telefonu; otwarte menu dociąga to, co starsze niż 30 s. W menu czerwony stan regeneracji to krótko „Odpocznij”, na karcie nadal „Lżejszy dzień”.
 - **Poświaty kart** (`.tone-green`, `.tone-red`, `.tone-blue`, `.tone-yellow`, `.tone-ai`, od 26.12.2026): kolor w prawym górnym rogu karty, w jasnym motywie delikatne równe zabarwienie. Siła jest w tokenach `--tone-glow` i `--tone-tint`; klasa ustawia też `--tone-ink`, odcień do tekstu; test pilnuje kontrastu na takiej karcie. „Dziś” (6.5): regeneracja, masa ciała i Coach. Zdrowie (6.7): stan regeneracji, wybrany kafelek z panelem i masa ciała; linia wykresu na takiej karcie ma jej kolor.
@@ -289,6 +291,7 @@ Podtrzymanie rozwiązuje przy okazji minutowe czekanie przy otwieraniu aplikacji
 - Aplikacja jest w publicznym internecie i trzyma dane zdrowotne, więc wymaga logowania: e-mail i hasło (scrypt), ciasteczko sesji ustawiane przez serwer (`HttpOnly`, `Secure`) z identyfikatorem konta.
 - **Konta (od etapu 8, 20.12.2026)** zakłada się tylko z jednorazowym kodem zaproszenia (`XXXX-XXXX-XXXX`, domyślnie ważny 14 dni), który tworzy administrator w Profilu → „Konto i AI” → „Zaproszenia”. Kod decyduje o planie konta: `free` albo `pro`. Hasło ma 10–128 znaków (nie same spacje), e-mail jest zapisywany małymi literami. Logowanie i rejestracja mają limit 5 nieudanych prób na 15 minut (z adresu IP i osobno na e-mail); zły e-mail i złe hasło dają ten sam komunikat w tym samym czasie.
 - **Konto #1** to dotychczasowy właściciel (`pro`, administrator). Zakłada je aplikacja przy pustej tabeli kont: e-mail z `OWNER_EMAIL` (domyślnie `owner@barbellos.local`; po wpisaniu własnego adresu konto go przejmuje), hasło startowe z `APP_PASSWORD_HASH`. Hasło zmienione w aplikacji ma pierwszeństwo przed zmienną. Ciasteczko sprzed kont należy do konta #1, więc iPhone właściciela nie musi logować się ponownie. Lokalnie bez hasła wszystko należy do konta #1.
+- **Imię i nazwisko** (od 26.12.2026) jest opcjonalne, do 60 znaków, i zmienia się je w Profilu → „Konto i AI” → „Konto”. Widzi je tylko właściciel konta, w menu zamiast e-maila. Logowanie dalej jest e-mailem, a imię nie trafia do modeli AI.
 - **Wylogowanie** kończy sesję na serwerze i usuwa z telefonu dane, kolejkę zapisów offline i kopię w IndexedDB; przy niewysłanych zapisach jest zablokowane (wymuszenie po potwierdzeniu odrzuca kolejkę). Gdy na telefonie zaloguje się inne konto niż to, którego dane są w pamięci, dane i zapisy poprzedniego znikają przed pierwszym pobraniem. Dane bez zapamiętanego konta (sprzed etapu 8) należą do właściciela, więc zostają tylko przy koncie #1. Zablokowane konto (`disabled_at`) traci sesję przy następnym żądaniu.
 - **Sekcje, `☰`, menu boczne, kapsuła i przycisk Profil** pojawiają się dopiero przy znanej sesji: z kopii w IndexedDB (także offline) albo z `/api/auth/me`. Wcześniej widać „Wczytywanie…”, brak połączenia albo błąd z „Spróbuj ponownie”. Dzięki temu bez sesji nie idzie ani jedno zapytanie o dane.
 - **Dane osobne dla konta (etap 8, kroki 2 i 3, 24.12.2026):** wszystkie dane użytkownika: dziennik posiłków, zapisane posiłki, suplementy, cele, profil, ulubione, trening, zdrowie, masa ciała, tydzień startowy, kofeina z tabletek, Coach i licznik AI. Serwer bierze `user_id` wyłącznie z sesji (`current_user_id` w `backend/app/api/deps.py`), nigdy z adresu ani treści żądania, i filtruje nim każde zapytanie. Rekord innego konta wygląda jak nieistniejący: 404, bez zmiany i bez usunięcia (także gdy UUID z telefonu już jest na innym koncie). Dziennik, TM, przełożenia i analizy wideo należą do konta przez swój plan; każde konto ma własny aktywny plan.
@@ -549,7 +552,7 @@ Od 26.12.2026 Profil ma trzy widoki w przełączniku na górze. Widok jest czę�
 
 - **„Sylwetka”** (domyślny): dane ciała i cel, poniżej „Twój plan” z celami. Otwierają go menu boczne i „Profil” w Diecie.
 - **„Aplikacja”:** „Trening” (plan z pliku, talerze, zaciski, siłownia; 5.4), „Wygląd” (motyw, 2.1) i „Coach: co dostaje model” (zgoda, 7.2).
-- **„Konto i AI”:** „Konto” (hasło, wylogowanie), „AI w tym miesiącu” (7.2), „Apple Zdrowie (Skróty)” (token, 3.5), u administratora „Zaproszenia”, na końcu zwinięta „Diagnostyka”. Otwiera go plan konta w nagłówku.
+- **„Konto i AI”:** „Konto” (imię i nazwisko, hasło, wylogowanie), „AI w tym miesiącu” (7.2), „Apple Zdrowie (Skróty)” (token, 3.5), u administratora „Zaproszenia”, na końcu zwinięta „Diagnostyka”. Otwiera go plan konta w nagłówku.
 
 Dane w „Sylwetce”: płeć, data urodzenia, wzrost, masa ciała, tryb życia, średnia kroków, treningi siłowe i cardio, cel (schudnąć, utrzymać, przytyć), tempo i opcjonalnie białko na kg. Z tego serwer liczy plan (`backend/app/core/profile.py`); to szacunek z ogólnych wzorów, punkt startowy.
 
@@ -1117,7 +1120,7 @@ health_sample(user_id, type, starts_at, ends_at NULL, value, label NULL, unit, s
               PRIMARY KEY(user_id, type, starts_at, source))   -- surowe z ingestu; kroki, sen, HRV
                                                       -- i tętno dnia liczy z nich kod (6.2, 6.3)
 
-app_user(id PK, email UNIQUE, password_hash, tier, is_admin,   -- konta (3.5); tier 'free' | 'pro';
+app_user(id PK, email UNIQUE, name NULL, password_hash, tier, is_admin,   -- konta (3.5); tier 'free' | 'pro';
          ingest_token_hash NULL UNIQUE, created_at, disabled_at NULL)  -- #1 = właściciel, admin;
                                    -- hash: SHA-256 tokenu Skrótów (3.5)
 invite_code(code PK, tier, note NULL, created_by → app_user,    -- jednorazowe zaproszenie

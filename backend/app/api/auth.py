@@ -43,6 +43,7 @@ def _dummy_hash() -> str:
 class UserOut(BaseModel):
     id: int
     email: str
+    name: str | None  # imię i nazwisko; None: menu pokazuje e-mail
     tier: str
     is_admin: bool
     has_ingest_token: bool  # czy konto ma token Skrótów; samego tokenu nie da się odczytać
@@ -71,6 +72,10 @@ class PasswordIn(BaseModel):
     new_password: str = Field(max_length=rules.PASSWORD_MAX + 1)
 
 
+class NameIn(BaseModel):
+    name: str | None = Field(max_length=200)  # puste pole albo None usuwa
+
+
 class IngestTokenOut(BaseModel):
     token: str
 
@@ -95,6 +100,7 @@ def _user_out(user: AppUser) -> UserOut:
     return UserOut(
         id=user.id,
         email=user.email,
+        name=user.name,
         tier=user.tier,
         is_admin=user.is_admin,
         has_ingest_token=user.ingest_token_hash is not None,
@@ -206,6 +212,19 @@ def register(
         raise
     limiter.reset(key)
     return _sign_in(request, user)
+
+
+@router.put("/name", response_model=UserOut)
+def set_name(
+    body: NameIn, user: AppUser = Depends(require_user), db: Session = Depends(get_db)
+) -> UserOut:
+    name = rules.normalize_name(body.name)
+    problem = rules.name_error(name)
+    if problem:
+        raise HTTPException(400, problem)
+    user.name = name
+    db.commit()
+    return _user_out(user)
 
 
 @router.post("/password", status_code=204)

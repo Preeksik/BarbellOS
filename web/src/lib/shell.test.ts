@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { DiaryDay, HealthRecovery, HealthTypeSummary, Targets, TrainingSeason } from "./api";
-import { datePill, eatenPill, leftPill, recoveryPill, syncText, syncTone, weekPill } from "./shell";
+import { datePill, eatenPill, leftPill, planLine, recoveryPill, syncText, syncTone, weekPill } from "./shell";
 
 const diary = (kcal: number) => ({ totals: { kcal, protein_g: 0, carbs_g: 0, fat_g: 0 } }) as DiaryDay;
 const targets = (kcal: number | null) =>
@@ -10,6 +10,12 @@ const recovery = (state: HealthRecovery["state"], collected = 20) =>
 const plain = (text: string | undefined) => text?.replace(/\s/g, " ");
 
 describe("plakietki menu i nagłówka", () => {
+  it("plan w menu nie powtarza słowa „Plan”", () => {
+    expect(planLine("Plan AMP 2027")).toBe("Plan AMP 2027");
+    expect(planLine("Blok siłowy")).toBe("Plan: Blok siłowy");
+    expect(planLine("Planowany blok")).toBe("Plan: Planowany blok");
+  });
+
   it("„Dziś” ma datę zamiast drugiego tytułu", () => {
     expect(datePill("2026-12-26").text).toBe("sob., 26 grudnia");
   });

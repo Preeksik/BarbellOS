@@ -9,6 +9,7 @@ TIERS = ("free", "pro")
 PASSWORD_MIN = 10
 PASSWORD_MAX = 128
 EMAIL_MAX = 254
+NAME_MAX = 60
 # Bez znaków, które łatwo pomylić przy przepisywaniu z ekranu: 0/O, 1/I/L.
 INVITE_ALPHABET = "ABCDEFGHJKMNPQRSTUVWXYZ23456789"
 INVITE_GROUPS, INVITE_GROUP_LEN = 3, 4
@@ -25,6 +26,17 @@ def email_error(email: str) -> str | None:
     """Komunikat dla użytkownika albo None, gdy adres (już znormalizowany) jest poprawny."""
     if not email or len(email) > EMAIL_MAX or not _EMAIL.match(email):
         return "Podaj poprawny adres e-mail."
+    return None
+
+
+def normalize_name(name: str | None) -> str | None:
+    """Imię i nazwisko z pojedynczymi spacjami; puste pole to brak (None), nie pusty tekst."""
+    return " ".join((name or "").split()) or None
+
+
+def name_error(name: str | None) -> str | None:
+    if name is not None and len(name) > NAME_MAX:
+        return f"Imię i nazwisko może mieć najwyżej {NAME_MAX} znaków."
     return None
 
 

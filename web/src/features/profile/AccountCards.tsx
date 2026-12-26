@@ -1,10 +1,11 @@
 import { useMutation, useMutationState, useQuery, useQueryClient } from "@tanstack/react-query";
 import { type FormEvent, useState } from "react";
 import { TIER_LABEL } from "../../lib/aiLimits";
-import { type AccountTier, type Invite, type Session, api } from "../../lib/api";
+import { type AccountTier, type Invite, type Session, type SessionUser, api } from "../../lib/api";
 import { ONLINE_MUTATION, SESSION_KEY, UNSENT_FILTER, logoutAndClear } from "../../lib/offline";
 
 const INVITES_KEY = ["auth", "invites"] as const;
+const NAME_MAX = 60;
 const PASSWORD_MIN = 10; // jak w `core/accounts.py`
 
 function useSession() {
@@ -16,7 +17,7 @@ function shortDate(iso: string): string {
 }
 
 /**
- * Konto (etap 8): e-mail, plan, zmiana hasła i wylogowanie. Wylogowanie usuwa z telefonu
+ * Konto (etap 8): e-mail, plan, imię i nazwisko, zmiana hasła i wylogowanie. Wylogowanie usuwa z telefonu
  * dane konta i kolejkę zapisów, więc przy niewysłanych zapisach jest zablokowane.
  */
 export function AccountCard() {
@@ -42,6 +43,7 @@ export function AccountCard() {
         <span className="acctemail">{user.email}</span>
         <span className={user.tier === "pro" ? "tierbadge pro" : "tierbadge"}>{TIER_LABEL[user.tier]}</span>
       </div>
+      <NameForm key={user.name ?? ""} saved={user.name ?? ""} />
       {canLogOut && (
         <>
           <details className="acctpassword">
@@ -68,6 +70,46 @@ export function AccountCard() {
         </>
       )}
     </section>
+  );
+}
+
+/** Imię i nazwisko widać w menu zamiast e-maila. Puste pole przywraca e-mail. */
+function NameForm({ saved }: { saved: string }) {
+  const client = useQueryClient();
+  const [name, setName] = useState(saved);
+  const save = useMutation({
+    ...ONLINE_MUTATION,
+    mutationFn: () => api.put<SessionUser>("/api/auth/name", { name }),
+    onSuccess: (user) =>
+      client.setQueryData<Session>(SESSION_KEY, (session) => (session ? { ...session, user } : session)),
+  });
+
+  function submit(event: FormEvent) {
+    event.preventDefault();
+    if (name.trim() !== saved) save.mutate();
+  }
+
+  return (
+    <form onSubmit={submit}>
+      <label htmlFor="account-name">Imię i nazwisko (widoczne w menu)</label>
+      <div className="row">
+        <input
+          id="account-name"
+          autoComplete="name"
+          maxLength={NAME_MAX}
+          value={name}
+          onChange={(e) => setName(e.target.value)}
+        />
+        <button type="submit" className="primary" disabled={name.trim() === saved || save.isPending}>
+          Zapisz
+        </button>
+      </div>
+      {save.error && (
+        <p className="error" role="alert">
+          {save.error.message}
+        </p>
+      )}
+    </form>
   );
 }
 

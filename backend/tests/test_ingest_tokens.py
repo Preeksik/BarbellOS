@@ -50,6 +50,7 @@ def test_token_is_shown_only_once(owner, friend, db_factory):
     assert me.json()["user"] == {
         "id": FRIEND,
         "email": "kolega@example.com",
+        "name": None,
         "tier": "free",
         "is_admin": False,
         "has_ingest_token": True,

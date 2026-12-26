@@ -60,6 +60,11 @@ function lastSync(rows: HealthTypeSummary[]): Date | null {
   return times.length === 0 ? null : new Date(Math.max(...times));
 }
 
+/** Plan w menu: nazwa, która sama zaczyna się od „Plan”, nie powtarza tego słowa. */
+export function planLine(name: string): string {
+  return /^plan(\s|$)/i.test(name) ? name : `Plan: ${name}`;
+}
+
 /** Kiedy skrót ostatnio coś wysłał: „dziś o 8:12”. */
 export function syncText(rows: HealthTypeSummary[] | undefined, today: string): string {
   if (!rows) return "Stan nieznany";

@@ -13,7 +13,7 @@ import pytest
 from alembic import command
 from alembic.config import Config
 from fastapi.testclient import TestClient
-from sqlalchemy import create_engine, inspect, text
+from sqlalchemy import create_engine, inspect, select, text
 from sqlalchemy.orm import sessionmaker
 
 from app.config import get_settings
@@ -718,25 +718,31 @@ def _diet_rows_before_0028(run_id: int | None) -> dict[str, list[dict]]:
     }
 
 
+def _add_account(db, email: str) -> int:
+    """Konto dopisane bez modelu, żeby działało też na schemacie sprzed kolejnych kolumn."""
+    accounts = _table(db.connection(), "app_user")
+    row = {"email": email, "password_hash": "h", "tier": "free", "is_admin": False}
+    db.execute(accounts.insert(), row | {"created_at": AT})
+    return db.scalar(select(accounts.c.id).where(accounts.c.email == email))
+
+
 def _add_diet_account(db, email: str) -> int:
     """Drugie konto z danymi pod tymi samymi kluczami naturalnymi co właściciel."""
     from app.db import models as m
 
-    user = m.AppUser(email=email, password_hash="h")
-    db.add(user)
-    db.flush()
-    run = m.AiRun(user_id=user.id, task="meal_photo", provider="g", model="m", status="ok")
+    user_id = _add_account(db, email)
+    run = m.AiRun(user_id=user_id, task="meal_photo", provider="g", model="m", status="ok")
     private = m.Food(
-        id=100 + user.id,  # wiersze testu mają jawne id, więc licznik Postgresa stoi na początku
-        owner_id=user.id,
+        id=100 + user_id,  # wiersze testu mają jawne id, więc licznik Postgresa stoi na początku
+        owner_id=user_id,
         kind="generic",
         name="Prywatny",
         origin="ai",
         macro_source="estimated",
     )
-    meal = m.MealTemplate(id=uuid.uuid4(), user_id=user.id, name="Moje")
-    supplement = m.Supplement(id=uuid.uuid4(), user_id=user.id, name="Moje")
-    db.add(m.InviteCode(code=f"KOD-{email[:5]}", created_by=1, used_by=user.id, used_at=AT))
+    meal = m.MealTemplate(id=uuid.uuid4(), user_id=user_id, name="Moje")
+    supplement = m.Supplement(id=uuid.uuid4(), user_id=user_id, name="Moje")
+    db.add(m.InviteCode(code=f"KOD-{email[:5]}", created_by=1, used_by=user_id, used_at=AT))
     db.add_all([run, private, meal, supplement])
     db.flush()
     calcium = {"nutrient_id": "calcium", "amount": 1.0}
@@ -746,11 +752,11 @@ def _add_diet_account(db, email: str) -> int:
                 food_id=private.id, nutrient_id="calcium", amount_per_100g=1.0, source="estimated"
             ),
             m.FoodAlias(food_id=private.id, alias="moje"),
-            m.UserFoodFavorite(user_id=user.id, food_id=private.id),
-            m.UserFoodFavorite(user_id=user.id, food_id=1),
+            m.UserFoodFavorite(user_id=user_id, food_id=private.id),
+            m.UserFoodFavorite(user_id=user_id, food_id=1),
             m.MealEntry(
                 id=uuid.uuid4(),
-                user_id=user.id,
+                user_id=user_id,
                 date=AT.date(),
                 meal_slot="lunch",
                 food_id=private.id,
@@ -762,9 +768,9 @@ def _add_diet_account(db, email: str) -> int:
             m.MealTemplateItem(meal_id=meal.id, position=0, food_id=private.id, amount=10),
             m.SupplementNutrient(supplement_id=supplement.id, **calcium),
             m.SupplementIntake(supplement_id=supplement.id, date=AT.date()),
-            m.DailyTarget(user_id=user.id, date_from=AT.date(), nutrient_id="kcal", min=1800),
+            m.DailyTarget(user_id=user_id, date_from=AT.date(), nutrient_id="kcal", min=1800),
             m.UserProfile(
-                user_id=user.id,
+                user_id=user_id,
                 sex="female",
                 birth_date=dt.date(2000, 1, 1),
                 height_cm=170,
@@ -780,7 +786,7 @@ def _add_diet_account(db, email: str) -> int:
         ]
     )
     db.commit()
-    return user.id
+    return user_id
 
 
 def check_diet_isolation_migration(
@@ -899,8 +905,6 @@ def check_ingest_token_migration(url: str, prepare=None) -> None:
     """
     from sqlalchemy.exc import IntegrityError
 
-    from app.db.models import AppUser
-
     engine = create_engine(url)
     if prepare:
         prepare(engine)
@@ -911,7 +915,7 @@ def check_ingest_token_migration(url: str, prepare=None) -> None:
     command.upgrade(config, "0028")
     factory = sessionmaker(engine, expire_on_commit=False)
     with factory() as db:
-        assert db.get(AppUser, 1) is not None  # konto założone przez 0027
+        assert db.scalar(text("SELECT id FROM app_user")) == 1  # konto założone przez 0027
         db.execute(
             _table(engine, "nutrient").insert(),
             {"id": "calcium", "name_pl": "Wapń", "unit": "mg", "grp": "mineral"},
@@ -927,7 +931,7 @@ def check_ingest_token_migration(url: str, prepare=None) -> None:
                 "macro_source": "user",
             },
         )
-        db.add(AppUser(email="bez-danych@example.com"))
+        _add_account(db, "bez-danych@example.com")
         db.commit()
         assert _add_diet_account(db, "kolega@example.com") == 3
     names = ("app_user", "food", "meal_entry", "meal_template_item", "user_food_favorite")
@@ -954,7 +958,7 @@ def check_ingest_token_migration(url: str, prepare=None) -> None:
 
     for _ in range(2):  # drugi raz po cofnięciu do 0028
         assert food_rule() is None and token_indexes() == []
-        command.upgrade(config, "head")
+        command.upgrade(config, "0029")
         assert {name: _contents(engine, name) for name in names} == before
         assert food_rule() == "SET NULL"
         assert [(i["name"], bool(i["unique"])) for i in token_indexes()] == [
@@ -987,6 +991,26 @@ def check_ingest_token_migration(url: str, prepare=None) -> None:
 
 def test_ingest_token_migration(tmp_path):
     check_ingest_token_migration(f"sqlite:///{tmp_path / 'token.db'}")
+
+
+def test_account_name_migration(tmp_path):
+    """0030: istniejące konta zostają bez zmian i bez imienia, cofnięcie usuwa tylko kolumnę."""
+    url = f"sqlite:///{tmp_path / 'name.db'}"
+    config = Config(str(BACKEND / "alembic.ini"))
+    config.set_main_option("script_location", str(BACKEND / "app" / "db" / "migrations"))
+    config.set_main_option("sqlalchemy.url", url)
+    config.attributes["configure_logging"] = False
+    command.upgrade(config, "0029")
+    engine = create_engine(url)
+    with sessionmaker(engine)() as db:
+        _add_account(db, "kolega@example.com")
+        db.commit()
+    before = _contents(engine, "app_user")
+    command.upgrade(config, "0030")
+    assert _contents(engine, "app_user") == [{**row, "name": None} for row in before]
+    command.downgrade(config, "0029")
+    assert _contents(engine, "app_user") == before
+    engine.dispose()
 
 
 def test_shared_foods_alone_do_not_need_an_owner(tmp_path):

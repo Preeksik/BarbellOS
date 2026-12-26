@@ -600,6 +600,7 @@ class AppUser(Base):
 
     id: Mapped[int] = mapped_column(primary_key=True)
     email: Mapped[str] = mapped_column(String(254), unique=True, index=True)  # małe litery
+    name: Mapped[str | None] = mapped_column(String(60))  # imię i nazwisko, opcjonalne
     password_hash: Mapped[str] = mapped_column(Text, default="")  # scrypt$… z app.security
     tier: Mapped[str] = mapped_column(String(16), default="free")  # free | pro
     is_admin: Mapped[bool] = mapped_column(default=False)

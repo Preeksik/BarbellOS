@@ -161,6 +161,15 @@ describe("nawigacja po zalogowaniu (krok 1 przebudowy, 26.12.2026)", () => {
     expect(menu).toContain('href="shortcuts://run-shortcut?name=BarbellOS%20Sync"');
   });
 
+  it("menu pokazuje imię i nazwisko zamiast e-maila, gdy konto je ma", () => {
+    const user = { ...OWNER, name: "Jan Testowy" };
+    const menu = drawer(
+      render((client) => client.setQueryData(SESSION_KEY, { ...SIGNED_IN, user }), false, { menu: true }),
+    );
+    expect(menu).toContain('<p class="shell-name">Jan Testowy</p>');
+    expect(menu).not.toContain("ja@example.com");
+  });
+
   it("Zdrowie, Coach i Profil: tytuł w nagłówku, w kapsule nic nie udaje aktywnego", () => {
     const cases: [TabId, string, string][] = [
       ["health", "Zdrowie", "EKRAN ZDROWIE"],

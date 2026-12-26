@@ -9,6 +9,7 @@ import { COACH_SETTINGS_KEY, PROFILE_QUERY_KEY, SESSION_KEY, TRAINING_EQUIPMENT_
 import { BuilderStart } from "../training/builder/BuilderStart";
 import { PlanPreview } from "../training/builder/PlanPreview";
 import { AiUsageCard } from "./AiUsageCard";
+import { AccountCard } from "./AccountCards";
 import { ProfilePage } from "./ProfilePage";
 import { NewToken, ShortcutsCard } from "./ShortcutsCard";
 
@@ -87,6 +88,16 @@ describe("Profil w trzech widokach (krok 3 przebudowy, 26.12.2026)", () => {
     for (const section of ["body", "app", "account"] as const) {
       expect(page(section).html.match(/name="profile-section"/g)).toHaveLength(3);
     }
+  });
+});
+
+describe("imię i nazwisko na koncie", () => {
+  it("pole ma zapisaną wartość, a bez zmiany nie ma czego zapisać", () => {
+    const html = render(<AccountCard />, [[SESSION_KEY, session({ name: "Jan Testowy" })]]);
+    expect(html).toContain("a@b.pl");
+    expect(html).toMatch(/<input id="account-name"[^>]*value="Jan Testowy"/);
+    expect(html).toMatch(/<button type="submit" class="primary" disabled="">Zapisz/);
+    expect(render(<AccountCard />, [[SESSION_KEY, session()]])).toMatch(/<input id="account-name"[^>]*value=""/);
   });
 });
 
