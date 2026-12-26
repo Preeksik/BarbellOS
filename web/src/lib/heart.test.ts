@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { HealthTypeSummary } from "./api";
-import { clock, heartScale, heartSegments, sampleText } from "./heart";
+import { clock, heartScale, heartSegments, heartStrokes, sampleText } from "./heart";
 
 const p = (minute: number, bpm = 60) => ({ minute, bpm });
 
@@ -9,10 +9,21 @@ describe("tętno", () => {
     expect([clock(0), clock(65), clock(1050)]).toEqual(["0:00", "1:05", "17:30"]);
   });
 
-  it("przerwa w pomiarze przerywa linię, krótki brak nie", () => {
-    const parts = heartSegments([p(0), p(10), p(40), p(80), p(90)]);
-    expect(parts.map((s) => s.map((x) => x.minute))).toEqual([[0, 10, 40], [80, 90]]);
+  const minutes = (parts: { minute: number }[][]) => parts.map((s) => s.map((x) => x.minute));
+
+  it("wykres dzieli dopiero przerwa ponad 3 godziny, luka eksportu Zeppa nie", () => {
+    expect(minutes(heartSegments([p(0), p(10), p(100), p(280), p(461), p(470)]))).toEqual([
+      [0, 10, 100, 280],
+      [461, 470],
+    ]);
     expect(heartSegments([])).toEqual([]);
+  });
+
+  it("luka ponad 30 minut to osobna kreska między zmierzonymi punktami", () => {
+    const { runs, gaps } = heartStrokes([p(0), p(10), p(40), p(71), p(160), p(170)]);
+    expect(minutes(runs)).toEqual([[0, 10, 40], [71], [160, 170]]);
+    expect(minutes(gaps)).toEqual([[40, 71], [71, 160]]);
+    expect(heartStrokes([p(0), p(30)]).gaps).toEqual([]);
   });
 
   it("oś obejmuje wszystkie wartości, także stałe tętno", () => {

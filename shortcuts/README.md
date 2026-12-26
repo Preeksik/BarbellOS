@@ -175,7 +175,7 @@ Dają wykres tętna, kafelki w Zdrowiu i fakty dla Coacha. Każdy blok to znowu 
 | `starts` | **Data początkowa**, ISO 8601 z czasem | jak obok | jak obok |
 
 - **„Ta czynność próbuje udostępnić … rzeczy (Zdrowie), co nie jest dozwolone”:** iPhone blokuje wysyłanie wielu próbek naraz. Ustawienia → Aplikacje → Skróty → Zaawansowane → włącz udostępnianie dużych ilości danych. Przełącznik działa dla wszystkich skrótów, więc uważaj na skróty pobrane od obcych. Przy pytaniu o wysłanie danych na serwer wybierz „Zawsze pozwalaj”, inaczej automatyzacja będzie czekać na stuknięcie.
-- **Tętno:** próbek są tysiące, a serwer zapisuje średnie z 10 minut. Dlatego `received` jest dużo większe niż `inserted`. Gdy skrót działa długo albo się przerywa, zmień 2 dni na 1.
+- **Tętno:** próbek są tysiące, a serwer zapisuje średnie z 10 minut. Dlatego `received` jest dużo większe niż `inserted`. Gdy skrót działa długo albo się przerywa, zmień 2 dni na 1. Zepp potrafi pominąć 40–90 minut przy zapisie do Zdrowia (np. przy zablokowanym telefonie); wykres łączy taką lukę przerywaną kreską i to nie jest błąd skrótu.
 - **`422` „Żadna wartość nie wygląda na tętno”** (albo na saturację): kafelek `values` wskazuje inną akcję, np. kroki.
 - **Tylko kalorie z Zepp:** w akcji „Znajdź próbki” dodaj filtr **Źródło** → **jest** → **Zepp** (dopasowanie do wszystkich warunków). Bez niego Zdrowie może dołożyć szacunek z iPhone'a. Pole `source` zostaje `health_day`. Kalorii spoczynkowych nie wysyłamy: zapotrzebowanie liczy aplikacja.
 - **Spalone kalorie** to szacunek opaski z dużym błędem. Są informacją i nie zmieniają celu kalorii.

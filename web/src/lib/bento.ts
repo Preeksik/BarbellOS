@@ -52,7 +52,7 @@ export function spo2Span(low: number | null, avg: number): { left: number; width
   return { left, width: at(avg) - left };
 }
 
-/** Mini-wykres doby na polu 100×30: osobna linia na każdy odcinek bez przerwy w pomiarze. */
+/** Mini-wykres doby na polu 100×30: krótkie luki są połączone, linię dzieli tylko zdjęta opaska. */
 export function sparkLines(points: HeartPoint[]): string[] {
   if (points.length === 0) return [];
   const values = points.map((p) => p.bpm);

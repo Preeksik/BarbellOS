@@ -1,6 +1,6 @@
 import { useState } from "react";
 import type { HeartPoint } from "../../lib/api";
-import { clock, heartScale, heartSegments } from "../../lib/heart";
+import { clock, heartScale, heartSegments, heartStrokes } from "../../lib/heart";
 
 const W = 340;
 const H = 190;
@@ -16,6 +16,9 @@ export function HeartChart({ points }: { points: HeartPoint[] }) {
   const Y = (v: number) => M.t + (H - M.t - M.b) * (1 - (v - lo) / (hi - lo));
   const grid: number[] = [];
   for (let v = lo; v <= hi; v += step) grid.push(v);
+
+  const segments = heartSegments(points).map((s) => ({ points: s, ...heartStrokes(s) }));
+  const at = (p: HeartPoint) => `${X(p.minute)},${Y(p.bpm)}`;
 
   function pick(clientX: number, rect: DOMRect) {
     const sx = ((clientX - rect.left) * W) / rect.width;
@@ -54,22 +57,36 @@ export function HeartChart({ points }: { points: HeartPoint[] }) {
             {h}:00
           </text>
         ))}
-        {heartSegments(points).map((s) =>
-          s.length > 1 ? (
-            <g key={s[0].minute}>
+        {segments.map(({ points: s, runs, gaps }) => (
+          <g key={s[0].minute}>
+            {s.length > 1 && (
               <polygon
                 points={[
                   `${X(s[0].minute)},${H - M.b}`,
-                  ...s.map((p) => `${X(p.minute)},${Y(p.bpm)}`),
+                  ...s.map(at),
                   `${X(s[s.length - 1].minute)},${H - M.b}`,
                 ].join(" ")}
               />
-              <polyline points={s.map((p) => `${X(p.minute)},${Y(p.bpm)}`).join(" ")} />
-            </g>
-          ) : (
-            <circle key={s[0].minute} cx={X(s[0].minute)} cy={Y(s[0].bpm)} r={2} />
-          ),
-        )}
+            )}
+            {gaps.map(([a, b]) => (
+              <line
+                key={a.minute}
+                className="hlth-bridge"
+                x1={X(a.minute)}
+                y1={Y(a.bpm)}
+                x2={X(b.minute)}
+                y2={Y(b.bpm)}
+              />
+            ))}
+            {runs.map((run) =>
+              run.length > 1 ? (
+                <polyline key={run[0].minute} points={run.map(at).join(" ")} />
+              ) : (
+                <circle key={run[0].minute} cx={X(run[0].minute)} cy={Y(run[0].bpm)} r={2} />
+              ),
+            )}
+          </g>
+        ))}
         {focused && (
           <>
             <line
@@ -87,6 +104,7 @@ export function HeartChart({ points }: { points: HeartPoint[] }) {
         {focused
           ? `${clock(focused.minute)}: ${focused.bpm}/min`
           : "Każdy punkt to średnia z 10 minut. Stuknij, żeby zobaczyć godzinę."}
+        {!focused && segments.some((s) => s.gaps.length > 0) && " Przerywana kreska: brak danych z opaski."}
       </p>
     </div>
   );

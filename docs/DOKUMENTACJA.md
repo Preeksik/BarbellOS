@@ -1,6 +1,8 @@
-# BarbellOS — dokumentacja techniczna v0.70
+# BarbellOS — dokumentacja techniczna v0.71
 
 Stan: 26.12.2026.
+
+Zmiany w v0.71: krótkie luki w zapisie Zepp → Apple Zdrowie nie rozcinają już wykresu tętna (6.7): do 3 godzin wypełnienie jest ciągłe, a brak danych łączy przerywana kreska.
 
 Zmiany w v0.70: poprawka układu na iPhonie (2.1): iOS nie rysował dolnych 59 px i ucinał kapsułę w połowie. W zainstalowanej aplikacji pełną wysokość ekranu ma teraz sama strona, a szkielet wypełnia okno.
 
@@ -902,7 +904,7 @@ Komponenty w `web/src/features/health/`, style w `web/src/styles/health.css` (kl
 - **Regeneracja** (6.3): stan, zdanie z serwera i poświata w kolorze stanu; „Zbieram dane” i „Brak pomiarów” są bez koloru. Plakietka obok to „2/3 w normie” (tylko pomiary, które mają już średnią do porównania) albo „5 / 14 nocy” przy zbieraniu. Pod spodem Sen, HRV i Tętno z tej nocy ze „zwykle …”; pomiar poza normą jest żółty i podpisany „odbiega od normy”. „Ostatnie noce” (7) są zwinięte. Przed pierwszymi danymi z opaski karta ma jedno zdanie.
 - **Kafelki 2×2:** Tętno (średnia, najwyższe, linia doby), Kroki (dzień, średnia z 28 dni, słupki tygodnia), Saturacja (średnia, najniższa i pasek od najniższej do średniej na podziałce 80–100%), Aktywne (kcal i słupki tygodnia). Każdy pokazuje ostatni dzień z pomiarem i mówi, który to dzień. Brak danych to „–”, nigdy zero.
 - **Jeden panel** pod kafelkami, w kolorze wybranego. Na początku otwarty jest pierwszy kafelek z danymi; ponowne stuknięcie go zwija.
-  - Tętno: strzałki ‹ ›, średnio, najniżej i najwyżej z godziną, wykres doby (przerwa dłuższa niż 30 minut przerywa linię, stuknięcie pokazuje godzinę i wartość) i zwinięte „Godzina po godzinie”.
+  - Tętno: strzałki ‹ ›, średnio, najniżej i najwyżej z godziną, wykres doby (stuknięcie pokazuje godzinę i wartość zmierzonego punktu) i zwinięte „Godzina po godzinie”. Zepp pomija czasem 40–90 minut przy zapisie do Apple Zdrowie, więc przerwę od 30 minut do 3 godzin łączy przerywana kreska z objaśnieniem, a wypełnienie jest ciągłe. Dopiero dłuższa przerwa (opaska zdjęta) dzieli wykres. Mini-wykres na kafelku łączy krótkie luki zwykłą linią. Średnie liczą się tylko ze zmierzonych punktów.
   - Kroki: średnia, która liczy się do planu kalorii (4.10), i 7 dni.
   - Saturacja: średnia i najniższa z 7 dni.
   - Aktywne: 7 dni i zdanie, że to szacunek, który nie zmienia celu kalorii.

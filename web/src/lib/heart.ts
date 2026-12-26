@@ -1,23 +1,36 @@
 /** Tętno i dane z opaski (26.12.2026): tylko wyświetlanie, liczy serwer (`core/vitals.py`). */
 import type { HealthTypeSummary, HeartPoint } from "./api";
 
-/** Dłuższa przerwa w pomiarze (opaska zdjęta, ładowanie) przerywa linię na wykresie. */
+/** Dłuższa przerwa to luka w danych: Zepp pomija czasem 40–90 minut przy zapisie do Zdrowia. */
 const GAP_MIN = 30;
+/** Dopiero dłuższa (opaska zdjęta, ładowanie) dzieli wykres na osobne odcinki. */
+const OFF_MIN = 180;
 
 /** 1050 → „17:30”. */
 export function clock(minute: number): string {
   return `${Math.floor(minute / 60)}:${String(minute % 60).padStart(2, "0")}`;
 }
 
-/** Odcinki linii bez przerw w pomiarze. */
-export function heartSegments(points: HeartPoint[]): HeartPoint[][] {
+/** Dzieli punkty tam, gdzie przerwa jest dłuższa niż `max` minut. */
+function split(points: HeartPoint[], max: number): HeartPoint[][] {
   const out: HeartPoint[][] = [];
   for (const p of points) {
     const last = out[out.length - 1];
-    if (last && p.minute - last[last.length - 1].minute <= GAP_MIN) last.push(p);
+    if (last && p.minute - last[last.length - 1].minute <= max) last.push(p);
     else out.push([p]);
   }
   return out;
+}
+
+/** Odcinki wykresu: rozdziela je tylko zdjęta opaska, a nie krótka luka w danych. */
+export function heartSegments(points: HeartPoint[]): HeartPoint[][] {
+  return split(points, OFF_MIN);
+}
+
+/** Linia jednego odcinka: zmierzone kawałki i luki między nimi (od ostatniego do pierwszego punktu). */
+export function heartStrokes(segment: HeartPoint[]): { runs: HeartPoint[][]; gaps: [HeartPoint, HeartPoint][] } {
+  const runs = split(segment, GAP_MIN);
+  return { runs, gaps: runs.slice(1).map((run, i) => [runs[i][runs[i].length - 1], run[0]]) };
 }
 
 /** Oś co 20 uderzeń, przy dużej rozpiętości co 40. */

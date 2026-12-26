@@ -68,6 +68,8 @@ describe("mini-wykresy", () => {
       "0,27 0.7,22.2",
       "50,17.4 50.7,3",
     ]);
+    // Krótka luka w danych (tu 90 minut) nie rozcina linii.
+    expect(sparkLines([p(0, 50), p(10, 60), p(100, 60), p(110, 100)])).toHaveLength(1);
     expect(sparkLines([p(0, 60), p(10, 60)])).toEqual(["0,27 0.7,27"]);
     expect(sparkLines([])).toEqual([]);
   });
