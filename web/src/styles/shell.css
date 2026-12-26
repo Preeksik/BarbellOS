@@ -1,0 +1,381 @@
+/* ---------- powłoka aplikacji (krok 1 przebudowy układu, 26.12.2026) ----------
+ * Nagłówek, menu boczne i pływająca kapsuła. Klasy mają przedrostek `shell-`, kolory są tylko
+ * z tokenów. Nagłówek i góra menu leżą pod paskiem stanu iOS (biały tekst), więc są czarne
+ * w obu motywach; reszta menu i kapsuła mają powierzchnię motywu. */
+
+.app {
+  --dock-gap: calc(10px + env(safe-area-inset-bottom));
+}
+
+/* Treść kończy się nad kapsułą (64 px), żeby ostatni przycisk dał się przewinąć ponad nią. */
+.app.with-dock {
+  --main-end: calc(var(--dock-gap) + 64px + 20px);
+}
+
+/* ---------- nagłówek ---------- */
+
+.topbar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  /* iOS rozmywa treść tuż pod paskiem stanu: tytuł stoi niżej, poza tą strefą (22 px; wiersz
+     z przyciskami ma 44 px, więc tytuł wyśrodkowany w nim zaczyna się 9 px niżej). */
+  min-height: calc(env(safe-area-inset-top) + 61px);
+  padding: calc(env(safe-area-inset-top) + 13px) 20px 4px;
+  background: var(--chrome);
+  color: var(--chrome-text);
+}
+
+.topbar h1 {
+  flex: none;
+  margin: 0;
+  font-family: var(--font-display);
+  font-size: 1.625rem;
+  font-weight: 700;
+  line-height: 1;
+}
+
+.topbar-end {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 8px;
+  margin-left: auto;
+}
+
+button.shell-menu,
+button.shell-profile,
+button.shell-close {
+  display: grid;
+  flex: none;
+  place-items: center;
+  min-width: 44px;
+  min-height: 44px;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--chrome-text);
+}
+
+/* Ikona równo z lewą krawędzią kart, pole dotyku szersze od niej. */
+button.shell-menu {
+  margin-right: -4px;
+  margin-left: -10px;
+}
+
+button.shell-profile {
+  margin-right: -4px;
+}
+
+.shell-menu svg,
+.shell-close svg {
+  width: 24px;
+  height: 24px;
+}
+
+.topbar button:focus-visible,
+.shell-account button:focus-visible {
+  outline-color: var(--chrome-text);
+}
+
+/* Stan sekcji obok tytułu; długa nazwa planu jest ucinana. */
+.shell-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  padding: 3px 10px;
+  border-radius: 999px;
+  background: var(--chrome-fill);
+  color: var(--chrome-muted);
+  font-size: 0.8125rem;
+  font-weight: 500;
+}
+
+.shell-pill > span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.shell-pill i,
+.shell-state i {
+  flex: none;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--tone);
+  box-shadow: 0 0 var(--glow) var(--tone);
+}
+
+/* Na czarnym nagłówku w jasnym motywie ciemne kolory stanu byłyby niewidoczne. */
+.shell-pill i {
+  background: color-mix(in srgb, var(--tone) 65%, var(--chrome-text));
+}
+
+.shell-tier {
+  padding: 4px 10px;
+  border-radius: 999px;
+  background: var(--chrome-fill);
+  color: var(--chrome-text);
+  font-size: 0.8125rem;
+  font-weight: 600;
+  line-height: 1.3;
+}
+
+.shell-tier.pro {
+  background: color-mix(in srgb, var(--plate-yellow) 16%, var(--chrome));
+  color: var(--plate-yellow);
+}
+
+.shell-avatar {
+  display: grid;
+  place-items: center;
+  width: 36px;
+  height: 36px;
+  border-radius: 50%;
+  background: var(--chrome-fill);
+}
+
+.shell-avatar svg {
+  width: 20px;
+  height: 20px;
+}
+
+.shell-profile.active .shell-tier,
+.shell-profile.active .shell-avatar {
+  background: var(--chrome-text);
+  color: var(--chrome);
+}
+
+/* ---------- kapsuła na dole ---------- */
+
+.shell-dock {
+  position: absolute;
+  z-index: 10;
+  bottom: var(--dock-gap);
+  left: 50%;
+  display: flex;
+  gap: 4px;
+  padding: 5px;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--surface) 86%, transparent);
+  box-shadow: 0 8px 28px color-mix(in srgb, var(--chrome) 38%, transparent);
+  transform: translateX(-50%);
+  -webkit-backdrop-filter: blur(18px) saturate(1.4);
+  backdrop-filter: blur(18px) saturate(1.4);
+}
+
+.shell-dock button {
+  flex-direction: column;
+  gap: 2px;
+  width: 84px;
+  min-height: 52px;
+  padding: 4px 0;
+  border: 0;
+  border-radius: 999px;
+  background: none;
+  color: var(--link);
+  font-size: 0.75rem;
+  font-weight: 500;
+  line-height: 1.2;
+}
+
+.shell-dock button.active {
+  background: var(--text);
+  color: var(--on-chalk);
+  font-weight: 600;
+}
+
+.shell-dock svg {
+  width: 22px;
+  height: 22px;
+}
+
+/* ---------- menu boczne ----------
+ * Wypełnia szkielet aplikacji, a nie okno: szkielet ma już wysokość z jednostek ekranu (iOS). */
+
+.shell-drawer {
+  position: absolute;
+  z-index: 30;
+  inset: 0;
+  overflow: hidden;
+  visibility: hidden;
+  transition: visibility 0s 0.2s;
+}
+
+.shell-drawer.shell-open {
+  visibility: visible;
+  transition: none;
+}
+
+.shell-backdrop {
+  position: absolute;
+  inset: 0;
+  background: color-mix(in srgb, var(--chrome) 62%, transparent);
+  opacity: 0;
+  transition: opacity 0.2s ease-out;
+  touch-action: none;
+}
+
+.shell-open > .shell-backdrop {
+  opacity: 1;
+}
+
+.shell-panel {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 0;
+  display: flex;
+  flex-direction: column;
+  width: 296px;
+  max-width: 84vw;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  outline: none;
+  background: var(--surface);
+  transform: translateX(-100%);
+  transition: transform 0.2s ease-in;
+  touch-action: pan-y;
+}
+
+.shell-open > .shell-panel {
+  transform: none;
+  transition: transform 0.26s cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+
+.shell-account {
+  padding: calc(env(safe-area-inset-top) + 13px) 20px 16px;
+  background: var(--chrome);
+  color: var(--chrome-text);
+}
+
+.shell-brand {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.shell-brand strong {
+  font-family: var(--font-display);
+  font-size: 1.625rem;
+  font-weight: 700;
+  line-height: 1;
+}
+
+button.shell-close {
+  margin-right: -10px;
+  margin-left: auto;
+}
+
+.shell-account p {
+  margin: 4px 0 0;
+  overflow: hidden;
+  color: var(--chrome-muted);
+  font-size: 0.875rem;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.shell-sections {
+  display: flex;
+  flex: 1 0 auto;
+  flex-direction: column;
+  gap: 2px;
+  padding: 4px 10px 16px;
+}
+
+.shell-sections h2 {
+  margin: 14px 10px 4px;
+  color: var(--muted);
+  font-size: 0.8125rem;
+  font-weight: 500;
+}
+
+button.shell-item {
+  justify-content: flex-start;
+  gap: 12px;
+  width: 100%;
+  min-height: 48px;
+  padding: 8px 10px;
+  background: none;
+  text-align: left;
+}
+
+button.shell-item.active {
+  background: var(--surface-2);
+  font-weight: 600;
+}
+
+.shell-item svg {
+  flex: none;
+  width: 22px;
+  height: 22px;
+  color: var(--link);
+}
+
+/* Fiolet to wszystko z AI (dokumentacja 2.1). */
+.shell-item.shell-to-coach svg {
+  color: var(--ai);
+}
+
+.shell-label {
+  flex: 1;
+  white-space: nowrap;
+}
+
+.shell-state {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: 6px;
+  color: var(--muted);
+  font-size: 0.8125rem;
+  font-weight: 500;
+}
+
+.shell-item.active .shell-state {
+  color: var(--link);
+}
+
+.shell-sync {
+  display: flex;
+  flex: none;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin: 0 20px;
+  padding: 12px 0 calc(env(safe-area-inset-bottom) + 12px);
+  border-top: 1px solid var(--line);
+}
+
+.shell-sync > div {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.shell-sync strong {
+  font-size: 0.875rem;
+  font-weight: 600;
+}
+
+.shell-sync span {
+  color: var(--muted);
+  font-size: 0.8125rem;
+}
+
+.shell-sync .button {
+  flex: none;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .shell-drawer,
+  .shell-backdrop,
+  .shell-panel,
+  .shell-open > .shell-panel {
+    transition: none;
+  }
+}

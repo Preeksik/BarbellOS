@@ -82,8 +82,8 @@ export function TodayPage({ onOpen }: { onOpen: (tab: TodayTarget) => void }) {
   });
   return (
     <>
+      {/* Tytuł „Dziś” jest w nagłówku aplikacji (26.12.2026), tu zostaje sama data. */}
       <header className="today-head">
-        <h2>Dziś</h2>
         <p>{date}</p>
       </header>
       <Recovery today={today} onOpen={() => onOpen("health")} />

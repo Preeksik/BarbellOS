@@ -1,14 +1,11 @@
 import { useQuery } from "@tanstack/react-query";
 import { type HealthTypeSummary, api } from "../../lib/api";
 import { sampleText } from "../../lib/heart";
+import { SHORTCUT_NAME, SHORTCUT_URL } from "../../lib/shortcut";
 import { BandCards } from "./BandCards";
 import { RecoveryCard } from "./RecoveryCard";
 import { StepsCard } from "./StepsCard";
 import { WeightView } from "./WeightView";
-
-// Nazwa musi być identyczna z nazwą skrótu w aplikacji Skróty (shortcuts/README.md).
-const SHORTCUT_NAME = "BarbellOS Sync";
-const SHORTCUT_URL = `shortcuts://run-shortcut?name=${encodeURIComponent(SHORTCUT_NAME)}`;
 
 const TYPE_LABELS: Record<string, string> = {
   weight: "Masa ciała",

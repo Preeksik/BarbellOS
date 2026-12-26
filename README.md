@@ -125,7 +125,7 @@ Backend ma ok. 600 testów, frontend ok. 150. Obliczenia treningowe są porówny
 | 5 | Coach: podsumowanie dnia i tygodnia ([kroki](docs/etap-5.md)) | zrobione |
 | 6 | Mikroskładniki: tabele USDA, szacunek AI, widok tygodnia ([kroki](docs/etap-6.md)) | zrobione |
 
-Po etapach: wygląd „OLED” (czarne tło, pięć zakładek) i próba pomiaru techniki z wideo, opisane w dokumentacji (2.1 i 5.7).
+Po etapach: wygląd „OLED” (czarne tło, menu boczne i pływająca kapsuła) i próba pomiaru techniki z wideo, opisane w dokumentacji (2.1 i 5.7).
 
 ## Praca z agentami
 

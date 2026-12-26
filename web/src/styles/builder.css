@@ -349,17 +349,18 @@ button.bchip {
   font-weight: 600;
 }
 
-/* Przyciski kroku przyklejone do dołu przewijanego ekranu. Ujemne przesunięcie i margines
-   zakrywają dolny odstęp <main> (24 px), żeby treść nie prześwitywała pod przyciskami. */
+/* Przyciski kroku przyklejone do dołu przewijanego ekranu, nad pływającą kapsułą. Ujemne
+   przesunięcie i margines zakrywają dolny odstęp <main> (--main-end), żeby treść nie
+   prześwitywała pod przyciskami i kapsułą. */
 .bfoot {
   position: sticky;
-  bottom: -24px;
+  bottom: calc(-1 * var(--main-end));
   display: flex;
   flex-direction: column;
   gap: 8px;
   margin-top: 4px;
-  margin-bottom: -24px;
-  padding: 20px 0 28px;
+  margin-bottom: calc(-1 * var(--main-end));
+  padding: 20px 0 calc(var(--main-end) + 4px);
   background: linear-gradient(to bottom, transparent, var(--bg) 20px);
 }
 
