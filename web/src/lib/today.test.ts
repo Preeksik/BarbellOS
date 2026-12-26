@@ -1,11 +1,9 @@
 import { describe, expect, it } from "vitest";
-import type { DiaryDay, HealthSteps, Targets, TrainingExercise, TrainingSession, WeightEntry } from "./api";
+import type { DiaryDay, Targets, TrainingExercise, TrainingSession, WeightEntry } from "./api";
 import {
   foodBars,
   foodToday,
   sessionLifts,
-  stepsNumbers,
-  stepsYesterday,
   trainingToday,
   trendSpark,
 } from "./today";
@@ -17,21 +15,24 @@ const session = (date: string, status: TrainingSession["status"] = "none") =>
 describe("trening w zakładce Dziś", () => {
   it("dzisiejsza sesja: czas, potem stan", () => {
     expect(trainingToday(session(TODAY), TODAY)).toEqual({
-      title: "Dziś: Przysiad i ława",
+      heading: "Dzisiejszy trening",
+      title: "Przysiad i ława",
       detail: "ok. 75 min",
     });
-    expect(trainingToday(session(TODAY, "part"), TODAY)?.detail).toBe("w trakcie");
-    expect(trainingToday(session(TODAY, "done"), TODAY)?.detail).toBe("zrobiona");
+    expect(trainingToday(session(TODAY, "part"), TODAY)?.detail).toBe("W trakcie");
+    expect(trainingToday(session(TODAY, "done"), TODAY)?.detail).toBe("Zrobiony");
   });
 
   it("zaległa i przyszła sesja", () => {
     expect(trainingToday(session("2026-12-06"), TODAY)).toEqual({
-      title: "Do zrobienia: Przysiad i ława",
-      detail: "z planu na wczoraj",
+      heading: "Trening do zrobienia",
+      title: "Przysiad i ława",
+      detail: "Z planu na wczoraj",
     });
     expect(trainingToday(session("2026-12-08"), TODAY)).toEqual({
-      title: "Dziś wolne",
-      detail: "Najbliższy trening jutro: Przysiad i ława",
+      heading: "Dziś wolne",
+      title: "Przysiad i ława",
+      detail: "Najbliższy trening jutro",
     });
     expect(trainingToday(undefined, TODAY)).toBeNull();
   });
@@ -57,26 +58,6 @@ describe("jedzenie w zakładce Dziś", () => {
   });
 });
 
-describe("kroki w zakładce Dziś", () => {
-  const days = (yesterday: number | null) =>
-    ({
-      days: [
-        { date: "2026-12-06", steps: yesterday },
-        { date: TODAY, steps: 300 },
-      ],
-      average: 5655,
-      average_days: 8,
-      min_days: 7,
-    }) as HealthSteps;
-
-  it("wczoraj i średnia", () => {
-    expect(stepsYesterday(days(5260))).toBe(
-      `Wczoraj ${(5260).toLocaleString("pl-PL")} kroków (średnio ${(5655).toLocaleString("pl-PL")} kroków)`,
-    );
-    expect(stepsYesterday(days(null))).toBeNull();
-  });
-});
-
 describe("karty Dziś w wyglądzie OLED", () => {
   const ex = (over: Partial<TrainingExercise>) =>
     ({ name: "Przysiad", lift: "S", kind: "sets", tier: "main", sets: 3, reps: "2", rpe: "7.5", load: 142.5, ...over }) as TrainingExercise;
@@ -84,7 +65,7 @@ describe("karty Dziś w wyglądzie OLED", () => {
   it("boje sesji z seriami i ciężarem, akcesoria tylko liczbą", () => {
     const s = {
       exercises: [
-        ex({ kind: "single", sets: 1, reps: "1", rpe: "8.5", load: 160 }),
+        ex({ kind: "single", sets: 1, reps: "1", rpe: "8.5", load: 160, plates: [25, 25, 20] }),
         ex({}),
         ex({ name: "Wyciskanie leżąc (pauza)", lift: "B", sets: 4, reps: "3", load: null }),
         ex({ name: "Wiosłowanie", lift: null, tier: "acc", kind: "acc" }),
@@ -97,6 +78,7 @@ describe("karty Dziś w wyglądzie OLED", () => {
       ["S", "3 × 2 @7,5", "142,5 kg"],
       ["B", "4 × 3 @7,5", null],
     ]);
+    expect(rows.map((r) => r.plates)).toEqual([[25, 25, 20], null, null]);
     expect(others).toBe(2);
     expect(sessionLifts(undefined)).toEqual({ rows: [], others: 0 });
   });
@@ -118,16 +100,6 @@ describe("karty Dziś w wyglądzie OLED", () => {
     expect(bars.macros[1].fill).toBe(1);
     expect(foodBars(day, undefined)).toMatchObject({ goal: null, fill: null, macros: [] });
     expect(foodBars(undefined, targets)).toBeNull();
-  });
-
-  it("kroki jako liczby", () => {
-    const steps = { days: [{ date: "2026-12-06", steps: 11002 }, { date: TODAY, steps: 40 }], average: 8778 } as HealthSteps;
-    expect(stepsNumbers(steps)).toEqual({
-      yesterday: (11002).toLocaleString("pl-PL"),
-      average: (8778).toLocaleString("pl-PL"),
-    });
-    expect(stepsNumbers({ ...steps, average: null })?.average).toBeNull();
-    expect(stepsNumbers(undefined)).toBeNull();
   });
 
   it("trend wagi do małego wykresu: dni na osi x, trend 0–1", () => {

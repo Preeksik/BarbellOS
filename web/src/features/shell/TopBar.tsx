@@ -1,8 +1,8 @@
 import type { Ref } from "react";
 import { TIER_LABEL } from "../../lib/aiLimits";
 import type { Session } from "../../lib/api";
-import { TAB_TITLE, type TabId } from "../../lib/nav";
-import { type Pill, leftPill, recoveryPill } from "../../lib/shell";
+import { type ProfileSection, TAB_TITLE, type TabId } from "../../lib/nav";
+import { type Pill, datePill, leftPill, recoveryPill } from "../../lib/shell";
 import { useToday } from "../../lib/useToday";
 import { NavIcon } from "./NavIcon";
 import { useShellData } from "./useShellData";
@@ -26,10 +26,13 @@ export function TopBar({
   session: Session;
   menuButton: Ref<HTMLButtonElement>;
   onMenu: () => void;
-  onProfile: () => void;
+  /** Plan konta prowadzi do „Konto i AI”, a bez logowania ikona do „Sylwetki”. */
+  onProfile: (section: ProfileSection) => void;
 }) {
-  const data = useShellData({ today: useToday(), day, load: false });
+  const today = useToday();
+  const data = useShellData({ today, day, load: false });
   const pills: Partial<Record<TabId, Pill | null>> = {
+    today: datePill(today),
     training: data.season?.plan_name ? { text: data.season.plan_name } : null,
     diet: leftPill(data.diary, data.targets),
     health: recoveryPill(data.recovery),
@@ -63,7 +66,7 @@ export function TopBar({
           className={tab === "profile" ? "shell-profile active" : "shell-profile"}
           aria-label="Profil"
           aria-current={tab === "profile" ? "page" : undefined}
-          onClick={onProfile}
+          onClick={() => onProfile(user ? "account" : "body")}
         >
           {user ? (
             <span className={user.tier === "pro" ? "shell-tier pro" : "shell-tier"}>

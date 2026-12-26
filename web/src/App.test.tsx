@@ -6,6 +6,7 @@ import type { Session } from "./lib/api";
 import { toIsoDay } from "./lib/diary";
 import { type Nav, START_NAV, type TabId } from "./lib/nav";
 import { SESSION_KEY, diaryQueryKey, targetsQueryKey } from "./lib/offline";
+import { datePill } from "./lib/shell";
 
 // Ekran „Dziś” od razu pobiera dane z kilku endpointów. Zamontowany bez sesji dawał salwę 401
 // (przegląd etapu 8, 23.12.2026), więc test pilnuje, kiedy w ogóle się montuje.
@@ -18,9 +19,13 @@ vi.mock("./features/today/TodayPage", () => ({
 }));
 vi.mock("./features/training/TrainingPage", () => ({ TrainingPage: () => <p>EKRAN TRENING</p> }));
 vi.mock("./features/diary/DiaryPage", () => ({ DiaryPage: () => <p>EKRAN DIETA</p> }));
-vi.mock("./features/health/HealthPage", () => ({ HealthPage: () => <p>EKRAN ZDROWIE</p> }));
+vi.mock("./features/health/HealthPage", () => ({
+  HealthPage: ({ section }: { section: string }) => <p>EKRAN ZDROWIE {section}</p>,
+}));
 vi.mock("./features/coach/CoachPage", () => ({ CoachPage: () => <p>EKRAN COACH</p> }));
-vi.mock("./features/profile/ProfilePage", () => ({ ProfilePage: () => <p>EKRAN PROFIL</p> }));
+vi.mock("./features/profile/ProfilePage", () => ({
+  ProfilePage: ({ section }: { section: string }) => <p>EKRAN PROFIL {section}</p>,
+}));
 vi.mock("./lib/appUpdate", () => ({ BUILD_TIME: "", applyUpdate: () => undefined, useUpdateReady: () => false }));
 
 const OWNER = { id: 1, email: "ja@example.com", tier: "pro", is_admin: true, has_ingest_token: false } as const;
@@ -169,6 +174,19 @@ describe("nawigacja po zalogowaniu (krok 1 przebudowy, 26.12.2026)", () => {
       expect(dock(html).active).toEqual([]);
       expect(drawer(html)).toMatch(new RegExp(`shell-to-${tab} active" aria-current="page"`));
     }
+  });
+
+  it("Zdrowie i Profil otwierają się na widoku z nawigacji", () => {
+    expect(signedIn({ tab: "health" })).toContain("EKRAN ZDROWIE band");
+    expect(signedIn({ tab: "health", health: "weight" })).toContain("EKRAN ZDROWIE weight");
+    expect(signedIn({ tab: "profile" })).toContain("EKRAN PROFIL body");
+    expect(signedIn({ tab: "profile", profile: "account" })).toContain("EKRAN PROFIL account");
+  });
+
+  it("„Dziś” ma w nagłówku datę, a niewysłane zapisy ją zastępują dopiero, gdy są", () => {
+    const html = signedIn();
+    expect(html).toContain(`<span class="shell-pill"><span>${datePill(toIsoDay(new Date())).text}</span></span>`);
+    expect(html).not.toContain("niewysłane");
   });
 
   it("plakietki biorą dane z pamięci telefonu", () => {

@@ -7,7 +7,7 @@ import { SOURCE_LABELS, WEIGHT_RANGE_TEXT, kg, parseWeight } from "../../lib/wei
 
 /**
  * Szybki wpis porannej wagi na „Dziś” (25.12.2026). Ten sam zapis co w Zdrowiu, więc działa
- * bez sieci. Po zapisaniu zostaje sama wartość z „Zmień”; usuwanie i inne dni są w Zdrowiu.
+ * bez sieci. Ma pełną szerokość pod kafelkami. Po zapisaniu zostaje sama wartość z „Zmień”; usuwanie i inne dni są w Zdrowiu.
  */
 export function TodayWeight({ entries, today }: { entries: WeightEntry[]; today: string }) {
   const entry = entries.find((e) => e.date === today);

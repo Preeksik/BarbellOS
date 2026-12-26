@@ -81,7 +81,7 @@ export function toIsoDay(date: Date): string {
   return `${date.getFullYear()}-${month}-${day}`;
 }
 
-function fromIsoDay(iso: string): Date {
+export function fromIsoDay(iso: string): Date {
   const [year, month, day] = iso.split("-").map(Number);
   return new Date(year, month - 1, day);
 }

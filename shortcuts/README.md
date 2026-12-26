@@ -9,7 +9,7 @@ Aplikacja webowa nie ma dostępu do Apple Zdrowie. Dane wynosi skrót w systemow
 ## Co przygotować
 
 - **Adres:** `https://barbellos.onrender.com/api/health/ingest`
-- **Token:** BarbellOS → Profil → **Apple Zdrowie (Skróty)** → **Wygeneruj token** → **Kopiuj token**. Widać go tylko raz; zgubiony zastępuje się nowym, a stary przestaje wtedy działać. Token należy do Twojego konta i pozwala tylko dopisywać próbki zdrowotne, niczego nie odczyta. Nie wysyłaj go nikomu i nie udostępniaj skrótu.
+- **Token:** BarbellOS → Profil → **Konto i AI** → **Apple Zdrowie (Skróty)** → **Wygeneruj token** → **Kopiuj token**. Widać go tylko raz; zgubiony zastępuje się nowym, a stary przestaje wtedy działać. Token należy do Twojego konta i pozwala tylko dopisywać próbki zdrowotne, niczego nie odczyta. Nie wysyłaj go nikomu i nie udostępniaj skrótu.
   - Skrót właściciela zbudowany przed 24.12.2026 używa `INGEST_TOKEN` z Rendera (usługa barbellos → **Environment**). Działa dalej i zapisuje na konto #1, więc nie trzeba go zmieniać.
 - **Zdrowie → Przeglądaj → Pomiary ciała → Masa ciała → Źródła danych i dostęp:** czy jest tam OKOK. Jeśli nie, w aplikacji OKOK włącz zapis do Zdrowia.
 
@@ -99,7 +99,7 @@ Zapasowo skrót uruchamia „↻ Skrót” na górze ekranu Zdrowie albo na dole
 |---|---|
 | Błąd przy pierwszej akcji albo „przekroczono limit czasu” | Serwer się budził. Uruchom skrót jeszcze raz za chwilę. Jeśli to codzienność, ustaw podtrzymanie (`docs/wdrozenie.md`, cron-job.org co 14 minut). |
 | Ręcznie działa, po zamknięciu OKOK część danych nie dochodzi | Ten blok jest w osobnym skrócie. Przenieś go do „BarbellOS Sync” (automatyzacja uruchamia tylko ten). |
-| `401` | Zły, zastąpiony albo usunięty token, albo brak spacji po `Bearer`. Status tokenu: Profil → „Apple Zdrowie (Skróty)”. |
+| `401` | Zły, zastąpiony albo usunięty token, albo brak spacji po `Bearer`. Status tokenu: Profil → „Konto i AI” → „Apple Zdrowie (Skróty)”. |
 | `404` | Zły adres: ma być `/api/health/ingest` (bez „z”, to nie adres budzący `/api/healthz`). |
 | `422` z „Liczba dat różni się od liczby wartości” | `values` i `starts` biorą różne akcje „Znajdź”. Obie mają wskazywać tę samą (sprawdź przez **Pokaż czynność**). |
 | `422` z „Nieprawidłowa data” | Przy `starts` brakuje formatu ISO 8601 albo czasu. |

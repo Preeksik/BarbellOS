@@ -1,14 +1,24 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import type { ReactElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { AI_USAGE_KEY } from "../../lib/aiLimits";
 import type { AccountTier, AiUsage, BuilderPreview, Session } from "../../lib/api";
-import { SESSION_KEY } from "../../lib/offline";
+import type { ProfileSection } from "../../lib/nav";
+import { COACH_SETTINGS_KEY, PROFILE_QUERY_KEY, SESSION_KEY, TRAINING_EQUIPMENT_KEY } from "../../lib/offline";
 import { BuilderStart } from "../training/builder/BuilderStart";
 import { PlanPreview } from "../training/builder/PlanPreview";
 import { AiUsageCard } from "./AiUsageCard";
+import { ProfilePage } from "./ProfilePage";
 import { NewToken, ShortcutsCard } from "./ShortcutsCard";
+
+// Te trzy moduły czytają przeglądarkę (instalacja PWA, motyw telefonu), której testy nie mają.
+vi.mock("../../lib/appUpdate", () => ({ BUILD_TIME: "", applyUpdate: () => undefined, useUpdateReady: () => false }));
+vi.mock("../../lib/theme", async (original) => ({
+  ...(await original<typeof import("../../lib/theme")>()),
+  useTheme: () => "auto",
+}));
+vi.mock("./Diagnostics", () => ({ Diagnostics: () => <p>DIAGNOSTYKA</p> }));
 
 function render(node: ReactElement, data: [readonly unknown[], unknown][] = []): string {
   const client = new QueryClient();
@@ -34,6 +44,50 @@ const session = (over: Partial<NonNullable<Session["user"]>> = {}): Session => (
   authenticated: true,
   auth_required: true,
   user: { id: 2, email: "a@b.pl", tier: "free", is_admin: false, has_ingest_token: false, ...over },
+});
+
+describe("Profil w trzech widokach (krok 3 przebudowy, 26.12.2026)", () => {
+  const page = (section: ProfileSection) => {
+    const html = render(<ProfilePage section={section} onSection={() => undefined} />, [
+      [SESSION_KEY, session({ is_admin: true })],
+      [PROFILE_QUERY_KEY, { profile: null, plan: null, measured: null }],
+      [TRAINING_EQUIPMENT_KEY, { has_plan: false, plan_name: null, plates_25: true, collars: false, track_gym: false }],
+      [COACH_SETTINGS_KEY, { share_health: false }],
+      [AI_USAGE_KEY, usage("free", 4, 0)],
+      [["auth", "invites"], []],
+    ]);
+    return {
+      cards: [...html.matchAll(/<h2>([^<]*)<\/h2>/g)].map((m) => m[1]),
+      active: html.match(/<label class="active"><input[^>]*name="profile-section"[^>]*\/>([^<]*)/)?.[1],
+      html,
+    };
+  };
+
+  it("„Sylwetka”: tylko dane ciała i plan kalorii", () => {
+    const { cards, active, html } = page("body");
+    expect(active).toBe("Sylwetka");
+    expect(cards).toEqual(["Twój profil"]);
+    expect(html).not.toContain("Diagnostyka");
+  });
+
+  it("„Aplikacja”: trening, wygląd i zgoda dla Coacha", () => {
+    const { cards, active } = page("app");
+    expect(active).toBe("Aplikacja");
+    expect(cards).toEqual(["Trening", "Wygląd", "Coach: co dostaje model"]);
+  });
+
+  it("„Konto i AI”: konto, limity, token, zaproszenia i zwinięta diagnostyka", () => {
+    const { cards, active, html } = page("account");
+    expect(active).toBe("Konto i AI");
+    expect(cards).toEqual(["Konto", "AI w tym miesiącu", "Apple Zdrowie (Skróty)", "Zaproszenia"]);
+    expect(html).toContain('<details class="card diagnostics"><summary>Diagnostyka');
+  });
+
+  it("w każdym widoku można przejść do pozostałych", () => {
+    for (const section of ["body", "app", "account"] as const) {
+      expect(page(section).html.match(/name="profile-section"/g)).toHaveLength(3);
+    }
+  });
 });
 
 describe("karta limitów AI", () => {

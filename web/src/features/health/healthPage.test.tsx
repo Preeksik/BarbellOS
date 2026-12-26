@@ -120,16 +120,16 @@ const pressed = (html: string) =>
   [...html.matchAll(/aria-pressed="true".*?<b>([^<]*)<\/b>/g)].map((m) => m[1]);
 
 describe("Zdrowie: dwa widoki", () => {
-  it("otwiera się na opasce, bez karty wagi", () => {
-    const html = render(<HealthPage />, FULL);
+  it("widok opaski: bez karty wagi", () => {
+    const html = render(<HealthPage section="band" onSection={() => {}} />, FULL);
     expect(html).toMatch(/class="active"><input[^>]*checked=""[^>]*\/>Opaska i regeneracja/);
     expect(html).toContain("Regeneracja</h2>");
     expect(html).toContain("hlth-bento");
     expect(html).not.toContain("Masa ciała</h2>");
   });
 
-  it("`initialSection` otwiera od razu wagę, bez opaski", () => {
-    const html = render(<HealthPage initialSection="weight" />, FULL);
+  it("widok wagi: trend, wykres i pomiary, bez opaski", () => {
+    const html = render(<HealthPage section="weight" onSection={() => {}} />, FULL);
     expect(html).toMatch(/class="active"><input[^>]*checked=""[^>]*\/>Waga i start/);
     expect(html).toContain('class="card tone-blue"><h2>Masa ciała</h2>');
     expect(text(html)).toContain("78,6 kg−0,35 kg na tydzień");
@@ -168,12 +168,12 @@ describe("pasek synchronizacji", () => {
 
 describe("karta regeneracji", () => {
   const card = (over: Partial<HealthRecovery>) =>
-    render(<HealthPage />, { ...FULL, recovery: { ...RECOVERY, ...over } });
+    render(<HealthPage section="band" onSection={() => {}} />, { ...FULL, recovery: { ...RECOVERY, ...over } });
 
   it("poświata idzie za stanem, a bez oceny jej nie ma", () => {
-    expect(card({ state: "green" })).toContain("hlth-hero hlth-ink tone-green");
-    expect(card({ state: "yellow" })).toContain("hlth-hero hlth-ink tone-yellow");
-    expect(card({ state: "red" })).toContain("hlth-hero hlth-ink tone-red");
+    expect(card({ state: "green" })).toContain("hlth-hero tone-green");
+    expect(card({ state: "yellow" })).toContain("hlth-hero tone-yellow");
+    expect(card({ state: "red" })).toContain("hlth-hero tone-red");
     for (const state of ["collecting", "no_data"] as const) {
       expect(card({ state })).toContain('class="card hlth-hero"');
     }

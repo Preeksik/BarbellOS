@@ -1,7 +1,6 @@
 /** Zakładka „Dziś” (07.12.2026): zdania z danych, które liczy serwer. Tylko wyświetlanie. */
 import type {
   DiaryDay,
-  HealthSteps,
   Lift,
   Targets,
   TrainingExercise,
@@ -9,7 +8,6 @@ import type {
   WeightEntry,
 } from "./api";
 import { dayLabel, shiftDay } from "./diary";
-import { stepsText } from "./steps";
 import { type ProgressState, progress, progressText } from "./targets";
 import { fmt, rpeText } from "./training";
 
@@ -18,25 +16,24 @@ export interface Line {
   detail: string | null;
 }
 
+export interface TrainingLine extends Line {
+  /** Nagłówek karty: czy to dzisiejszy trening, zaległy, czy dopiero następny. */
+  heading: string;
+}
+
 /** Sesja, którą podpowiada serwer (jak po otwarciu Treningu), opisana względem dziś. */
-export function trainingToday(session: TrainingSession | undefined, today: string): Line | null {
+export function trainingToday(session: TrainingSession | undefined, today: string): TrainingLine | null {
   if (!session) return null;
+  const { title } = session;
+  const day = dayLabel(session.date, today).toLowerCase();
   if (session.date === today) {
     const state =
-      session.status === "done" ? "zrobiona" : session.status === "part" ? "w trakcie" : null;
+      session.status === "done" ? "Zrobiony" : session.status === "part" ? "W trakcie" : null;
     const minutes = session.minutes ? `ok. ${session.minutes} min` : null;
-    return { title: `Dziś: ${session.title}`, detail: state ?? minutes };
+    return { heading: "Dzisiejszy trening", title, detail: state ?? minutes };
   }
-  if (session.date < today) {
-    return {
-      title: `Do zrobienia: ${session.title}`,
-      detail: `z planu na ${dayLabel(session.date, today).toLowerCase()}`,
-    };
-  }
-  return {
-    title: "Dziś wolne",
-    detail: `Najbliższy trening ${dayLabel(session.date, today).toLowerCase()}: ${session.title}`,
-  };
+  if (session.date < today) return { heading: "Trening do zrobienia", title, detail: `Z planu na ${day}` };
+  return { heading: "Dziś wolne", title, detail: `Najbliższy trening ${day}` };
 }
 
 /** Ile zjedzone i ile zostało do celów kalorii i białka. */
@@ -58,15 +55,6 @@ export function foodToday(day: DiaryDay | undefined, targets: Targets | undefine
   };
 }
 
-/** Kroki z wczoraj (pełny dzień) i średnia, której używa plan kalorii. */
-export function stepsYesterday(steps: HealthSteps | undefined): string | null {
-  if (!steps) return null;
-  const yesterday = steps.days.at(-2)?.steps;
-  if (yesterday == null) return null;
-  const average = steps.average != null ? ` (średnio ${stepsText(steps.average)})` : "";
-  return `Wczoraj ${stepsText(yesterday)}${average}`;
-}
-
 // ---------- Karty „Dziś” w wyglądzie OLED (07.12.2026): mini-wskaźniki zamiast przycisków ----------
 
 export interface LiftRow {
@@ -74,6 +62,8 @@ export interface LiftRow {
   name: string;
   sets: string;
   load: string | null;
+  /** Talerze na stronę, policzone przez serwer. */
+  plates: number[] | null;
 }
 
 /** Boje sesji (przysiad, ława, martwy i warianty) z seriami i ciężarem z planu; reszta tylko liczbą. */
@@ -86,6 +76,7 @@ export function sessionLifts(session: TrainingSession | undefined): { rows: Lift
       name: ex.name,
       sets: shortSets(ex),
       load: ex.load != null ? `${fmt(ex.load)} kg` : null,
+      plates: ex.plates ?? null,
     }));
   return { rows, others: session.exercises.length - rows.length };
 }
@@ -108,7 +99,7 @@ export interface FoodBar {
 
 const BAR_ROWS: { key: FoodBar["key"]; label: string }[] = [
   { key: "protein_g", label: "Białko" },
-  { key: "carbs_g", label: "Węglowodany" },
+  { key: "carbs_g", label: "Węgle" },
   { key: "fat_g", label: "Tłuszcz" },
 ];
 
@@ -131,16 +122,6 @@ export function foodBars(day: DiaryDay | undefined, targets: Targets | undefined
     goal: kcalGoal != null ? whole(kcalGoal) : null,
     fill: kcalGoal != null ? progress(day.totals.kcal, kcalGoal, targets!.kinds.kcal).fill : null,
     macros,
-  };
-}
-
-/** Kroki z wczoraj i średnia jako same liczby („11 002”). */
-export function stepsNumbers(steps: HealthSteps | undefined) {
-  const yesterday = steps?.days.at(-2)?.steps;
-  if (yesterday == null) return null;
-  return {
-    yesterday: yesterday.toLocaleString("pl-PL"),
-    average: steps!.average != null ? steps!.average.toLocaleString("pl-PL") : null,
   };
 }
 

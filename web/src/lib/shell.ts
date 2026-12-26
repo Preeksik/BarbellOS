@@ -1,6 +1,6 @@
 /** Plakietki w nagłówku i menu (26.12.2026): tylko wyświetlanie danych policzonych na serwerze. */
 import type { DiaryDay, HealthRecovery, HealthTypeSummary, RecoveryState, Targets, TrainingSeason } from "./api";
-import { dayLabel, shiftDay, toIsoDay } from "./diary";
+import { dayLabel, fromIsoDay, shiftDay, toIsoDay } from "./diary";
 import { progress, progressText } from "./targets";
 import { foodBars } from "./today";
 
@@ -18,6 +18,12 @@ const RECOVERY: Record<RecoveryState, Pill> = {
   no_data: { text: "Brak pomiarów" },
   collecting: { text: "Zbieram dane" },
 };
+
+/** Data na „Dziś”: „sob., 26 grudnia”. */
+export function datePill(today: string): Pill {
+  const text = fromIsoDay(today).toLocaleDateString("pl-PL", { weekday: "short", day: "numeric", month: "long" });
+  return { text };
+}
 
 export function recoveryPill(data: HealthRecovery | undefined): Pill | null {
   if (!data) return null;

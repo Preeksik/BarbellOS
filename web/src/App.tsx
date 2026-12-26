@@ -14,12 +14,21 @@ import { TrainingPage } from "./features/training/TrainingPage";
 import { type Session, api } from "./lib/api";
 import { applyUpdate, useUpdateReady } from "./lib/appUpdate";
 import { toIsoDay } from "./lib/diary";
-import { EDGE_PX, START_NAV, type Nav, type TabId, navReducer, swipe } from "./lib/nav";
+import {
+  EDGE_PX,
+  type HealthSection,
+  type Nav,
+  type ProfileSection,
+  START_NAV,
+  type TabId,
+  navReducer,
+  swipe,
+} from "./lib/nav";
 import { SESSION_KEY, UNSENT_FILTER, rememberAccount } from "./lib/offline";
 
 /** `start` podają tylko testy: aplikacja otwiera się zawsze na „Dziś” z zamkniętym menu. */
 export function App({ start = START_NAV }: { start?: Nav }) {
-  const [{ tab, adding, menu }, dispatch] = useReducer(navReducer, start);
+  const [{ tab, adding, menu, health, profile }, dispatch] = useReducer(navReducer, start);
   // Dzień oglądany w Diecie. Dodawanie dodaje produkty do tego dnia i wybranego posiłku.
   const [day, setDay] = useState(() => toIsoDay(new Date()));
   const restoring = useIsRestoring();
@@ -43,10 +52,10 @@ export function App({ start = START_NAV }: { start?: Nav }) {
     });
   }, [userId]);
 
-  // Nowy ekran (zakładka albo dodawanie) zaczyna się od góry, a nie od miejsca przewinięcia.
+  // Nowy ekran (zakładka, jej widok albo dodawanie) zaczyna się od góry, a nie od miejsca przewinięcia.
   useEffect(() => {
     main.current?.scrollTo(0, 0);
-  }, [tab, adding]);
+  }, [tab, adding, health, profile]);
 
   // Po zamknięciu menu fokus wraca na przycisk, którym się je otwiera.
   const menuButton = useRef<HTMLButtonElement>(null);
@@ -56,7 +65,8 @@ export function App({ start = START_NAV }: { start?: Nav }) {
     menuWasOpen.current = menu;
   }, [menu]);
 
-  const openTab = (next: TabId) => dispatch({ type: "open", tab: next });
+  const openTab = (next: TabId, view?: { health?: HealthSection; profile?: ProfileSection }) =>
+    dispatch({ type: "open", tab: next, ...view });
   const closeMenu = useCallback(() => dispatch({ type: "menu", open: false }), []);
 
   // Gest od lewej krawędzi otwiera menu. Tylko obserwuje dotyk, więc nie psuje przewijania.
@@ -87,7 +97,7 @@ export function App({ start = START_NAV }: { start?: Nav }) {
           session={session.data}
           menuButton={menuButton}
           onMenu={() => dispatch({ type: "menu", open: true })}
-          onProfile={() => openTab("profile")}
+          onProfile={(section) => openTab("profile", { profile: section })}
         />
       ) : (
         <header className="topbar">
@@ -136,25 +146,35 @@ export function App({ start = START_NAV }: { start?: Nav }) {
               ))}
             {tab === "today" && (
               <TodayPage
-                onOpen={(next) => {
+                onOpen={(next, section) => {
                   // Z „Dziś” dziennik otwiera się na dzisiejszym dniu.
                   if (next === "diet") setDay(toIsoDay(new Date()));
-                  openTab(next);
+                  openTab(next, { health: section });
                 }}
               />
             )}
             {tab === "training" && <TrainingPage />}
             {tab === "coach" && <CoachPage />}
-            {tab === "health" && <HealthPage />}
-            {tab === "profile" && <ProfilePage />}
+            {tab === "health" && (
+              <HealthPage
+                section={health}
+                onSection={(section) => dispatch({ type: "health", section })}
+              />
+            )}
+            {tab === "profile" && (
+              <ProfilePage
+                section={profile}
+                onSection={(section) => dispatch({ type: "profile", section })}
+              />
+            )}
           </>
         )}
       </main>
 
       {ready && session.data && (
         <>
-          <Dock tab={tab} inert={menu} onOpen={openTab} />
-          <Sidebar open={menu} tab={tab} session={session.data} onOpen={openTab} onClose={closeMenu} />
+          <Dock tab={tab} inert={menu} onOpen={(next) => openTab(next)} />
+          <Sidebar open={menu} tab={tab} session={session.data} onOpen={(next) => openTab(next)} onClose={closeMenu} />
         </>
       )}
     </div>

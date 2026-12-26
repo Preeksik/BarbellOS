@@ -13,6 +13,7 @@ import {
   api,
 } from "../../lib/api";
 import { toIsoDay } from "../../lib/diary";
+import type { ProfileSection } from "../../lib/nav";
 import { INVALID, formatDecimal, parseDecimal } from "../../lib/number";
 import {
   COACH_SETTINGS_KEY,
@@ -79,8 +80,66 @@ const PACES: Record<Goal, number[]> = {
 };
 const DEFAULT_PACE: Record<Goal, number> = { lose: 0.5, maintain: 0, gain: 0.25 };
 
-/** Profil (waga, wzrost, cel) i wyliczony z niego plan kalorii i makroskładników. */
-export function ProfilePage() {
+const SECTIONS: [ProfileSection, string][] = [
+  ["body", "Sylwetka"],
+  ["app", "Aplikacja"],
+  ["account", "Konto i AI"],
+];
+
+/**
+ * Profil w trzech widokach (krok 3 przebudowy układu, 26.12.2026) zamiast dziesięciu kart pod
+ * sobą. Widok trzyma nawigacja (`lib/nav.ts`): z Diety i menu otwiera się „Sylwetka”,
+ * a z plakietki planu w nagłówku „Konto i AI”.
+ */
+export function ProfilePage({
+  section,
+  onSection,
+}: {
+  section: ProfileSection;
+  onSection: (section: ProfileSection) => void;
+}) {
+  return (
+    <>
+      <fieldset className="segmented viewswitch">
+        <legend className="visually-hidden">Widok</legend>
+        {SECTIONS.map(([id, label]) => (
+          <label key={id} className={section === id ? "active" : ""}>
+            <input
+              type="radio"
+              name="profile-section"
+              checked={section === id}
+              onChange={() => onSection(id)}
+            />
+            {label}
+          </label>
+        ))}
+      </fieldset>
+      {section === "body" && <BodySection />}
+      {section === "app" && (
+        <>
+          <EquipmentCard />
+          <ThemeCard />
+          <CoachPrivacyCard />
+        </>
+      )}
+      {section === "account" && (
+        <>
+          <AccountCard />
+          <AiUsageCard />
+          <ShortcutsCard />
+          <InvitesCard />
+          <details className="card diagnostics">
+            <summary>Diagnostyka: serwer i instalacja</summary>
+            <Diagnostics />
+          </details>
+        </>
+      )}
+    </>
+  );
+}
+
+/** Dane ciała i cel oraz wyliczony z nich plan kalorii i makroskładników. */
+function BodySection() {
   const profile = useQuery({
     queryKey: PROFILE_QUERY_KEY,
     queryFn: () => api.get<ProfileResponse>("/api/profile"),
@@ -127,25 +186,6 @@ export function ProfilePage() {
           )}
         </>
       )}
-
-      <AiUsageCard />
-
-      <EquipmentCard />
-
-      <CoachPrivacyCard />
-
-      <ThemeCard />
-
-      <AccountCard />
-
-      <ShortcutsCard />
-
-      <InvitesCard />
-
-      <details className="card diagnostics">
-        <summary>Diagnostyka: serwer i instalacja</summary>
-        <Diagnostics />
-      </details>
     </>
   );
 }

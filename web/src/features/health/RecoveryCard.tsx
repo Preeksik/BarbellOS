@@ -40,7 +40,7 @@ export function RecoveryCard() {
     (n) => n.sleep_min != null || n.hrv_ms != null || n.resting_hr != null,
   );
   return (
-    <section className={tone ? `card hlth-hero hlth-ink ${tone}` : "card hlth-hero"}>
+    <section className={tone ? `card hlth-hero ${tone}` : "card hlth-hero"}>
       <h2>Regeneracja</h2>
       <div className="hlth-state">
         <strong>{STATE_LABELS[data.state]}</strong>

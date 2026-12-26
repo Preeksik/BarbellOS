@@ -1,10 +1,8 @@
-import { useState } from "react";
+import type { HealthSection } from "../../lib/nav";
 import { BandBento } from "./BandBento";
 import { RecoveryCard } from "./RecoveryCard";
 import { SyncStrip } from "./SyncStrip";
 import { WeightView } from "./WeightView";
-
-export type HealthSection = "band" | "weight";
 
 const SECTIONS: [HealthSection, string][] = [
   ["band", "Opaska i regeneracja"],
@@ -13,10 +11,15 @@ const SECTIONS: [HealthSection, string][] = [
 
 /**
  * Zdrowie (krok 2 przebudowy układu, 26.12.2026): dwa widoki zamiast sześciu kart pod sobą.
- * `initialSection` pozwala otworzyć od razu wagę, np. z „Dziś”. Widok jest stanem, nie adresem.
+ * Widok trzyma nawigacja (`lib/nav.ts`), bo „Dziś” otwiera od razu opaskę albo wagę.
  */
-export function HealthPage({ initialSection = "band" }: { initialSection?: HealthSection }) {
-  const [section, setSection] = useState(initialSection);
+export function HealthPage({
+  section,
+  onSection,
+}: {
+  section: HealthSection;
+  onSection: (section: HealthSection) => void;
+}) {
   return (
     <>
       <fieldset className="segmented hlth-switch">
@@ -27,7 +30,7 @@ export function HealthPage({ initialSection = "band" }: { initialSection?: Healt
               type="radio"
               name="health-section"
               checked={section === id}
-              onChange={() => setSection(id)}
+              onChange={() => onSection(id)}
             />
             {label}
           </label>

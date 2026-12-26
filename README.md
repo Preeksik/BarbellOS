@@ -5,11 +5,11 @@ Dieta, trening siłowy i regeneracja w jednej aplikacji na iPhone'a. Projekt pry
 **Stan: używana na co dzień.** Wszystkie sześć etapów z planu jest zrobionych (dieta, AI w diecie, mikroskładniki, trening, Coach, regeneracja), do tego ciemny wygląd pod ekran OLED i pomiar techniki z wideo. Aplikacja działa jako PWA zainstalowana na ekranie głównym, z backendem na Render i bazą na Neon.
 
 <p>
-  <img src="docs/img/dzis.png" alt="Dziś: regeneracja, trening dnia i jedzenie" width="180">
+  <img src="docs/img/dzis.png" alt="Dziś: regeneracja, masa ciała i trening dnia" width="180">
   <img src="docs/img/dieta.png" alt="Dieta: kalorie i makroskładniki dnia" width="180">
   <img src="docs/img/trening.png" alt="Trening: tydzień planu i sesja dnia" width="180">
   <img src="docs/img/coach.png" alt="Coach: fakty tygodnia" width="180">
-  <img src="docs/img/zdrowie.png" alt="Zdrowie: sen, HRV i tętno z ostatnich nocy" width="180">
+  <img src="docs/img/zdrowie.png" alt="Zdrowie: regeneracja, tętno, kroki, saturacja i kalorie z opaski" width="180">
 </p>
 
 <sub>Zrzuty pokazują dane demonstracyjne, nie prawdziwe dane właściciela.</sub>

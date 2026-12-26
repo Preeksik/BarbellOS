@@ -141,7 +141,7 @@ function Tile({
   children: ReactNode;
 }) {
   return (
-    <button type="button" className={`hlth-tile hlth-ink ${tone}`} aria-pressed={open} onClick={onPress}>
+    <button type="button" className={`hlth-tile ${tone}`} aria-pressed={open} onClick={onPress}>
       <span className="hlth-tilehead">
         <b>{name}</b>
         {when && <span>{when}</span>}

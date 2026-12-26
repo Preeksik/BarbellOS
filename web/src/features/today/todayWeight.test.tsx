@@ -4,7 +4,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import type { Weight, WeightEntry } from "../../lib/api";
 import { WEIGHT_KEY } from "../../lib/offline";
 import { watchDay } from "../../lib/useToday";
-import { Body } from "./TodayPage";
+import { WeighIn } from "./TodayPage";
 
 const TODAY = "2026-12-25";
 
@@ -16,7 +16,7 @@ function card(entries: WeightEntry[] | null, trend: number | null = null): strin
   }
   return renderToStaticMarkup(
     <QueryClientProvider client={client}>
-      <Body today={TODAY} onOpen={() => {}} />
+      <WeighIn today={TODAY} />
     </QueryClientProvider>,
   );
 }
@@ -29,11 +29,11 @@ const entry = (date: string, kg: number, source: WeightEntry["source"]): WeightE
 });
 
 describe("waga na „Dziś”", () => {
-  it("nowe konto bez pomiarów i kroków widzi kartę z polem", () => {
+  it("nowe konto bez pomiarów widzi kartę z polem", () => {
     const html = card([]);
     expect(html).toContain("Dzisiejsza waga (kg)");
     expect(html).toContain("Zapisz");
-    expect(html).not.toContain("today-body");
+    expect(html).not.toContain("Ostatnie ważenie");
   });
 
   it("bez dzisiejszego ważenia: pole i ostatnie ważenie", () => {

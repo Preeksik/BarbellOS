@@ -3,6 +3,7 @@ import css from "./styles.css?raw";
 import builderCss from "./styles/builder.css?raw";
 import healthCss from "./styles/health.css?raw";
 import shellCss from "./styles/shell.css?raw";
+import todayCss from "./styles/today.css?raw";
 import trainingCss from "./styles/training.css?raw";
 
 // Regresja z 26.11.2026: style treningu definiowały globalne `.plates` (rząd talerzy),
@@ -191,7 +192,7 @@ describe("style Zdrowia (krok 2 przebudowy, 26.12.2026)", () => {
     expect(rules).not.toMatch(/border-left\s*:/);
     const used = new Set([...rules.matchAll(/var\((--[\w-]+)/g)].map((m) => m[1]));
     const known = new Set([...css.matchAll(/(--[\w-]+):/g)].map((m) => m[1]));
-    expect([...used].filter((name) => !known.has(name) && name !== "--hlth-ink")).toEqual([]);
+    expect([...used].filter((name) => !known.has(name))).toEqual([]);
   });
 
   it("cele dotyku mają co najmniej 44 px, a siatka dwie równe kolumny", () => {
@@ -200,6 +201,49 @@ describe("style Zdrowia (krok 2 przebudowy, 26.12.2026)", () => {
       expect(Number(block?.match(/min-height:\s*(\d+)px/)?.[1]), target).toBeGreaterThanOrEqual(44);
     }
     expect(rules).toMatch(/\.hlth-bento\s*\{[^}]*grid-template-columns: repeat\(2, minmax\(0, 1fr\)\)/);
+  });
+});
+
+describe("style „Dziś” (krok 3 przebudowy, 26.12.2026)", () => {
+  const rules = todayCss.replace(/\/\*[\s\S]*?\*\//g, "");
+
+  it("mają własne klasy, których nie używa żaden ekran ani inny arkusz", () => {
+    const own = selectorClasses(todayCss);
+    expect(own.size).toBeGreaterThan(30);
+    // Wspólne z rozmysłem: karta, wiersz pola, błąd, pasek postępu i dwa kolory talerzy.
+    const allowed = new Set(["card", "row", "error", "bar", "p5", "p2_5"]);
+    expect([...own].filter((c) => !c.startsWith("today-") && !allowed.has(c))).toEqual([]);
+    const selectors = rules.split("}").flatMap((block) => block.split("{").at(-2)?.split(",") ?? []);
+    expect(selectors.map((s) => s.trim()).filter((s) => s && !s.includes(".today-"))).toEqual([]);
+    const elsewhere = new Set(
+      [css, trainingCss, builderCss, shellCss, healthCss].flatMap((s) => [...selectorClasses(s)]),
+    );
+    for (const [path, source] of Object.entries(sources)) {
+      if (path.includes("/features/today/")) continue;
+      for (const name of classNamesIn(source)) elsewhere.add(name);
+    }
+    expect([...own].filter((c) => c.startsWith("today-") && elsewhere.has(c))).toEqual([]);
+  });
+
+  it("biorą kolory tylko z tokenów i nie mają kolorowych krawędzi z lewej", () => {
+    expect(rules).not.toMatch(/#[0-9a-f]{3,8}\b/i);
+    expect(rules).not.toMatch(/rgba?\(|hsla?\(/);
+    expect(rules).not.toMatch(/border-left\s*:/);
+    const used = new Set([...rules.matchAll(/var\((--[\w-]+)/g)].map((m) => m[1]));
+    const known = new Set([...(css + trainingCss + todayCss).matchAll(/(--[\w-]+):/g)].map((m) => m[1]));
+    expect([...used].filter((name) => !known.has(name))).toEqual([]);
+  });
+
+  it("cele dotyku mają co najmniej 44 px, a kafelki dwie równe kolumny", () => {
+    for (const [sheet, target] of [
+      [rules, "button.today-tile"],
+      [rules, "button.today-tap"],
+      [css, ".segmented label"],
+    ]) {
+      const block = sheet.split("}").find((b) => b.split("{")[0].includes(target) && b.includes("min-height"));
+      expect(Number(block?.match(/min-height:\s*(\d+)px/)?.[1]), target).toBeGreaterThanOrEqual(44);
+    }
+    expect(rules).toMatch(/\.today-pair\s*\{[^}]*grid-template-columns: repeat\(2, minmax\(0, 1fr\)\)/);
   });
 });
 
@@ -248,17 +292,26 @@ describe.each(["dark", "light"] as const)("kontrast tekstu, motyw %s", (theme) =
     expect(pairs.filter(([, fg, bg]) => contrast(fg, bg) < 4.5).map(([name]) => name)).toEqual([]);
   });
 
-  it("Zdrowie: słowo stanu, nazwy kafelków i pomiar poza normą na poświacie", () => {
+  it("Zdrowie i „Dziś”: słowo stanu, nazwy kafelków i pomiar poza normą na poświacie", () => {
     const share = Math.max(parseFloat(t["--tone-glow"]), parseFloat(t["--tone-tint"])) / 100;
     const inks = { green: "--green", red: "--plate-red-text", blue: "--plate-blue-text", yellow: "--plate-yellow-text" };
     for (const [tone, ink] of Object.entries(inks)) {
-      expect(healthCss).toContain(`.hlth-ink.tone-${tone} {\n  --hlth-ink: var(${ink});`);
+      expect(css).toMatch(new RegExp(`\\.tone-${tone} \\{[^}]*--tone-ink: var\\(${ink}\\);`));
       const card = mix(c(tone === "green" ? "--green" : `--plate-${tone}`), c("--surface"), share);
       const well = mix(c("--bg"), card, 0.45);
       expect(contrast(c(ink), card), tone).toBeGreaterThanOrEqual(4.5);
+      expect(contrast(c("--warn"), card), `${tone}: poza normą na „Dziś”`).toBeGreaterThanOrEqual(4.5);
       expect(contrast(c("--warn"), well), `${tone}: poza normą`).toBeGreaterThanOrEqual(4.5);
       expect(contrast(c("--muted"), well), `${tone}: opis pomiaru`).toBeGreaterThanOrEqual(4.5);
     }
+  });
+
+  it("„Dziś”: nazwy makroskładników na karcie i nagłówek Coacha na poświacie", () => {
+    for (const ink of ["--plate-red-text", "--plate-blue-text", "--plate-yellow-text"]) {
+      expect(contrast(c(ink), c("--surface")), ink).toBeGreaterThanOrEqual(4.5);
+    }
+    const share = Math.max(parseFloat(t["--tone-glow"]), parseFloat(t["--tone-tint"])) / 100;
+    expect(contrast(c("--ai"), mix(c("--ai"), c("--surface"), share))).toBeGreaterThanOrEqual(4.5);
   });
 
   it("poświaty kart nie zabierają kontrastu tekstowi", () => {

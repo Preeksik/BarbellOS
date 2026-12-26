@@ -11,7 +11,7 @@ import { HeartChart } from "./HeartChart";
 /** Szczegóły kafelka: zawsze jeden panel naraz, w kolorze wybranego kafelka. */
 function Panel({ tone, title, children }: { tone: string; title: string; children: ReactNode }) {
   return (
-    <section className={`card hlth-panel hlth-ink ${tone}`}>
+    <section className={`card hlth-panel ${tone}`}>
       <h2>{title}</h2>
       {children}
     </section>
