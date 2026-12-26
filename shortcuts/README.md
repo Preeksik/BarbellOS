@@ -159,11 +159,11 @@ Automatyzację z OKOK powiel dla aplikacji **Zepp** (Jest zamknięta → Uruchom
 
 ## Opaska: tętno w ciągu dnia, saturacja, spalone kalorie
 
-Dają wykres tętna, tabelę w Zdrowiu i fakty dla Coacha. Każdy blok to znowu **Znajdź próbki** → **Pobierz zawartość URL** (skopiuj blok tętna spoczynkowego i zmień pola). Obowiązują te same dwie pułapki co wyżej: „Znajdź”, nie „Filtruj”, i kafelki sprawdzone przez **Pokaż czynność**. Tętno sprawdzone na iPhonie 26.12.2026. **Saturacja i kalorie jeszcze nie:** nazwy typów mogą się trochę różnić.
+Dają wykres tętna, tabelę w Zdrowiu i fakty dla Coacha. Każdy blok to znowu **Znajdź próbki** → **Pobierz zawartość URL** (skopiuj blok tętna spoczynkowego i zmień pola). Obowiązują te same dwie pułapki co wyżej: „Znajdź”, nie „Filtruj”, i kafelki sprawdzone przez **Pokaż czynność**. Wszystkie trzy działają na iPhonie od 26.12.2026. Nazwy typów są z aplikacji Zdrowie; w Skrótach mogą się trochę różnić.
 
 | | Tętno | Saturacja | Spalone kalorie |
 |---|---|---|---|
-| **Typ to** | Tętno (Heart Rate; nie „spoczynkowe”) | szukaj „tlen” albo „saturacja” (Oxygen Saturation) | Energia aktywna (Active Energy) |
+| **Typ to** | Tętno (Heart Rate; nie „spoczynkowe”) | Poziom tlenu we krwi (Oxygen Saturation) | Energia (aktywność), nie „spoczynek” (Active Energy) |
 | **Data początkowa** | ost. **2 dni** | ost. **7 dni** | ost. **8 dni** |
 | **Grupuj wg** | Brak | Brak | **Dzień** |
 | **Wypełnij brakujące** | wyłączone | wyłączone | wyłączone |
@@ -177,6 +177,7 @@ Dają wykres tętna, tabelę w Zdrowiu i fakty dla Coacha. Każdy blok to znowu 
 - **„Ta czynność próbuje udostępnić … rzeczy (Zdrowie), co nie jest dozwolone”:** iPhone blokuje wysyłanie wielu próbek naraz. Ustawienia → Aplikacje → Skróty → Zaawansowane → włącz udostępnianie dużych ilości danych. Przełącznik działa dla wszystkich skrótów, więc uważaj na skróty pobrane od obcych. Przy pytaniu o wysłanie danych na serwer wybierz „Zawsze pozwalaj”, inaczej automatyzacja będzie czekać na stuknięcie.
 - **Tętno:** próbek są tysiące, a serwer zapisuje średnie z 10 minut. Dlatego `received` jest dużo większe niż `inserted`. Gdy skrót działa długo albo się przerywa, zmień 2 dni na 1.
 - **`422` „Żadna wartość nie wygląda na tętno”** (albo na saturację): kafelek `values` wskazuje inną akcję, np. kroki.
+- **Tylko kalorie z Zepp:** w akcji „Znajdź próbki” dodaj filtr **Źródło** → **jest** → **Zepp** (dopasowanie do wszystkich warunków). Bez niego Zdrowie może dołożyć szacunek z iPhone'a. Pole `source` zostaje `health_day`. Kalorii spoczynkowych nie wysyłamy: zapotrzebowanie liczy aplikacja.
 - **Spalone kalorie** to szacunek opaski z dużym błędem. Są informacją i nie zmieniają celu kalorii.
 
 ## Inne typy
