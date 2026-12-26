@@ -184,6 +184,11 @@ export function TrainingPage() {
       <PlanSwitcher name={data.plan_name} onSwitched={resetView} onNewPlan={() => setBuilderOpen(true)} />
       <Segments name="training-view" label="Widok treningu" options={views} value={shown} onChange={setView} />
 
+      {/* Poza warunkiem tygodnia: gryf nie znika, gdy wybrany tydzień dopiero się wczytuje. */}
+      {shown === "session" && !general && (
+        <SeasonAxis season={data} selected={weekIndex} onPick={goWeek} compact />
+      )}
+
       {shown === "session" &&
         (week.data ? (
           <WeekView
@@ -390,18 +395,23 @@ function WeekAxis({
   );
 }
 
-/** Oś sezonu: gryf z krążkiem na każdy tydzień, w kolorze intensywności, jak w starym pliku. */
+/**
+ * Oś sezonu: gryf z krążkiem na każdy tydzień, w kolorze intensywności, jak w starym pliku.
+ * W Sesji (`compact`) niższy i prosto na tle, w Planie w karcie sezonu.
+ */
 function SeasonAxis({
   season,
   selected,
   onPick,
+  compact = false,
 }: {
   season: TrainingSeason;
   selected: number;
   onPick: (index: number) => void;
+  compact?: boolean;
 }) {
   return (
-    <div className="axis" role="group" aria-label="Tygodnie sezonu">
+    <div className={compact ? "axis sessaxis" : "axis"} role="group" aria-label="Tygodnie sezonu">
       <span className="sleeve" aria-hidden="true" />
       {season.weeks.map((w) => (
         <button

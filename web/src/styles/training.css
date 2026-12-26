@@ -859,7 +859,7 @@ button.donebtn.on {
   margin-top: 4px;
 }
 
-/* ---------- Plan: oś sezonu (gryf z krążkiem na każdy tydzień) i lista tygodni ---------- */
+/* ---------- Plan i Sesja: oś sezonu (gryf z krążkiem na każdy tydzień) i lista tygodni ---------- */
 
 .season {
   gap: 8px;
@@ -934,6 +934,37 @@ button.donebtn.on {
   font-size: 0.6rem;
   font-weight: 600;
   white-space: nowrap;
+}
+
+/* W Sesji (26.12.2026) prosto na tle i niżej, żeby nie spychać treningu w dół ekranu. */
+.axis.sessaxis {
+  height: 44px;
+  margin: 0 0 8px;
+}
+
+.axis.sessaxis button.plate {
+  height: calc(34px * var(--h, 1));
+}
+
+/* Obwódka wybranego nad sąsiednim krążkiem. */
+.axis.sessaxis button.plate.sel {
+  z-index: 1;
+}
+
+/* Biały krążek (rozładowanie) bez karty pod spodem zlewa się z jasnym tłem: cienki brzeg. */
+.axis.sessaxis button.p5:not(.sel) {
+  box-shadow: inset 0 0 0 1px var(--muted);
+}
+
+/* Krążki są wąskie, a lekkie też niskie: pole dotyku ma całą wysokość gryfu i odstęp obok. */
+.axis.sessaxis button.plate::before {
+  content: "";
+  position: absolute;
+  top: 50%;
+  right: -1px;
+  left: -1px;
+  height: 44px;
+  transform: translateY(-50%);
 }
 
 @media (prefers-reduced-motion: reduce) {
