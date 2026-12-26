@@ -12,6 +12,7 @@ import "@fontsource/barlow-condensed/600.css";
 import "@fontsource/barlow-condensed/700.css";
 import "./styles.css";
 import "./styles/shell.css";
+import "./styles/health.css";
 // Style Treningu osobno (14.12.2026), po wspólnych: przy równej szczegółowości wygrywają.
 import "./styles/training.css";
 import "./styles/builder.css";

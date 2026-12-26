@@ -43,9 +43,9 @@ export default defineConfig({
       },
     }),
   ],
-  // Testy czytają styles.css, shell.css, training.css i builder.css z styles/ jako tekst (src/styles.test.ts);
+  // Testy czytają styles.css oraz shell, health, training i builder.css z styles/ jako tekst (src/styles.test.ts);
   // domyślnie Vitest podaje pusty CSS.
-  test: { css: { include: [/styles\.css/, /styles[\\/](shell|training|builder)\.css/] } },
+  test: { css: { include: [/styles\.css/, /styles[\\/](shell|health|training|builder)\.css/] } },
   server: {
     // Lokalnie frontend (5173) woła backend (8000) pod tym samym adresem co w produkcji.
     proxy: { "/api": "http://localhost:8000" },

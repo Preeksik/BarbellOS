@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { DiaryDay, HealthRecovery, HealthTypeSummary, Targets, TrainingSeason } from "./api";
-import { eatenPill, leftPill, recoveryPill, syncText, weekPill } from "./shell";
+import { eatenPill, leftPill, recoveryPill, syncText, syncTone, weekPill } from "./shell";
 
 const diary = (kcal: number) => ({ totals: { kcal, protein_g: 0, carbs_g: 0, fat_g: 0 } }) as DiaryDay;
 const targets = (kcal: number | null) =>
@@ -53,5 +53,10 @@ describe("plakietki menu i nagłówka", () => {
     expect(syncText([row(at(25, 9))], "2026-12-26")).toBe("Dane: wczoraj o 9:05");
     expect(syncText([], "2026-12-26")).toBe("Jeszcze bez danych");
     expect(syncText(undefined, "2026-12-26")).toBe("Stan nieznany");
+    // Kropka: rano przed ważeniem ostatnie dane są wczorajsze i to jest w porządku.
+    expect(syncTone([row(at(25, 9))], "2026-12-26")).toBe("tone-ok");
+    expect(syncTone([row(at(24, 9)), row(null)], "2026-12-26")).toBe("tone-warn");
+    expect(syncTone([], "2026-12-26")).toBeUndefined();
+    expect(syncTone(undefined, "2026-12-26")).toBeUndefined();
   });
 });

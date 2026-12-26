@@ -1,6 +1,6 @@
 /** Plakietki w nagłówku i menu (26.12.2026): tylko wyświetlanie danych policzonych na serwerze. */
 import type { DiaryDay, HealthRecovery, HealthTypeSummary, RecoveryState, Targets, TrainingSeason } from "./api";
-import { dayLabel, toIsoDay } from "./diary";
+import { dayLabel, shiftDay, toIsoDay } from "./diary";
 import { progress, progressText } from "./targets";
 import { foodBars } from "./today";
 
@@ -49,12 +49,23 @@ export function leftPill(day: DiaryDay | undefined, targets: Targets | undefined
   return { text: progressText(progress(day.totals.kcal, goal, kinds.kcal), kinds.kcal, "kcal") };
 }
 
+function lastSync(rows: HealthTypeSummary[]): Date | null {
+  const times = rows.flatMap((r) => (r.last_received_at ? [new Date(r.last_received_at).getTime()] : []));
+  return times.length === 0 ? null : new Date(Math.max(...times));
+}
+
 /** Kiedy skrót ostatnio coś wysłał: „dziś o 8:12”. */
 export function syncText(rows: HealthTypeSummary[] | undefined, today: string): string {
   if (!rows) return "Stan nieznany";
-  const times = rows.flatMap((r) => (r.last_received_at ? [new Date(r.last_received_at).getTime()] : []));
-  if (times.length === 0) return "Jeszcze bez danych";
-  const last = new Date(Math.max(...times));
+  const last = lastSync(rows);
+  if (!last) return "Jeszcze bez danych";
   const clock = last.toLocaleTimeString("pl-PL", { hour: "numeric", minute: "2-digit" });
   return `Dane: ${dayLabel(toIsoDay(last), today).toLowerCase()} o ${clock}`;
+}
+
+/** Kropka przy synchronizacji: skrót działa co rano, więc żółta jest dopiero od przedwczoraj. */
+export function syncTone(rows: HealthTypeSummary[] | undefined, today: string): string | undefined {
+  const last = rows && lastSync(rows);
+  if (!last) return undefined;
+  return toIsoDay(last) >= shiftDay(today, -1) ? "tone-ok" : "tone-warn";
 }

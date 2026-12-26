@@ -1,7 +1,7 @@
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { type FormEvent, useState } from "react";
 import { type StartState, type Weight, type WeightStart, api } from "../../lib/api";
-import { dayLabel, toIsoDay } from "../../lib/diary";
+import { dayLabel } from "../../lib/diary";
 import { formatDecimal } from "../../lib/number";
 import {
   WEIGHT_KEY,
@@ -10,18 +10,21 @@ import {
   mutationKeys,
 } from "../../lib/offline";
 import { dayMonth } from "../../lib/training";
+import { useToday } from "../../lib/useToday";
 import { SOURCE_LABELS, kg, lastWeighing, parseWeight, signedKg } from "../../lib/weight";
+import { Figure } from "./Figure";
 import { MeetWeekCard } from "./MeetWeekCard";
 import { WeightChart } from "./WeightChart";
 
 /** Masa ciała i waga na start (30.11.2026). Wszystko liczy serwer. */
 export function WeightView() {
+  const today = useToday();
   const weight = useQuery({
     queryKey: WEIGHT_KEY,
-    queryFn: () => api.get<Weight>(`/api/weight?today=${toIsoDay(new Date())}`),
+    queryFn: () => api.get<Weight>(`/api/weight?today=${today}`),
   });
   const data = weight.data;
-  const last = data ? lastWeighing(data.entries, toIsoDay(new Date())) : null;
+  const last = data ? lastWeighing(data.entries, today) : null;
   if (!data) {
     return (
       <section className="card">
@@ -37,22 +40,22 @@ export function WeightView() {
   }
   return (
     <>
-      <section className="card">
+      <section className="card tone-blue">
         <h2>Masa ciała</h2>
         {data.trend_kg != null && (
-          <p className="wt-now">
-            <strong>{kg(data.trend_kg)} kg</strong>
-            <span className="muted">
-              trend z 7 dni
-              {data.rate_week != null && `, ${signedKg(data.rate_week)} kg na tydzień`}
+          <p className="hlth-trend">
+            <Figure text={`${kg(data.trend_kg)} kg`} />
+            <span>
+              {data.rate_week != null && <b>{signedKg(data.rate_week)} kg na tydzień</b>}
+              <span className="muted">trend z 7 dni</span>
             </span>
           </p>
         )}
-        {last && <p className="wt-last">{last}</p>}
-        <WeightForm data={data} />
+        {last && <p className="muted">{last}</p>}
         {data.entries.length > 1 && (
           <WeightChart entries={data.entries} limit={data.start?.limit_kg ?? null} />
         )}
+        <WeightForm data={data} />
         {data.entries.length > 0 && <Entries data={data} />}
       </section>
       {data.start && <StartWeight start={data.start} rate={data.rate_week} />}
@@ -62,8 +65,10 @@ export function WeightView() {
 }
 
 function WeightForm({ data }: { data: Weight }) {
-  const today = toIsoDay(new Date());
-  const [date, setDate] = useState(today);
+  const today = useToday();
+  // Bez wyboru formularz idzie za dzisiejszym dniem, także po północy.
+  const [picked, setPicked] = useState<string | null>(null);
+  const date = picked ?? today;
   const [text, setText] = useState<string | null>(null);
   const put = useMutation<void, Error, WeightPutInput>({ mutationKey: mutationKeys.weightPut });
   const saved = data.entries.find((e) => e.date === date && e.source === "manual");
@@ -89,7 +94,7 @@ function WeightForm({ data }: { data: Weight }) {
             max={today}
             required
             onChange={(e) => {
-              setDate(e.target.value);
+              setPicked(e.target.value);
               setText(null);
             }}
           />
@@ -116,7 +121,7 @@ function Entries({ data }: { data: Weight }) {
   const remove = useMutation<void, Error, WeightDeleteInput>({
     mutationKey: mutationKeys.weightDelete,
   });
-  const today = toIsoDay(new Date());
+  const today = useToday();
   const latest = [...data.entries].reverse().slice(0, 30);
   return (
     <details>

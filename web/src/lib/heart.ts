@@ -1,5 +1,5 @@
 /** Tętno i dane z opaski (26.12.2026): tylko wyświetlanie, liczy serwer (`core/vitals.py`). */
-import type { HealthTypeSummary, HeartPoint, VitalsDay } from "./api";
+import type { HealthTypeSummary, HeartPoint } from "./api";
 
 /** Dłuższa przerwa w pomiarze (opaska zdjęta, ładowanie) przerywa linię na wykresie. */
 const GAP_MIN = 30;
@@ -27,11 +27,6 @@ export function heartScale(points: HeartPoint[]): { lo: number; hi: number; step
   const step = max - min > 100 ? 40 : 20;
   const lo = Math.floor(min / step) * step;
   return { lo, hi: Math.max(Math.ceil(max / step) * step, lo + step), step };
-}
-
-/** Ostatni dzień z tętnem, żeby karta nie otwierała się na pustym wykresie. */
-export function lastHeartDay(days: VitalsDay[]): string | null {
-  return days.filter((d) => d.heart_avg != null).at(-1)?.date ?? null;
 }
 
 const UNITS: Record<string, string> = { "count/min": "/min", count: "", "%": "%" };

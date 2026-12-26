@@ -2373,25 +2373,6 @@ label.dish-check {
 
 /* ---------- waga na start (30.11.2026) ---------- */
 
-.wt-now {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: baseline;
-  gap: 4px 12px;
-}
-
-.wt-now strong {
-  font-family: var(--font-display);
-  font-size: 2.5rem;
-  font-weight: 600;
-  line-height: 1;
-}
-
-/* Ostatnie ważenie pod trendem (07.12.2026): ciaśniej, bo należy do liczby nad nim. */
-.wt-last {
-  margin: -8px 0 0;
-}
-
 .wt-form {
   display: flex;
   flex-direction: column;
@@ -2410,9 +2391,10 @@ label.dish-check {
   font-size: 10px;
 }
 
+/* Na karcie z poświatą linia ma jej kolor (Zdrowie: waga niebieska, tętno czerwone). */
 .wt-chart polyline {
   fill: none;
-  stroke: var(--text);
+  stroke: var(--tone, var(--text));
   stroke-width: 2;
   stroke-linejoin: round;
 }
@@ -2432,60 +2414,6 @@ label.dish-check {
 
 .wt-chart .wt-cross {
   stroke: var(--text);
-}
-
-/* Tętno z opaski (26.12.2026): ten sam wykres co waga, linia cieńsza, bo punktów jest do 144. */
-.heart-chart polyline {
-  stroke-width: 1.5;
-}
-
-.wt-chart .heart-dot {
-  fill: var(--text);
-  stroke: var(--surface);
-  stroke-width: 2;
-}
-
-.heart-nav {
-  margin-bottom: 0;
-}
-
-.heart-stats {
-  display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 8px;
-  margin: 0;
-}
-
-.heart-stats dt {
-  color: var(--muted);
-  font-size: 0.9rem;
-}
-
-.heart-stats dd {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: baseline;
-  gap: 0 6px;
-  margin: 0;
-}
-
-.heart-stats strong {
-  font-family: var(--font-display);
-  font-size: 1.75rem;
-  font-weight: 600;
-  line-height: 1.1;
-}
-
-.band-table th:last-child {
-  text-align: right;
-}
-
-.band-table .muted {
-  white-space: nowrap;
-}
-
-.heart-empty {
-  min-height: 120px;
 }
 
 .wt-status {
@@ -2554,45 +2482,6 @@ label.wt-item {
   float: left;
   width: 100%;
   font-weight: 600;
-}
-
-/* Regeneracja (06.12.2026): stan na rano. Od 07.12.2026 kolor stanu tylko w słowie stanu,
-   ze świeceniem jak paski (pasek z lewej źle wyglądał na zaokrąglonej karcie). */
-.recovery-state {
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-  margin: 0;
-}
-
-.recovery-state strong {
-  font-family: var(--font-display);
-  font-size: 2rem;
-  font-weight: 600;
-  line-height: 1;
-  text-shadow: 0 0 calc(var(--glow) * 1.6) color-mix(in srgb, currentColor 45%, transparent);
-}
-
-.recovery-green .recovery-state strong {
-  color: var(--ok);
-}
-
-.recovery-yellow .recovery-state strong,
-.recovery-signals .recovery-flag {
-  color: var(--warn);
-}
-
-.recovery td {
-  white-space: nowrap;
-}
-
-.recovery-signals .recovery-flag {
-  display: block;
-  font-size: 0.85rem;
-}
-
-.recovery-red .recovery-state strong {
-  color: var(--error);
 }
 
 /* Zakładka „Dziś” (07.12.2026), wygląd OLED: całe karty stukalne z „›”, mini-wskaźniki. */

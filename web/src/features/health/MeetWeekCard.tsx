@@ -1,7 +1,6 @@
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { type FormEvent, useState } from "react";
 import { type MeetField, type MeetPlanDay, type MeetWeek, api } from "../../lib/api";
-import { toIsoDay } from "../../lib/diary";
 import { INVALID, formatDecimal, parseDecimal } from "../../lib/number";
 import {
   MEET_WEEK_KEY,
@@ -10,6 +9,7 @@ import {
   mutationKeys,
 } from "../../lib/offline";
 import { dayMonth } from "../../lib/training";
+import { useToday } from "../../lib/useToday";
 import { kg, signedKg } from "../../lib/weight";
 
 const FIELDS: MeetField[] = ["food", "sodium", "fluids", "after"];
@@ -63,7 +63,7 @@ function PlanDay({ day }: { day: MeetPlanDay }) {
   const check = useMutation<void, Error, MeetWeekCheckInput>({
     mutationKey: mutationKeys.meetWeekCheck,
   });
-  const today = toIsoDay(new Date()) === day.date;
+  const today = useToday() === day.date;
   return (
     <section className={`wt-day${today ? " today" : ""}`}>
       <h3>

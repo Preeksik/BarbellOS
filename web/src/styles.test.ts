@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import css from "./styles.css?raw";
 import builderCss from "./styles/builder.css?raw";
+import healthCss from "./styles/health.css?raw";
 import shellCss from "./styles/shell.css?raw";
 import trainingCss from "./styles/training.css?raw";
 
@@ -164,6 +165,44 @@ describe("style powłoki: nagłówek, menu, kapsuła (26.12.2026)", () => {
   });
 });
 
+describe("style Zdrowia (krok 2 przebudowy, 26.12.2026)", () => {
+  const rules = healthCss.replace(/\/\*[\s\S]*?\*\//g, "");
+
+  it("mają własne klasy, których nie używa żaden ekran ani inny arkusz", () => {
+    const own = selectorClasses(healthCss);
+    expect(own.size).toBeGreaterThan(25);
+    // Wspólne z rozmysłem: karta, przycisk i klasy koloru, zawsze z klasą `hlth-` obok.
+    const allowed = new Set(["card", "button", "tone-ok", "tone-green", "tone-red", "tone-blue", "tone-yellow"]);
+    expect([...own].filter((c) => !c.startsWith("hlth-") && !allowed.has(c))).toEqual([]);
+    const selectors = rules.split("}").flatMap((block) => block.split("{").at(-2)?.split(",") ?? []);
+    const loose = selectors.map((s) => s.trim()).filter((s) => s && !s.startsWith("@") && !s.includes(".hlth-"));
+    expect(loose).toEqual([]);
+    const elsewhere = new Set([css, trainingCss, builderCss, shellCss].flatMap((s) => [...selectorClasses(s)]));
+    for (const [path, source] of Object.entries(sources)) {
+      if (path.includes("/features/health/")) continue;
+      for (const name of classNamesIn(source)) elsewhere.add(name);
+    }
+    expect([...own].filter((c) => c.startsWith("hlth-") && elsewhere.has(c))).toEqual([]);
+  });
+
+  it("biorą kolory tylko z tokenów i nie mają kolorowych krawędzi z lewej", () => {
+    expect(rules).not.toMatch(/#[0-9a-f]{3,8}\b/i);
+    expect(rules).not.toMatch(/rgba?\(|hsla?\(/);
+    expect(rules).not.toMatch(/border-left\s*:/);
+    const used = new Set([...rules.matchAll(/var\((--[\w-]+)/g)].map((m) => m[1]));
+    const known = new Set([...css.matchAll(/(--[\w-]+):/g)].map((m) => m[1]));
+    expect([...used].filter((name) => !known.has(name) && name !== "--hlth-ink")).toEqual([]);
+  });
+
+  it("cele dotyku mają co najmniej 44 px, a siatka dwie równe kolumny", () => {
+    for (const target of [".hlth-switch label", ".hlth-syncbar .button", "button.hlth-tile"]) {
+      const block = rules.split("}").find((b) => b.split("{")[0].includes(target) && b.includes("min-height"));
+      expect(Number(block?.match(/min-height:\s*(\d+)px/)?.[1]), target).toBeGreaterThanOrEqual(44);
+    }
+    expect(rules).toMatch(/\.hlth-bento\s*\{[^}]*grid-template-columns: repeat\(2, minmax\(0, 1fr\)\)/);
+  });
+});
+
 // ---------- kontrast ----------
 
 type Rgb = [number, number, number];
@@ -207,6 +246,19 @@ describe.each(["dark", "light"] as const)("kontrast tekstu, motyw %s", (theme) =
       ["stan przy aktywnej pozycji", c("--link"), c("--surface-2")],
     ];
     expect(pairs.filter(([, fg, bg]) => contrast(fg, bg) < 4.5).map(([name]) => name)).toEqual([]);
+  });
+
+  it("Zdrowie: słowo stanu, nazwy kafelków i pomiar poza normą na poświacie", () => {
+    const share = Math.max(parseFloat(t["--tone-glow"]), parseFloat(t["--tone-tint"])) / 100;
+    const inks = { green: "--green", red: "--plate-red-text", blue: "--plate-blue-text", yellow: "--plate-yellow-text" };
+    for (const [tone, ink] of Object.entries(inks)) {
+      expect(healthCss).toContain(`.hlth-ink.tone-${tone} {\n  --hlth-ink: var(${ink});`);
+      const card = mix(c(tone === "green" ? "--green" : `--plate-${tone}`), c("--surface"), share);
+      const well = mix(c("--bg"), card, 0.45);
+      expect(contrast(c(ink), card), tone).toBeGreaterThanOrEqual(4.5);
+      expect(contrast(c("--warn"), well), `${tone}: poza normą`).toBeGreaterThanOrEqual(4.5);
+      expect(contrast(c("--muted"), well), `${tone}: opis pomiaru`).toBeGreaterThanOrEqual(4.5);
+    }
   });
 
   it("poświaty kart nie zabierają kontrastu tekstowi", () => {

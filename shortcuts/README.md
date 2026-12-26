@@ -71,9 +71,9 @@ Gdyby „Grupuj wg: Dzień” nie zadziałało: ustaw Brak i wpisz `source` = `i
 
 Uruchom skrót przyciskiem ▶. Przy pierwszym razie iPhone zapyta o dostęp do Zdrowia (masa ciała, kroki) i do adresu serwera: zezwól. Potem w BarbellOS → **Zdrowie**:
 
-- **Masa ciała**: pomiary z OKOK z dopiskiem „Apple Zdrowie” w tabeli „Pomiary”.
-- **Kroki**: liczby z ostatnich dni. Porównaj jeden dzień z aplikacją Zdrowie.
-- **Dane z Apple Health**: kiedy co dotarło.
+- **Masa ciała**: pomiary z OKOK z dopiskiem „Apple Zdrowie” w tabeli „Pomiary” (widok „Waga i start”).
+- **Kroki**: kafelek i liczby z ostatnich dni. Porównaj jeden dzień z aplikacją Zdrowie.
+- **Dane z Apple Health**: kiedy co dotarło (rozwiń pasek „Dane: …” na górze).
 
 Wysyłka jest bezpieczna do powtarzania: te same dni wysłane drugi raz niczego nie dublują, a dzisiejsze kroki się aktualizują.
 
@@ -91,7 +91,7 @@ Sprawdzenie: otwórz OKOK, wyjdź na ekran główny, a w BarbellOS → Zdrowie �
 
 Czyli: ważysz się rano, zamykasz aplikację wagi, dane same idą na serwer. Stała godzina nie działa, bo przy zablokowanym telefonie dane zdrowotne są zaszyfrowane i skrót kończy się błędem. Gdy dotrze opaska, dodaj tę samą automatyzację dla aplikacji **Zepp**.
 
-Zapasowo skrót uruchamia przycisk „Uruchom skrót” na ekranie Zdrowie w BarbellOS.
+Zapasowo skrót uruchamia „↻ Skrót” na górze ekranu Zdrowie albo na dole menu ☰ w BarbellOS.
 
 ## Jeśli coś nie działa
 
@@ -153,13 +153,13 @@ Z tych danych liczy się karta „Regeneracja” na ekranie Zdrowie. Najpierw w 
 
 Przy każdym bloku sprawdź przez **Pokaż czynność**, że `values`, `starts` (i przy śnie `ends`) wskazują jego własną akcję „Znajdź”. Zła akcja daje `422` z „Liczba dat różni się od liczby wartości”.
 
-Sen przychodzi jako fazy (np. „Sen podstawowy”, „Głęboki”, „REM”, „Przebudzenie”, „W łóżku”). Serwer liczy tylko fazy snu, bez „W łóżku” i przebudzeń. Karta „Dane z Apple Health” pokazuje ostatnią fazę w kolumnie „Ostatnia”; liczba zamiast nazwy fazy znaczy, że kafelki wskazują inną akcję (np. kroki). Jeśli sen w „Regeneracji” wychodzi zerowy albo dużo krótszy niż w Zdrowiu, wyślij zrzut tej karty.
+Sen przychodzi jako fazy (np. „Sen podstawowy”, „Głęboki”, „REM”, „Przebudzenie”, „W łóżku”). Serwer liczy tylko fazy snu, bez „W łóżku” i przebudzeń. Tabela „Dane z Apple Health” (pasek na górze Zdrowia) pokazuje ostatnią fazę w kolumnie „Ostatnia”; liczba zamiast nazwy fazy znaczy, że kafelki wskazują inną akcję (np. kroki). Jeśli sen w „Regeneracji” wychodzi zerowy albo dużo krótszy niż w Zdrowiu, wyślij zrzut tej karty.
 
 Automatyzację z OKOK powiel dla aplikacji **Zepp** (Jest zamknięta → Uruchom natychmiast → BarbellOS Sync): rano otwierasz Zepp, opaska synchronizuje noc, zamykasz, dane idą na serwer.
 
 ## Opaska: tętno w ciągu dnia, saturacja, spalone kalorie
 
-Dają wykres tętna, tabelę w Zdrowiu i fakty dla Coacha. Każdy blok to znowu **Znajdź próbki** → **Pobierz zawartość URL** (skopiuj blok tętna spoczynkowego i zmień pola). Obowiązują te same dwie pułapki co wyżej: „Znajdź”, nie „Filtruj”, i kafelki sprawdzone przez **Pokaż czynność**. Wszystkie trzy działają na iPhonie od 26.12.2026. Nazwy typów są z aplikacji Zdrowie; w Skrótach mogą się trochę różnić.
+Dają wykres tętna, kafelki w Zdrowiu i fakty dla Coacha. Każdy blok to znowu **Znajdź próbki** → **Pobierz zawartość URL** (skopiuj blok tętna spoczynkowego i zmień pola). Obowiązują te same dwie pułapki co wyżej: „Znajdź”, nie „Filtruj”, i kafelki sprawdzone przez **Pokaż czynność**. Wszystkie trzy działają na iPhonie od 26.12.2026. Nazwy typów są z aplikacji Zdrowie; w Skrótach mogą się trochę różnić.
 
 | | Tętno | Saturacja | Spalone kalorie |
 |---|---|---|---|

@@ -1,6 +1,8 @@
-# BarbellOS — dokumentacja techniczna v0.67
+# BarbellOS — dokumentacja techniczna v0.68
 
 Stan: 26.12.2026.
+
+Zmiany w v0.68: nowe Zdrowie, krok 2 z 3 przebudowy układu (6.7): dwa widoki „Opaska i regeneracja” i „Waga i start”, pasek synchronizacji zamiast karty na dole, regeneracja z poświatą w kolorze stanu, kafelki Tętno, Kroki, Saturacja i Aktywne z jednym panelem szczegółów. Zdrowie zmienia dzień po północy tak jak „Dziś”. Bez zmian w API i bazie.
 
 Zmiany w v0.67: nowa nawigacja, krok 1 z 3 przebudowy układu (2.1, 3.5, 6.5): zamiast dolnego paska z pięcioma zakładkami jest menu boczne `☰` z sekcjami i ich stanem oraz pływająca kapsuła „Dziś · Trening · Dieta”. Nagłówek pokazuje tytuł sekcji ze stanem i Profil z planem konta. Klasy poświat `.tone-*` pod kroki 2 (Zdrowie) i 3 („Dziś”, Profil). Bez zmian w API i bazie.
 
@@ -182,13 +184,13 @@ Wybrany z trzech makiet (Kreda 2.0, OLED Pitch Black, Warm Matte) jako następca
 
 - **Kolory.** Ciemny: czysta czerń `#000` pod ekran OLED (piksele wyłączone), karty `#141619`, przyciski i pola `#202328` / `#1c1f23`, tekst `#f5f5f2` (magnezja), opisy `#8e949a`. Główny przycisk jest kredowobiały z czarnym tekstem. Jasny motyw zostaje (tło `#f1f1ec`, białe karty, przycisk grafitowy), z nowymi kształtami, ale bez świecenia.
 - **Kształty.** Karty z zaokrągleniem 20 px, bez obrysu; przyciski i pola 12 px. Zwykły przycisk jest tonalny (wypełniony, bez ramki), pola tekstowe bez ramki w ciemnym motywie. Drugorzędne akcje („Zmień cele”, „Zapisz jako danie”) są jaśniejszym tekstem bez podkreślenia. Przełącznik widoków (np. Dzień / Tydzień / Suplementy) wygląda jak w iOS: wybrana część jaśniejsza w ciemnej rynience.
-- **Paski postępu.** Cienkie (4 px), wypełnienie świeci w swoim kolorze (`--glow`; w jasnym motywie 0). Stan regeneracji ma kolor tylko w słowie stanu, też ze świeceniem.
+- **Paski postępu.** Cienkie (4 px), wypełnienie świeci w swoim kolorze (`--glow`; w jasnym motywie 0). Stan regeneracji ma na „Dziś” kolor tylko w słowie stanu, też ze świeceniem, a w Zdrowiu także w poświacie karty.
 - **Nawigacja** (od 26.12.2026, `web/src/features/shell/`, style w `web/src/styles/shell.css`; wcześniej pięć zakładek na dole). Sekcja, dodawanie jedzenia i otwarte menu są jednym stanem (`lib/nav.ts`), nigdy adresem ani wpisem w historii (zasada 11).
   - **Nagłówek:** `☰`, tytuł sekcji i pigułka stanu: w Treningu nazwa planu, w Diecie „zostało … kcal” oglądanego dnia, w Zdrowiu stan regeneracji. Po prawej „niewysłane: N” (zastępuje wtedy pigułkę, bo na wąskim ekranie oba się nie mieszczą) i Profil jako plan konta (`Pro` żółty, `Free`), a bez logowania ikona.
   - **Menu boczne** (296 px, najwyżej 84% szerokości): konto i plan treningowy, „Codzienne” (Dziś, Trening z numerem tygodnia, Dieta z kaloriami dnia), „Analiza i ciało” (Zdrowie i opaska ze stanem regeneracji, Coach AI), „System” (Profil i ustawienia z trendem masy ciała), na dole kiedy przyszły dane z Apple Health i „↻ Skrót”. Zamykają je tło, ✕, Escape, wybór sekcji i przesunięcie w lewo; otwiera też przesunięcie od lewej krawędzi (do 20 px). Otwarte menu blokuje resztę ekranu (`inert`), a po zamknięciu fokus wraca na `☰`.
   - **Kapsuła** pływa 10 px nad dolną strefą iPhone'a i ma tylko ekrany używane codziennie: Dziś, Trening, Dieta. Aktywny jest kredowy; w Zdrowiu, Coachu i Profilu żaden nie jest aktywny. Dolny odstęp treści (`--main-end`) jest większy o jej wysokość, a przyciski kroku kreatora planu stoją nad nią.
   - **Dane plakietek** (`useShellData.ts`) mają te same klucze co ekrany. Nagłówek i zamknięte menu tylko czytają pamięć telefonu; otwarte menu dociąga to, co starsze niż 30 s. W menu czerwony stan regeneracji to krótko „Odpocznij”, na karcie nadal „Lżejszy dzień”.
-- **Poświaty kart** (`.tone-green`, `.tone-red`, `.tone-blue`, `.tone-yellow`, `.tone-ai`, od 26.12.2026): kolor w prawym górnym rogu karty, w jasnym motywie delikatne równe zabarwienie. Siła jest w tokenach `--tone-glow` i `--tone-tint`; test pilnuje kontrastu opisów na takiej karcie.
+- **Poświaty kart** (`.tone-green`, `.tone-red`, `.tone-blue`, `.tone-yellow`, `.tone-ai`, od 26.12.2026): kolor w prawym górnym rogu karty, w jasnym motywie delikatne równe zabarwienie. Siła jest w tokenach `--tone-glow` i `--tone-tint`; test pilnuje kontrastu opisów na takiej karcie. Zdrowie (6.7): stan regeneracji, wybrany kafelek z panelem i masa ciała; linia wykresu na takiej karcie ma jej kolor.
 - **Kolor ma znaczenie.** Zielony (talerz 10 kg, `--green`) to akcja: przyciski „+ Dodaj”, powrót, „Dodaj własny”. Fiolet (`--ai`) to wszystko z AI: kafelki zdjęcia i opisu, znaczek „szacunek AI”, „Oszacuj (AI)”. Niebieski przy skanie kodu. Nowy kolor dochodzi tylko z nowym znaczeniem.
 - **Talerze.** Kolory makroskładników pochodzą z talerzy trójbojowych: białko czerwony (25 kg), węglowodany niebieski (20 kg), tłuszcz żółty (15 kg). Kolor nigdy nie jest jedyną informacją: obok paska zawsze stoi liczba.
 - **Typografia.** Barlow Condensed do liczb i nagłówków, Barlow do tekstu. Fonty są w paczce aplikacji (`@fontsource`), więc działają bez sieci i nie odpytują Google.
@@ -840,7 +842,7 @@ Deterministyczny, w `core/readiness.py`: długość snu względem średniej z 14
 - Sen to suma odcinków snu (fazy „podstawowy”, „głęboki”, REM, „sen”, po polsku albo po angielsku, albo kody 1 i 3–5 z HealthKit). „W łóżku” i przebudzenia się nie liczą. Nakładające się odcinki liczą się raz. Przy kilku urządzeniach noc bierze to, które zapisało najdłuższy sen. Sam iPhone zapisuje tylko „w łóżku”, więc bez opaski snu nie ma.
 - HRV (średnia z nocy) i tętno spoczynkowe (średnia z dnia kalendarzowego) biorą jedno źródło, to z największą liczbą próbek, bo urządzenia mierzą HRV różnie i mieszanie psułoby średnią.
 - Stany: `collecting` (mniej niż 14 nocy z pomiarem), `no_data` (średnie są, brak pomiaru z ostatniej nocy), `green`, `yellow` (jeden sygnał), `red` (dwa i więcej). Zdanie przy stanie i wartości „ta noc / zwykle” składa serwer.
-- Ekran Zdrowie zaczyna się kartą „Regeneracja”: stan, sygnały z oznaczeniem „odbiega od normy” i tabela 7 ostatnich nocy. Przed pierwszymi danymi z opaski karta ma jedną linijkę.
+- Ekran: karta „Regeneracja” w Zdrowiu (6.7).
 
 ### 6.4 Trend wagi i bilans energii
 
@@ -873,8 +875,26 @@ Liczy `core/vitals.py`, próbki czyta `services/health_vitals.py`. Dane wysyła 
 - **Energia aktywna:** suma dnia jak przy krokach (gotowa suma ze Zdrowia, `source = health_day`, ma pierwszeństwo), kJ są przeliczane na kcal. Dzień z zerem to brak pomiaru. To szacunek z dużym błędem: nie wchodzi do zapotrzebowania ani celu kalorii (6.4), a karta i fakt Coacha mówią to wprost.
 - Dzień ma dane z jednego źródła, tego z największą liczbą próbek (jak HRV w 6.3), według zegara użytkownika.
 - **API:** `GET /api/health/heart-rate/{data}` (punkty co 10 minut, średnie godzin, średnia, najniższe i najwyższe z godziną) i `GET /api/health/vitals?today=` (ostatnie 7 dni).
-- **Ekran Zdrowie**, pod masą ciała: karta „Tętno” z wykresem doby i strzałkami ‹ ›, która otwiera się na ostatnim dniu z pomiarem. Przerwa w pomiarze dłuższa niż 30 minut przerywa linię. Stuknięcie pokazuje godzinę i wartość, a „Godzina po godzinie” to te same dane w tabeli. Pod nią „Saturacja i spalone kalorie” dzień po dniu. Bez danych z opaski jest jedna linijka.
+- **Ekran:** kafelki i panele w Zdrowiu (6.7).
 - Aplikacja nie ocenia tych liczb: nie ma dla nich norm i nie jest wyrobem medycznym.
+
+### 6.7 Ekran Zdrowie (od 26.12.2026)
+
+Komponenty w `web/src/features/health/`, style w `web/src/styles/health.css` (klasy `hlth-`), wybór dnia i panelu oraz kształt mini-wykresów w `lib/bento.ts`. Wszystkie liczby przychodzą z istniejących endpointów, a dzień ekranu pilnuje `lib/useToday.ts` (6.5). Na górze jest przełącznik dwóch widoków. Widok jest stanem, nie adresem (zasada 11); `initialSection` w `HealthPage` pozwala otworzyć od razu wagę.
+
+**„Opaska i regeneracja”** (domyślny):
+
+- **Pasek synchronizacji:** kropka, kiedy skrót ostatnio coś przysłał, i „↻ Skrót”. Kropka jest zielona, gdy dane są z dziś albo wczoraj, żółta, gdy starsze, a szara bez danych. Tabela „Dane z Apple Health” (typ, liczba próbek, ostatnia wartość) i „Odśwież” są po rozwinięciu.
+- **Regeneracja** (6.3): stan, zdanie z serwera i poświata w kolorze stanu; „Zbieram dane” i „Brak pomiarów” są bez koloru. Plakietka obok to „2/3 w normie” (tylko pomiary, które mają już średnią do porównania) albo „5 / 14 nocy” przy zbieraniu. Pod spodem Sen, HRV i Tętno z tej nocy ze „zwykle …”; pomiar poza normą jest żółty i podpisany „odbiega od normy”. „Ostatnie noce” (7) są zwinięte. Przed pierwszymi danymi z opaski karta ma jedno zdanie.
+- **Kafelki 2×2:** Tętno (średnia, najwyższe, linia doby), Kroki (dzień, średnia z 28 dni, słupki tygodnia), Saturacja (średnia, najniższa i pasek od najniższej do średniej na podziałce 80–100%), Aktywne (kcal i słupki tygodnia). Każdy pokazuje ostatni dzień z pomiarem i mówi, który to dzień. Brak danych to „–”, nigdy zero.
+- **Jeden panel** pod kafelkami, w kolorze wybranego. Na początku otwarty jest pierwszy kafelek z danymi; ponowne stuknięcie go zwija.
+  - Tętno: strzałki ‹ ›, średnio, najniżej i najwyżej z godziną, wykres doby (przerwa dłuższa niż 30 minut przerywa linię, stuknięcie pokazuje godzinę i wartość) i zwinięte „Godzina po godzinie”.
+  - Kroki: średnia, która liczy się do planu kalorii (4.10), i 7 dni.
+  - Saturacja: średnia i najniższa z 7 dni.
+  - Aktywne: 7 dni i zdanie, że to szacunek, który nie zmienia celu kalorii.
+- Bez żadnych danych zamiast panelu jest zdanie o skrócie „BarbellOS Sync”.
+
+**„Waga i start”** (7.4): „Masa ciała” z niebieską poświatą, dużym trendem z 7 dni i tempem, wykresem, formularzem i zwiniętymi pomiarami, a gdy plan ma zawody, także „Waga na start” i „Tydzień startowy”.
 
 ## 7. Warstwa AI
 
@@ -985,7 +1005,7 @@ Zakładka „Coach” ma dwa zakresy: dzień i tydzień (7 dni do wybranej daty 
 
 ### 7.4 Waga na start (od 30.11.2026)
 
-Zakładka „Zdrowie”, logika w `core/meet_weight.py`, pomiary w `services/weights.py`.
+Zdrowie → „Waga i start” (6.7), logika w `core/meet_weight.py`, pomiary w `services/weights.py`.
 
 - **Pomiar:** jeden na dzień. Poranny wpis ręczny (`PUT /api/weight/{data}`, działa bez sieci) ma pierwszeństwo przed Apple Zdrowie (średnia z dnia), a ono przed wagą wpisaną przy treningu. Usunięcie wpisu ręcznego przywraca pomiar z niższego źródła. Dzisiejszą wagę można wpisać i zmienić też na „Dziś” (6.5); inne dni i usuwanie są w Zdrowiu.
 - **Trend i tempo:** średnia z 7 dni; tempo z ok. 14 dni (od 10 do 21) przy co najmniej 4 pomiarach. Pomiar starszy niż 7 dni nie jest trendem. Duża liczba na górze karty to trend, a pod nią „Ostatnie ważenie: dziś, 78,5 kg” (od 07.12.2026), żeby pojedynczy skok wody nie mylił się z trendem.

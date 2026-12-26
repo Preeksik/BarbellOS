@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
-import type { HealthTypeSummary, VitalsDay } from "./api";
-import { clock, heartScale, heartSegments, lastHeartDay, sampleText } from "./heart";
+import type { HealthTypeSummary } from "./api";
+import { clock, heartScale, heartSegments, sampleText } from "./heart";
 
 const p = (minute: number, bpm = 60) => ({ minute, bpm });
 
@@ -19,14 +19,6 @@ describe("tętno", () => {
     expect(heartScale([p(0, 48), p(10, 121)])).toEqual({ lo: 40, hi: 140, step: 20 });
     expect(heartScale([p(0, 45), p(10, 170)])).toEqual({ lo: 40, hi: 200, step: 40 });
     expect(heartScale([p(0, 60)])).toEqual({ lo: 60, hi: 80, step: 20 });
-  });
-
-  it("karta otwiera się na ostatnim dniu z pomiarem", () => {
-    const day = (date: string, heart_avg: number | null) => ({ date, heart_avg }) as VitalsDay;
-    expect(lastHeartDay([day("2026-12-24", 60), day("2026-12-25", 61), day("2026-12-26", null)])).toBe(
-      "2026-12-25",
-    );
-    expect(lastHeartDay([day("2026-12-26", null)])).toBeNull();
   });
 });
 

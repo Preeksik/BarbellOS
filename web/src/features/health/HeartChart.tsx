@@ -25,7 +25,7 @@ export function HeartChart({ points }: { points: HeartPoint[] }) {
   }
 
   return (
-    <div className="wt-chart heart-chart">
+    <div className="wt-chart hlth-heart">
       <svg
         viewBox={`0 0 ${W} ${H}`}
         role="img"
@@ -56,10 +56,16 @@ export function HeartChart({ points }: { points: HeartPoint[] }) {
         ))}
         {heartSegments(points).map((s) =>
           s.length > 1 ? (
-            <polyline
-              key={s[0].minute}
-              points={s.map((p) => `${X(p.minute)},${Y(p.bpm)}`).join(" ")}
-            />
+            <g key={s[0].minute}>
+              <polygon
+                points={[
+                  `${X(s[0].minute)},${H - M.b}`,
+                  ...s.map((p) => `${X(p.minute)},${Y(p.bpm)}`),
+                  `${X(s[s.length - 1].minute)},${H - M.b}`,
+                ].join(" ")}
+              />
+              <polyline points={s.map((p) => `${X(p.minute)},${Y(p.bpm)}`).join(" ")} />
+            </g>
           ) : (
             <circle key={s[0].minute} cx={X(s[0].minute)} cy={Y(s[0].bpm)} r={2} />
           ),
@@ -73,7 +79,7 @@ export function HeartChart({ points }: { points: HeartPoint[] }) {
               y1={M.t}
               y2={H - M.b}
             />
-            <circle className="heart-dot" cx={X(focused.minute)} cy={Y(focused.bpm)} r={5} />
+            <circle className="hlth-dot" cx={X(focused.minute)} cy={Y(focused.bpm)} r={5} />
           </>
         )}
       </svg>
