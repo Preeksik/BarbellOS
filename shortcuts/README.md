@@ -159,7 +159,7 @@ Automatyzację z OKOK powiel dla aplikacji **Zepp** (Jest zamknięta → Uruchom
 
 ## Opaska: tętno w ciągu dnia, saturacja, spalone kalorie
 
-Dają wykres tętna, tabelę w Zdrowiu i fakty dla Coacha. Każdy blok to znowu **Znajdź próbki** → **Pobierz zawartość URL** (skopiuj blok tętna spoczynkowego i zmień pola). Obowiązują te same dwie pułapki co wyżej: „Znajdź”, nie „Filtruj”, i kafelki sprawdzone przez **Pokaż czynność**. **Jeszcze niesprawdzone na iPhonie:** nazwy typów mogą się trochę różnić.
+Dają wykres tętna, tabelę w Zdrowiu i fakty dla Coacha. Każdy blok to znowu **Znajdź próbki** → **Pobierz zawartość URL** (skopiuj blok tętna spoczynkowego i zmień pola). Obowiązują te same dwie pułapki co wyżej: „Znajdź”, nie „Filtruj”, i kafelki sprawdzone przez **Pokaż czynność**. Tętno sprawdzone na iPhonie 26.12.2026. **Saturacja i kalorie jeszcze nie:** nazwy typów mogą się trochę różnić.
 
 | | Tętno | Saturacja | Spalone kalorie |
 |---|---|---|---|
@@ -174,6 +174,7 @@ Dają wykres tętna, tabelę w Zdrowiu i fakty dla Coacha. Każdy blok to znowu 
 | `values` | zmienna → **Wartość** | jak obok | jak obok |
 | `starts` | **Data początkowa**, ISO 8601 z czasem | jak obok | jak obok |
 
+- **„Ta czynność próbuje udostępnić … rzeczy (Zdrowie), co nie jest dozwolone”:** iPhone blokuje wysyłanie wielu próbek naraz. Ustawienia → Aplikacje → Skróty → Zaawansowane → włącz udostępnianie dużych ilości danych. Przełącznik działa dla wszystkich skrótów, więc uważaj na skróty pobrane od obcych. Przy pytaniu o wysłanie danych na serwer wybierz „Zawsze pozwalaj”, inaczej automatyzacja będzie czekać na stuknięcie.
 - **Tętno:** próbek są tysiące, a serwer zapisuje średnie z 10 minut. Dlatego `received` jest dużo większe niż `inserted`. Gdy skrót działa długo albo się przerywa, zmień 2 dni na 1.
 - **`422` „Żadna wartość nie wygląda na tętno”** (albo na saturację): kafelek `values` wskazuje inną akcję, np. kroki.
 - **Spalone kalorie** to szacunek opaski z dużym błędem. Są informacją i nie zmieniają celu kalorii.
