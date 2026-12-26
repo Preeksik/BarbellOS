@@ -194,7 +194,7 @@ button.shell-profile {
 }
 
 /* ---------- menu boczne ----------
- * Wypełnia szkielet aplikacji, a nie okno: szkielet ma już wysokość z jednostek ekranu (iOS). */
+ * Wypełnia szkielet aplikacji (`.app`), który na szerokim ekranie jest węższy od okna. */
 
 .shell-drawer {
   position: absolute;

@@ -247,6 +247,23 @@ describe("style „Dziś” (krok 3 przebudowy, 26.12.2026)", () => {
   });
 });
 
+describe("ekran zainstalowanej aplikacji na iOS (zgłoszenie z iPhone'a, 26.12.2026)", () => {
+  const rules = css.replace(/\/\*[\s\S]*?\*\//g, "");
+
+  it("pełną wysokość ma strona, bo tylko wtedy iOS rysuje do samego dołu", () => {
+    expect(rules).toMatch(
+      /@media \(display-mode: standalone\) \{\s*html,\s*body \{\s*height: 100vh;\s*\}\s*\}/,
+    );
+  });
+
+  it("szkielet wypełnia okno i nie wychodzi poza nie, więc kapsuła zawsze jest cała", () => {
+    const app = rules.match(/\n\.app \{([^}]*)\}/)![1];
+    expect(app).toContain("position: fixed;");
+    expect(app).toContain("inset: 0;");
+    expect(rules).not.toMatch(/\.app \{[^}]*height:/);
+  });
+});
+
 // ---------- kontrast ----------
 
 type Rgb = [number, number, number];

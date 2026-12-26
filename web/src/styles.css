@@ -126,11 +126,6 @@
   box-sizing: border-box;
 }
 
-/*
- * Wysokość z jednostek ekranu, nie „100%". W zainstalowanej aplikacji na iOS z paskiem stanu
- * „black-translucent" 100% jest liczone bez paska stanu, więc dolny pasek wisiał o tyle wyżej
- * niż dół ekranu (zgłoszenie z iPhone'a, 19.11.2026). 100vh/100lvh obejmują cały ekran.
- */
 /* Strona pod aplikacją nie przewija się: przewija się tylko treść między paskami (`main`). */
 html,
 body,
@@ -141,10 +136,19 @@ body,
 }
 
 /*
- * Tło strony ma kolor pasków, a nie treści. W zainstalowanej aplikacji na iOS (pasek stanu
- * „black-translucent") wysokość 100% jest liczona bez paska stanu, więc pod dolnym paskiem
- * zostaje pas gołego tła. W kolorze paska go nie widać (zgłoszenie z iPhone'a, 19.11.2026).
+ * iOS uruchamia zainstalowaną aplikację (pasek stanu „black-translucent") z oknem niższym
+ * o pasek stanu i nie rysuje niczego poniżej: ucinał kapsułę w połowie (zgłoszenie
+ * z iPhone'a, 26.12.2026). Okno rośnie do całego ekranu dopiero, gdy pełną wysokość ma sama
+ * strona; wysokość `.app` nie wystarcza. Tylko w aplikacji, w Safari strona by się przewijała.
  */
+@media (display-mode: standalone) {
+  html,
+  body {
+    height: 100vh;
+  }
+}
+
+/* Zanim okno urośnie, na dole widać tło strony, więc ma kolor pasków, a nie treści. */
 html,
 body {
   background: var(--chrome);
@@ -163,28 +167,17 @@ body {
 }
 
 /*
- * Szkielet przypięty do ekranu. Wysokość z jednostek ekranu, nie „100%": w zainstalowanej
- * aplikacji na iOS z paskiem stanu „black-translucent" 100% jest liczone bez paska stanu,
- * więc dolny pasek wisiał o tyle wyżej. Gdy zamiast tego wysokość miała cała strona, dało
- * się ją przewinąć poza aplikację (oba zgłoszenia z iPhone'a, 19.11.2026).
+ * Szkielet wypełnia okno, a nie „cały ekran" (`100lvh`): gdy okno jest niższe, dolna kapsuła
+ * stoi wyżej, ale cała.
  */
 .app {
   position: fixed;
-  top: 0;
-  right: 0;
-  left: 0;
+  inset: 0;
   display: flex;
   flex-direction: column;
-  height: 100vh;
   max-width: 640px;
   margin: 0 auto;
   --main-end: 24px; /* dolny odstęp treści; z kapsułą większy (shell.css) */
-}
-
-@supports (height: 100lvh) {
-  .app {
-    height: 100lvh;
-  }
 }
 
 .badge {
