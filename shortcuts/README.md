@@ -2,7 +2,7 @@
 
 Aplikacja webowa nie ma dostępu do Apple Zdrowie. Dane wynosi skrót w systemowej aplikacji Skróty i wysyła je na serwer (`POST /api/health/ingest`). Od 02.12.2026 wysyła masę ciała (waga OKOK zapisuje ją w Zdrowiu) i kroki dzień po dniu (iPhone, później także opaska).
 
-**Stan:** oba bloki zbudowane i sprawdzone na iPhonie (iOS 27): waga 03.12.2026 (5 ważeń z OKOK ze źródłem „Apple Zdrowie”), kroki 07.12.2026 (8 dni z „Grupuj wg: Dzień”, średnia trafiła do planu kalorii, zgodne ze Zdrowiem). Automatyzacja po zamknięciu OKOK działa od 07.12.2026. Nazwy akcji poniżej są z telefonu.
+**Stan:** oba bloki zbudowane i sprawdzone na iPhonie (iOS 27): waga 03.12.2026 (5 ważeń z OKOK ze źródłem „Apple Zdrowie”), kroki 07.12.2026 (8 dni z „Grupuj wg: Dzień”, średnia trafiła do planu kalorii, zgodne ze Zdrowiem). Automatyzacja po zamknięciu OKOK działa od 07.12.2026. Sen z opaski sprawdzony 26.12.2026 (czas snu zgodny ze Zdrowiem). Nazwy akcji poniżej są z telefonu.
 
 **Wszystkie bloki muszą być w jednym skrócie „BarbellOS Sync”.** Automatyzacja i przycisk w aplikacji uruchamiają tylko ten skrót; blok w osobnym skrócie działa ręcznie, ale sam się nie wyśle.
 
@@ -103,6 +103,7 @@ Zapasowo skrót uruchamia przycisk „Uruchom skrót” na ekranie Zdrowie w Bar
 | `404` | Zły adres: ma być `/api/health/ingest` (bez „z”, to nie adres budzący `/api/healthz`). |
 | `422` z „Liczba dat różni się od liczby wartości” | `values` i `starts` biorą różne akcje „Znajdź”. Obie mają wskazywać tę samą (sprawdź przez **Pokaż czynność**). |
 | `422` z „Nieprawidłowa data” | Przy `starts` brakuje formatu ISO 8601 albo czasu. |
+| `received` 0 albo brak nowego typu w BarbellOS | Akcja zaczyna się od „Filtruj” zamiast „Znajdź” albo Zdrowie nie ma tych danych. |
 | Kroki dużo większe niż w Zdrowiu | Brak „Grupuj według: Dzień” przy `source` = `health_day`. Zmień `source` na `iPhone` albo włącz grupowanie. |
 
 ## Format danych (dla ciekawych)
@@ -127,15 +128,20 @@ Invoke-RestMethod -Method Post -Uri "https://barbellos.onrender.com/api/health/i
 
 Oczekiwane: `received 1`. Drugi raz to samo daje `inserted 0`.
 
-## Opaska: sen, HRV, tętno spoczynkowe (gdy dotrze)
+## Opaska: sen, HRV, tętno spoczynkowe
 
-Z tych danych liczy się karta „Regeneracja” na ekranie Zdrowie. Najpierw w Zepp: **Profil** → **Apple Zdrowie** → włącz zapis snu, tętna i HRV. Potem dobuduj w tym samym skrócie trzy bloki, każdy jak blok kroków (Znajdź próbki → Pobierz zawartość URL), pod blokiem kroków. Najszybciej przez **Duplikuj** na bloku kroków i zmianę pól.
+Z tych danych liczy się karta „Regeneracja” na ekranie Zdrowie. Najpierw w Zepp: **Profil** → **Apple Zdrowie** → włącz zapis snu, tętna i HRV. Potem dobuduj w tym samym skrócie trzy bloki, każdy jak blok kroków (Znajdź próbki → Pobierz zawartość URL), pod blokiem kroków.
+
+**Dwie pułapki (26.12.2026):**
+
+- **„Filtruj” zamiast „Znajdź”.** Akcja „Znajdź próbki” dodana zaraz pod inną „Znajdź próbki” zamienia się w „Filtruj” i szuka w wyniku tamtej, więc nic nie znajduje. Między dwiema takimi akcjami ma być inna, np. „Pobierz zawartość URL”. Akcja musi zaczynać się od słowa „Znajdź”.
+- **Kafelki z innej akcji.** Każda „Znajdź próbki” daje kafelek o tej samej nazwie. Po wstawieniu stuknij go → **Pokaż czynność** i sprawdź, czy prowadzi do właściwego typu. To samo dotyczy kafelka „Zawartość URL” w „Pokaż treść”: inaczej widać odpowiedź na kroki, a nie na nowy blok.
 
 | | Sen | HRV | Tętno spoczynkowe |
 |---|---|---|---|
-| **Typ to** | Analiza snu | Zmienność rytmu serca | Tętno spoczynkowe |
+| **Typ to** | Sen (Sleep) | Zmienność rytmu serca | Tętno spoczynkowe |
 | **Data początkowa** | ost. **3 dni** | ost. **7 dni** | ost. **7 dni** |
-| **Grupuj wg** | Brak (każda faza osobno) | Brak | Brak |
+| **Grupuj wg** | (nie ma tego pola) | Brak | Brak |
 | **Wypełnij brakujące** | wyłączone | wyłączone | wyłączone |
 | **Sortuj wg** | Data początkowa, od najstarszych | jak obok | jak obok |
 | `type` | `sleep` | `hrv` | `resting_hr` |
@@ -147,7 +153,7 @@ Z tych danych liczy się karta „Regeneracja” na ekranie Zdrowie. Najpierw w 
 
 Przy każdym bloku sprawdź przez **Pokaż czynność**, że `values`, `starts` (i przy śnie `ends`) wskazują jego własną akcję „Znajdź”. Zła akcja daje `422` z „Liczba dat różni się od liczby wartości”.
 
-Sen przychodzi jako fazy (np. „Sen podstawowy”, „Głęboki”, „REM”, „Przebudzenie”, „W łóżku”). Serwer liczy tylko fazy snu, bez „W łóżku” i przebudzeń. **[DO WERYFIKACJI]** dokładne polskie nazwy faz w Skrótach: po pierwszym uruchomieniu karta „Dane z Apple Health” pokazuje ostatnią fazę w kolumnie „Ostatnia”. Jeśli sen w „Regeneracji” wychodzi zerowy albo dużo krótszy niż w Zdrowiu, wyślij zrzut tej karty.
+Sen przychodzi jako fazy (np. „Sen podstawowy”, „Głęboki”, „REM”, „Przebudzenie”, „W łóżku”). Serwer liczy tylko fazy snu, bez „W łóżku” i przebudzeń. Karta „Dane z Apple Health” pokazuje ostatnią fazę w kolumnie „Ostatnia”; liczba zamiast nazwy fazy znaczy, że kafelki wskazują inną akcję (np. kroki). Jeśli sen w „Regeneracji” wychodzi zerowy albo dużo krótszy niż w Zdrowiu, wyślij zrzut tej karty.
 
 Automatyzację z OKOK powiel dla aplikacji **Zepp** (Jest zamknięta → Uruchom natychmiast → BarbellOS Sync): rano otwierasz Zepp, opaska synchronizuje noc, zamykasz, dane idą na serwer.
 
