@@ -416,6 +416,37 @@ export interface HealthRecovery {
   nights: { date: string; sleep_min: number | null; hrv_ms: number | null; resting_hr: number | null }[];
 }
 
+/** Tętno i dane z opaski (26.12.2026, `backend/app/core/vitals.py`). */
+export interface HeartPoint {
+  /** Minuty od północy. */
+  minute: number;
+  bpm: number;
+}
+
+export interface HeartDay {
+  date: string;
+  average: number | null;
+  low: HeartPoint | null;
+  high: HeartPoint | null;
+  /** Średnie z 10 minut, tylko tam, gdzie był pomiar. */
+  points: HeartPoint[];
+  hours: HeartPoint[];
+}
+
+export interface VitalsDay {
+  date: string;
+  heart_avg: number | null;
+  heart_high: number | null;
+  spo2_avg: number | null;
+  spo2_low: number | null;
+  energy_kcal: number | null;
+}
+
+export interface Vitals {
+  /** Ostatnie 7 dni, od najstarszego. */
+  days: VitalsDay[];
+}
+
 /** Propozycja policzona na serwerze (`backend/app/core/profile.py`). */
 export interface Plan {
   age: number;

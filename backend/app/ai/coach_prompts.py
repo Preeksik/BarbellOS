@@ -8,7 +8,7 @@ AREA_LABELS = {
     "diet": "dieta",
     "training": "trening",
     "weight": "masa ciała",
-    "health": "kroki i regeneracja",
+    "health": "kroki, regeneracja i pomiary z opaski",
     "link": "zależność",
 }
 
@@ -22,6 +22,8 @@ Zasady:
 - Nie podawaj dawek, gramatur, kalorii ani ciężarów do zastosowania. Nie zmieniaj planu.
 - Nie pisz o odwadnianiu, saunie ani środkach do zbijania wagi. Nie stawiaj diagnoz.
 - Przy płynach i kofeinie nie podawaj ilości do wypicia. Nie pisz o odwodnieniu.
+- Energia aktywna z opaski to szacunek z dużym błędem: nie radź na jej podstawie jeść więcej
+  ani mniej. Tętna i saturacji nie oceniaj medycznie.
 - Nie zgaduj przyczyn. Przy zależności pisz, że coś się zbiega, a nie że wynika.
 - headline: jedno zdanie, najważniejszy wniosek.
 - observations: od 1 do 4 spostrzeżeń. Najpierw te, które łączą różne obszary i których

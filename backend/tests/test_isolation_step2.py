@@ -297,15 +297,33 @@ def test_same_health_samples_live_side_by_side(owner, friend, db_factory):
                 label="asleep",
                 value=None,
             ),
+            sample(user_id, "heart_rate", value=50 * factor),
+            sample(user_id, "spo2", value=99 - factor),
+            sample(user_id, "active_energy", value=300 * factor),
         )
     for client, factor in ((owner, 1), (friend, 2)):
         summary = {s["type"]: s for s in client.get("/api/health/summary").json()}
-        assert {k: s["count"] for k, s in summary.items()} == {"sleep": 1, "steps": 1, "weight": 1}
+        assert {k: s["count"] for k, s in summary.items()} == {
+            "active_energy": 1,
+            "heart_rate": 1,
+            "sleep": 1,
+            "spo2": 1,
+            "steps": 1,
+            "weight": 1,
+        }
         assert summary["weight"]["last_value"] == 80.0 * factor
         steps = client.get("/api/health/steps", params={"today": TODAY}).json()
         assert steps["days"][-1]["steps"] == 4000 * factor
         recovery = client.get("/api/health/recovery", params={"today": TODAY}).json()
         assert recovery["nights"][-1]["sleep_min"] == 240 * factor
+        vitals = client.get("/api/health/vitals", params={"today": TODAY}).json()["days"][-1]
+        assert (vitals["heart_avg"], vitals["spo2_avg"], vitals["energy_kcal"]) == (
+            50 * factor,
+            99 - factor,
+            300 * factor,
+        )
+        heart = client.get(f"/api/health/heart-rate/{TODAY}").json()
+        assert [p["bpm"] for p in heart["points"]] == [50 * factor]
         weight = client.get("/api/weight", params={"today": TODAY}).json()
         assert [e["kg"] for e in weight["entries"]] == [80.0 * factor]
 

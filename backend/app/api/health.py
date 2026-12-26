@@ -14,10 +14,12 @@ from app.config import Settings, get_settings
 from app.core.health_daily import MIN_STEP_DAYS, steps_average
 from app.core.health_ingest import IngestError, parse_ingest
 from app.core.recovery import HRV_BASELINE_DAYS, recovery
+from app.core.vitals import condense
 from app.db import repo
 from app.db.session import get_db
 from app.services.health_recovery import load_nights
 from app.services.health_steps import load_daily_steps
+from app.services.health_vitals import load_vitals
 
 router = APIRouter(prefix="/api", tags=["health"])
 
@@ -66,9 +68,10 @@ def ingest(
             source=body.source,
             default_timezone=settings.default_timezone,
         )
+        stored = condense(samples)  # tętno i saturacja: średnie z 10 minut
     except IngestError as exc:
         raise HTTPException(422, str(exc)) from exc
-    inserted, updated = repo.upsert_health_samples(db, user_id, samples)
+    inserted, updated = repo.upsert_health_samples(db, user_id, stored)
     return IngestOut(received=len(samples), inserted=inserted, updated=updated)
 
 
@@ -177,3 +180,81 @@ def recovery_today(
             for day in week
         ],
     )
+
+
+class HeartPointOut(BaseModel):
+    minute: int  # od północy, według zegara użytkownika
+    bpm: int
+
+
+class HeartOut(BaseModel):
+    date: dt.date
+    average: int | None  # None: brak pomiarów z tego dnia
+    low: HeartPointOut | None
+    high: HeartPointOut | None
+    points: list[HeartPointOut]  # średnie z 10 minut
+    hours: list[HeartPointOut]  # średnie z godzin
+
+
+@router.get(
+    "/health/heart-rate/{day}", response_model=HeartOut, dependencies=[Depends(require_user)]
+)
+def heart_rate(
+    day: dt.date,
+    db: Session = Depends(get_db),
+    settings: Settings = Depends(get_settings),
+    user_id: int = Depends(current_user_id),
+) -> HeartOut:
+    """Tętno jednego dnia do wykresu (dokumentacja 6.6)."""
+    zone = ZoneInfo(settings.default_timezone)
+    heart = load_vitals(db, user_id, day, day, zone).heart.get(day)
+    if heart is None:
+        return HeartOut(date=day, average=None, low=None, high=None, points=[], hours=[])
+    return HeartOut(
+        date=day,
+        average=heart.average,
+        low=HeartPointOut(**vars(heart.low)),
+        high=HeartPointOut(**vars(heart.high)),
+        points=[HeartPointOut(**vars(p)) for p in heart.points],
+        hours=[HeartPointOut(**vars(p)) for p in heart.hours],
+    )
+
+
+class VitalsDay(BaseModel):
+    date: dt.date
+    heart_avg: int | None
+    heart_high: int | None
+    spo2_avg: int | None
+    spo2_low: int | None
+    energy_kcal: int | None  # szacunek opaski, nie wchodzi do celu kalorii
+
+
+class VitalsOut(BaseModel):
+    days: list[VitalsDay]  # ostatnie 7 dni, od najstarszego, z dzisiejszym
+
+
+@router.get("/health/vitals", response_model=VitalsOut, dependencies=[Depends(require_user)])
+def vitals(
+    today: dt.date = Query(),
+    db: Session = Depends(get_db),
+    settings: Settings = Depends(get_settings),
+    user_id: int = Depends(current_user_id),
+) -> VitalsOut:
+    """Tętno, saturacja i energia aktywna z ostatniego tygodnia (dokumentacja 6.6)."""
+    zone = ZoneInfo(settings.default_timezone)
+    week = [today - dt.timedelta(days=n) for n in range(6, -1, -1)]
+    data = load_vitals(db, user_id, week[0], today, zone)
+    days = []
+    for day in week:
+        heart, spo2 = data.heart.get(day), data.spo2.get(day)
+        days.append(
+            VitalsDay(
+                date=day,
+                heart_avg=heart.average if heart else None,
+                heart_high=heart.high.bpm if heart else None,
+                spo2_avg=spo2.average if spo2 else None,
+                spo2_low=spo2.low if spo2 else None,
+                energy_kcal=data.energy.get(day),
+            )
+        )
+    return VitalsOut(days=days)

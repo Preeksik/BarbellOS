@@ -42,6 +42,7 @@ from app.services.ai_calls import ai_slot, log_failures, release
 from app.services.fluid_goal import fluid_goals
 from app.services.health_recovery import load_nights
 from app.services.health_steps import load_daily_steps
+from app.services.health_vitals import load_vitals
 
 router = APIRouter(prefix="/api/coach", tags=["coach"], dependencies=[Depends(require_user)])
 log = logging.getLogger(__name__)
@@ -257,6 +258,9 @@ def _facts(
     # Noc po ostatnim dniu (sen poranka `end` + 1) jest do zależności kofeiny i snu.
     last_night = end + dt.timedelta(days=1)
     sleep, hrv, resting = load_nights(db, user_id, health_start, last_night, zone)
+    # Pełne dni tygodnia: dzisiejszy, jak przy krokach, jeszcze trwa.
+    vitals_end = min(end, today - dt.timedelta(days=1))
+    vitals = load_vitals(db, user_id, end - dt.timedelta(days=core.WEEK_DAYS - 1), vitals_end, zone)
     data = load_or_none(db, user_id)
     entries = repo.meal_entries_between(db, user_id, start, end)
     totals = day_totals(
@@ -295,6 +299,9 @@ def _facts(
         sleep=sleep,
         hrv=hrv,
         resting_hr=resting,
+        heart=vitals.heart,
+        spo2=vitals.spo2,
+        energy=vitals.energy,
         fluids=fluids,
         fluid_goals=fluid_goal,
         caffeine=_caffeine(db, user_id, entries, start, end, zone),

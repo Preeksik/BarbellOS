@@ -157,9 +157,29 @@ Sen przychodzi jako fazy (np. „Sen podstawowy”, „Głęboki”, „REM”, 
 
 Automatyzację z OKOK powiel dla aplikacji **Zepp** (Jest zamknięta → Uruchom natychmiast → BarbellOS Sync): rano otwierasz Zepp, opaska synchronizuje noc, zamykasz, dane idą na serwer.
 
+## Opaska: tętno w ciągu dnia, saturacja, spalone kalorie
+
+Dają wykres tętna, tabelę w Zdrowiu i fakty dla Coacha. Każdy blok to znowu **Znajdź próbki** → **Pobierz zawartość URL** (skopiuj blok tętna spoczynkowego i zmień pola). Obowiązują te same dwie pułapki co wyżej: „Znajdź”, nie „Filtruj”, i kafelki sprawdzone przez **Pokaż czynność**. **Jeszcze niesprawdzone na iPhonie:** nazwy typów mogą się trochę różnić.
+
+| | Tętno | Saturacja | Spalone kalorie |
+|---|---|---|---|
+| **Typ to** | Tętno (Heart Rate; nie „spoczynkowe”) | szukaj „tlen” albo „saturacja” (Oxygen Saturation) | Energia aktywna (Active Energy) |
+| **Data początkowa** | ost. **2 dni** | ost. **7 dni** | ost. **8 dni** |
+| **Grupuj wg** | Brak | Brak | **Dzień** |
+| **Wypełnij brakujące** | wyłączone | wyłączone | wyłączone |
+| **Sortuj wg** | Data początkowa, od najstarszych | jak obok | jak obok |
+| `type` | `heart_rate` | `spo2` | `active_energy` |
+| `unit` | `count/min` | `%` | `kcal` |
+| `source` | `Zepp` | `Zepp` | `health_day` |
+| `values` | zmienna → **Wartość** | jak obok | jak obok |
+| `starts` | **Data początkowa**, ISO 8601 z czasem | jak obok | jak obok |
+
+- **Tętno:** próbek są tysiące, a serwer zapisuje średnie z 10 minut. Dlatego `received` jest dużo większe niż `inserted`. Gdy skrót działa długo albo się przerywa, zmień 2 dni na 1.
+- **`422` „Żadna wartość nie wygląda na tętno”** (albo na saturację): kafelek `values` wskazuje inną akcję, np. kroki.
+- **Spalone kalorie** to szacunek opaski z dużym błędem. Są informacją i nie zmieniają celu kalorii.
+
 ## Inne typy
 
 | Dane | Typ w Zdrowiu | `type` | Uwagi |
 |---|---|---|---|
-| Energia aktywna | Energia aktywna | `active_energy` | tylko informacyjnie |
 | Tkanka tłuszczowa | Tkanka tłuszczowa | `body_fat` | o ile waga ją zapisuje |

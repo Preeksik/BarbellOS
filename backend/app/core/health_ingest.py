@@ -17,6 +17,9 @@ ALLOWED_TYPES = frozenset(
     }
 )  # fmt: skip
 MAX_SAMPLES = 5000
+# Ciągły pomiar: serwer i tak zapisuje tylko średnie z 10 minut (`core/vitals.py`).
+MAX_DENSE_SAMPLES = 20000
+DENSE_TYPES = frozenset({"heart_rate", "spo2"})
 _NUMBER = re.compile(r"[-+]?\d+(?:[.,]\d+)?")
 
 
@@ -82,8 +85,9 @@ def parse_ingest(
         )
     if end_items and len(end_items) != len(start_items):
         raise IngestError("Liczba dat końcowych różni się od liczby dat początkowych.")
-    if len(start_items) > MAX_SAMPLES:
-        raise IngestError(f"Za dużo próbek w jednym żądaniu (limit {MAX_SAMPLES}).")
+    limit = MAX_DENSE_SAMPLES if type in DENSE_TYPES else MAX_SAMPLES
+    if len(start_items) > limit:
+        raise IngestError(f"Za dużo próbek w jednym żądaniu (limit {limit}).")
 
     tz = ZoneInfo(default_timezone)
     by_start: dict[datetime, Sample] = {}

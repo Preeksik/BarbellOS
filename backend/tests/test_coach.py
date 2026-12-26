@@ -487,7 +487,10 @@ def test_coach_sees_steps_from_apple_health(logged_in, label_ai, db_factory, mon
     label_ai.outcomes = [{**GOOD, "observations": [{"area": "health", "text": "Mniej ruchu."}]}]
     note = logged_in.post(HEALTH_WEEK).json()["note"]
     assert note["observations"][0]["area"] == "health"
-    assert "[kroki i regeneracja] Kroki: średnio 5000" in label_ai.calls[-1]["prompt"]
+    assert (
+        "[kroki, regeneracja i pomiary z opaski] Kroki: średnio 5000"
+        in label_ai.calls[-1]["prompt"]
+    )
 
 
 # ---------- płyny i kofeina (11.12.2026) ----------

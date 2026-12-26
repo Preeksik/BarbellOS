@@ -1,5 +1,7 @@
 import { useQuery } from "@tanstack/react-query";
 import { type HealthTypeSummary, api } from "../../lib/api";
+import { sampleText } from "../../lib/heart";
+import { BandCards } from "./BandCards";
 import { RecoveryCard } from "./RecoveryCard";
 import { StepsCard } from "./StepsCard";
 import { WeightView } from "./WeightView";
@@ -17,7 +19,7 @@ const TYPE_LABELS: Record<string, string> = {
   hrv: "HRV",
   resting_hr: "Tętno spoczynkowe",
   heart_rate: "Tętno",
-  spo2: "SpO2",
+  spo2: "Saturacja",
 };
 
 export function HealthPage() {
@@ -25,6 +27,7 @@ export function HealthPage() {
     <>
       <RecoveryCard />
       <WeightView />
+      <BandCards />
       <StepsCard />
       <AppleHealth />
     </>
@@ -63,7 +66,6 @@ function AppleHealth() {
               <th scope="col">Typ</th>
               <th scope="col">Próbek</th>
               <th scope="col">Ostatnia</th>
-              <th scope="col">Źródło</th>
             </tr>
           </thead>
           <tbody>
@@ -72,11 +74,13 @@ function AppleHealth() {
                 <th scope="row">{TYPE_LABELS[row.type] ?? row.type}</th>
                 <td>{row.count}</td>
                 <td>
-                  {row.last_value ?? row.last_label ?? "–"} {row.unit ?? ""}
+                  {sampleText(row)}
                   <br />
-                  <span className="muted">{formatDate(row.last_starts_at)}</span>
+                  <span className="muted">
+                    {formatDate(row.last_starts_at)}
+                    {row.source && ` (${row.source === "health_day" ? "suma dnia" : row.source})`}
+                  </span>
                 </td>
-                <td>{row.source}</td>
               </tr>
             ))}
           </tbody>

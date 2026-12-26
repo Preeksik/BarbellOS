@@ -23,6 +23,7 @@ from app.core.recovery import duration_text, recovery
 from app.core.season import LiftPoint
 from app.core.text_pl import num, signed
 from app.core.training import round_to_step
+from app.core.vitals import HeartDay, Spo2Day
 
 Area = Literal["diet", "training", "weight", "health", "link"]
 Kind = Literal["info", "good", "warn"]
@@ -46,6 +47,7 @@ MICRO_SKIP = {"sodium"}  # niski sód w dzienniku to zwykle niewpisana sól
 PACE_TOLERANCE = 0.2  # kg na tydzień
 MIN_STEP_WEEK_DAYS = 4  # mniej dni z krokami w tygodniu: średnia niewiele mówi
 STEPS_CHANGE_SHARE = 0.2  # zmiana średniej kroków tydzień do tygodnia, o której warto powiedzieć
+MIN_VITALS_DAYS = 4  # mniej dni z pomiarem tętna, saturacji albo energii: bez średniej tygodnia
 MIN_RECOVERY_MORNINGS = 3  # tyle poranków z oceną regeneracji w tygodniu, żeby je podsumować
 FLUID_OK_SHARE = 0.9  # dzień z płynami od 90% celu liczy się jako trafiony
 FLUID_GAP_ML = 300.0  # niedobór płynów w dni treningowe albo wolne, o którym warto powiedzieć
@@ -131,6 +133,10 @@ class CoachInput:
     sleep: Mapping[dt.date, float] = field(default_factory=dict)
     hrv: Mapping[dt.date, float] = field(default_factory=dict)
     resting_hr: Mapping[dt.date, float] = field(default_factory=dict)
+    # Z opaski, pełne dni (bez dzisiejszego): tętno, saturacja i energia aktywna (kcal).
+    heart: Mapping[dt.date, HeartDay] = field(default_factory=dict)
+    spo2: Mapping[dt.date, Spo2Day] = field(default_factory=dict)
+    energy: Mapping[dt.date, int] = field(default_factory=dict)
     # Płyny z „Napojów” (ml) tylko w dni z wpisanym napojem: dzień bez wpisu to brak danych.
     # Cel płynów (4.13) tylko w dni, które go mają: w tygodniu startowym go nie ma (zasada 9),
     # więc nie ma też faktów o płynach.
@@ -711,6 +717,55 @@ def _recovery_week(data: CoachInput, start: dt.date) -> list[Fact]:
     return facts
 
 
+def _energy_text(kcal: float) -> str:
+    """Zaokrąglone do 10: dokładniejsza liczba udawałaby pomiar."""
+    return (
+        f"{num(round(kcal, -1))} kcal. To szacunek opaski z dużym błędem, "
+        "cel kalorii go nie uwzględnia."
+    )
+
+
+def _vitals_week(data: CoachInput, start: dt.date) -> list[Fact]:
+    """Średnie tygodnia, bez oceny: aplikacja nie ma dla nich norm."""
+
+    def within(values: Mapping[dt.date, object]) -> list:
+        found = [v for day, v in values.items() if start <= day <= data.end]
+        return found if len(found) >= MIN_VITALS_DAYS else []
+
+    facts = []
+    if heart := within(data.heart):
+        text = f"Tętno w ciągu dnia: średnio {num(round(mean(h.average for h in heart)))}/min"
+        text += f" z {len(heart)} dni."
+        facts.append(Fact("health.heart", "health", "info", text, health=True))
+    if spo2 := within(data.spo2):
+        text = f"Saturacja z opaski: średnio {num(round(mean(s.average for s in spo2)))}%"
+        text += f" z {len(spo2)} dni."
+        facts.append(Fact("health.spo2", "health", "info", text, health=True))
+    if energy := within(data.energy):
+        text = f"Energia aktywna: średnio dziennie z {len(energy)} dni ok. "
+        text += _energy_text(mean(energy))
+        facts.append(Fact("health.energy", "health", "info", text, health=True))
+    return facts
+
+
+def _vitals_day(data: CoachInput) -> list[Fact]:
+    facts = []
+    if heart := data.heart.get(data.end):
+        at = _clock(dt.time(heart.high.minute // 60, heart.high.minute % 60))
+        text = (
+            f"Tętno w ciągu dnia: średnio {heart.average}/min, "
+            f"najwyżej {heart.high.bpm}/min ok. {at} (średnie z 10 minut)."
+        )
+        facts.append(Fact("health.heart", "health", "info", text, health=True))
+    if spo2 := data.spo2.get(data.end):
+        text = f"Saturacja z opaski: średnio {spo2.average}%."
+        facts.append(Fact("health.spo2", "health", "info", text, health=True))
+    if energy := data.energy.get(data.end):
+        text = f"Energia aktywna: ok. {_energy_text(energy)}"
+        facts.append(Fact("health.energy", "health", "info", text, health=True))
+    return facts
+
+
 # ---------------------------------------------------------------- zestawienia
 
 
@@ -729,6 +784,7 @@ def week_facts(data: CoachInput) -> list[Fact]:
         *_weight(data),
         *_steps_week(data, start),
         *_recovery_week(data, start),
+        *_vitals_week(data, start),
     ]
 
 
@@ -792,7 +848,8 @@ def day_facts(data: CoachInput) -> list[Fact]:
                 Fact("training.session", "training", "info", f"Sesja „{s.title}” bez wpisów.")
             )
     facts += _fluids_day(data) + _caffeine_day(data)
-    return facts + _meet_day(data) + _weight(data) + _recovery_day(data) + _steps_day(data)
+    facts += _meet_day(data) + _weight(data) + _recovery_day(data) + _steps_day(data)
+    return facts + _vitals_day(data)
 
 
 def facts_for_model(facts: Iterable[Fact], share_health: bool) -> list[Fact]:

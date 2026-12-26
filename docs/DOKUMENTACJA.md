@@ -1,6 +1,8 @@
-# BarbellOS — dokumentacja techniczna v0.65
+# BarbellOS — dokumentacja techniczna v0.66
 
 Stan: 26.12.2026.
+
+Zmiany w v0.66: tętno w ciągu dnia (wykres), saturacja i spalone kalorie z opaski (6.6, 6.2): karty w Zdrowiu i fakty dla Coacha (7.3). Tętno i saturacja są zapisywane jako średnie z 10 minut. Kalorie z opaski są informacją i nie zmieniają celu (6.4). Bez zmian w bazie.
 
 Zmiany w v0.65: gryf z krążkami tygodni wrócił na górę widoku „Sesja” w planie trójbojowym (5.4, 2.1), niższy i bez karty; w „Planie” zostaje bez zmian. Plan ogólny bez zmian.
 
@@ -792,7 +794,7 @@ Aplikacja nie rozmawia z opaską ani z wagą. Aplikacje producentów zapisują d
 
 Skrót składa się z powtarzanego wzorca: **Znajdź próbki zdrowia** (typ, ostatnie N dni) → pobierz daty i wartości → **Pobierz zawartość URL** (metoda POST, nagłówek z tokenem).
 
-Typy do pobrania: sen, HRV, tętno spoczynkowe, masa ciała, kroki, energia aktywna.
+Typy do pobrania: sen, HRV, tętno spoczynkowe, masa ciała, kroki, a od 26.12.2026 także tętno w ciągu dnia, saturacja i energia aktywna (6.6). Jedno żądanie mieści 5000 próbek, a przy tętnie i saturacji 20 000.
 
 **Najważniejsze ograniczenie:** dane zdrowotne są zaszyfrowane, gdy telefon jest zablokowany. Automatyzacja „codziennie o 8:00" zadziała tylko wtedy, gdy akurat masz telefon w ręku — w przeciwnym razie kończy się błędem. Dlatego wyzwalacz musi być związany z używaniem telefonu:
 
@@ -838,7 +840,7 @@ Deterministyczny, w `core/readiness.py`: długość snu względem średniej z 14
 - Trend: średnia krocząca z 7 dni.
 - Adaptacyjne zapotrzebowanie z okna 14–21 dni (w planie do 28): `średnie spożycie − (zmiana trendu wagi × 7700 kcal/kg ÷ liczba dni)`. Spożycie liczone jest z wartości zamrożonych we wpisach (rozdział 8), więc późniejsza edycja produktu nie zmienia wyniku wstecz. Dzień z jedzeniem poniżej połowy mediany okna nie liczy się jako pełny (zapisany do połowy, np. dziś po śniadaniu albo zapomniana kolacja), a pełnych dni musi być co najmniej 80% okna.
 - **W planie kalorii** (od 02.12.2026, `energy.blend_tdee`, gdy w profilu włączone „z pomiarów”): zapotrzebowanie ze wzoru łączy się z tym z danych stopniowo, `udział danych = dni okna ÷ 28`: po 14 dniach pół na pół, po 28 same dane. Szum dziennej wagi (woda, jelita) potrafi przesunąć wynik z dwóch tygodni o kilkaset kcal, więc dane nie wchodzą od razu w całości. Jedzenie z dzisiejszego dnia nie wchodzi do średniej. Wynik różny od wzoru o ponad 30% plan pomija i mówi dlaczego (zwykle niepełny dziennik). Cel, deficyt, tempo i granica przemiany spoczynkowej liczą się dalej od zapotrzebowania, którego używa plan; tabela „Na co idą kalorie” zostaje wzorem. Profil pokazuje, ile dni z wagą i z dziennikiem już jest.
-- „Spalone kalorie" z opaski przy treningu siłowym są mało dokładne — pokazujemy je informacyjnie, nie korygujemy nimi limitu.
+- „Spalone kalorie" z opaski przy treningu siłowym są mało dokładne — pokazujemy je informacyjnie, nie korygujemy nimi limitu (6.6).
 
 ### 6.5 Zakładka „Dziś” (od 07.12.2026)
 
@@ -854,6 +856,18 @@ Od 07.12.2026 (wygląd OLED, 2.1) każda karta jest w całości stukalna: nagł�
 Ekran nie ma własnego endpointu: używa tych samych zapytań co pozostałe zakładki (`lib/today.ts` składa z nich zdania i liczby do wyświetlenia). Działa więc z pamięci telefonu bez sieci, a jedzenie dodane offline od razu się w nim liczy. Regeneracja oraz masa ciała i kroki otwierają Zdrowie, trening otwiera Trening, jedzenie Dziennik na dzisiejszym dniu.
 
 Dzień ekranu pilnuje `lib/useToday.ts` (od 25.12.2026): po powrocie do aplikacji i co minutę sprawdza datę, więc aplikacja otwarta wczoraj rano pokazuje już nowy dzień i puste pole wagi.
+
+### 6.6 Tętno, saturacja i energia aktywna (od 26.12.2026)
+
+Liczy `core/vitals.py`, próbki czyta `services/health_vitals.py`. Dane wysyła ten sam skrót co resztę (6.2, `shortcuts/README.md`).
+
+- **Tętno:** opaska mierzy bez przerwy, więc serwer zapisuje średnie z 10 minut (najwyżej 144 wiersze na dzień), a nie surowe próbki. Skrót wysyła ostatnie dni od środka przedziału, dlatego pierwszy, ucięty przedział jest pomijany i nie nadpisuje pełnej średniej z poprzedniej wysyłki. Wartości spoza 25–240 na minutę odpadają; gdy odpadną wszystkie, serwer odpowiada `422` ze zdaniem, że to nie jest tętno (kafelek w skrócie wskazuje inną akcję).
+- **Saturacja:** zapis tak samo, zakres 50–100%. Ułamek (0,97) jest zamieniany na procenty. Najniższa wartość dnia to najniższa średnia z 10 minut, więc jeden błędny odczyt jej nie wyznacza.
+- **Energia aktywna:** suma dnia jak przy krokach (gotowa suma ze Zdrowia, `source = health_day`, ma pierwszeństwo), kJ są przeliczane na kcal. Dzień z zerem to brak pomiaru. To szacunek z dużym błędem: nie wchodzi do zapotrzebowania ani celu kalorii (6.4), a karta i fakt Coacha mówią to wprost.
+- Dzień ma dane z jednego źródła, tego z największą liczbą próbek (jak HRV w 6.3), według zegara użytkownika.
+- **API:** `GET /api/health/heart-rate/{data}` (punkty co 10 minut, średnie godzin, średnia, najniższe i najwyższe z godziną) i `GET /api/health/vitals?today=` (ostatnie 7 dni).
+- **Ekran Zdrowie**, pod masą ciała: karta „Tętno” z wykresem doby i strzałkami ‹ ›, która otwiera się na ostatnim dniu z pomiarem. Przerwa w pomiarze dłuższa niż 30 minut przerywa linię. Stuknięcie pokazuje godzinę i wartość, a „Godzina po godzinie” to te same dane w tabeli. Pod nią „Saturacja i spalone kalorie” dzień po dniu. Bez danych z opaski jest jedna linijka.
+- Aplikacja nie ocenia tych liczb: nie ma dla nich norm i nie jest wyrobem medycznym.
 
 ## 7. Warstwa AI
 
@@ -956,7 +970,7 @@ Zakładka „Coach” ma dwa zakresy: dzień i tydzień (7 dni do wybranej daty 
   - Kofeina a sen (fakt zdrowotny, obszar „zależność”): z 28 dni średni sen nocy po dniach z ostatnią kofeiną od 15:00 wobec nocy po pozostałych dniach, co najmniej 3 noce w każdej grupie. Noc po dniu D to sen poranka D+1 (6.3). Dzień bez kofeiny liczy się tylko, gdy ma wpisy w dzienniku; kofeina bez godziny (kawa dopisana innego dnia) nie trafia do żadnej grupy. Różnica od 20 minut na niekorzyść to ostrzeżenie. Granica 15:00 to [ZAŁOŻENIE]: ok. 8 h przed snem o 23; w badaniu Drake i wsp. (J Clin Sleep Med 2013) 400 mg kofeiny 6 h przed snem skracało sen o ponad godzinę.
   - Model nie podaje ilości płynów ani kofeiny i nie pisze o odwodnieniu (polecenie; słowo i tak odrzuca kontrola tekstu).
 - **Masa ciała:** pomiary z 7.4, tempo względem celu z profilu, zapotrzebowanie z 6.4, od 8 tygodni przed startem stan wagi na start (7.4), a w tygodniu startowym poranna waga wobec planu na dany dzień. Te fakty są oznaczone jako zdrowotne. Treści szablonu tygodnia startowego model nie dostaje.
-- **Zdrowie** (od 07.12.2026, obszar `health`): kroki z Apple Zdrowie (6.2) bez dzisiejszego dnia, który jeszcze trwa. Tydzień: średnia z dni z krokami (co najmniej 4) i porównanie z tygodniem wcześniej; zmiana o 20% i więcej jest oceniona (spadek do sprawdzenia, wzrost dobrze). Dzień: kroki wobec średniej z 28 dni przed nim. Regeneracja z 6.3: w dniu stan poranka z wartościami „ta noc (zwykle …)”, w tygodniu średni sen i ile poranków odbiegało od normy (od 3 ocenionych poranków). Wszystkie te fakty są zdrowotne: do modelu idą tylko za zgodą.
+- **Zdrowie** (od 07.12.2026, obszar `health`): kroki z Apple Zdrowie (6.2) bez dzisiejszego dnia, który jeszcze trwa. Tydzień: średnia z dni z krokami (co najmniej 4) i porównanie z tygodniem wcześniej; zmiana o 20% i więcej jest oceniona (spadek do sprawdzenia, wzrost dobrze). Dzień: kroki wobec średniej z 28 dni przed nim. Regeneracja z 6.3: w dniu stan poranka z wartościami „ta noc (zwykle …)”, w tygodniu średni sen i ile poranków odbiegało od normy (od 3 ocenionych poranków). Od 26.12.2026 także dane z opaski (6.6), bez dzisiejszego dnia i bez oceny: w dniu średnie i najwyższe tętno z godziną, średnia saturacja i spalone kcal (zaokrąglone do 10, z dopiskiem o błędzie), w tygodniu średnie z co najmniej 4 dni. Polecenie zabrania modelowi radzić na podstawie spalonych kalorii, ile jeść, i oceniać tętno albo saturację medycznie. Wszystkie te fakty są zdrowotne: do modelu idą tylko za zgodą.
 - **Komentarz modelu** powstaje po stuknięciu (`POST` na ten sam adres). Jest jeden na datę i zakres, a nowy zastępuje poprzedni. Notatka pamięta fakty, z których powstała, więc ekran mówi, gdy dane się zmieniły. Wymaga sieci i nie trafia do kolejki offline; zgoda (`PUT /api/coach/settings`) trafia.
 - **Kontrola w kodzie** (`text_problems`): liczba zapisana cyframi, której nie ma w faktach, albo temat spoza zakresu (odwadnianie, sauna, środki moczopędne i przeczyszczające, diagnozy) odrzuca odpowiedź. Jest jedno ponowienie z podanym powodem, potem błąd. Kontrola nie rozumie liczb zapisanych słownie ani błędnie użytej liczby z faktów, dlatego fakty zawsze stoją obok komentarza.
 - **Do modelu nie idą** nazwy produktów, siłownie, notatki ani surowe próbki. Idą nazwy sesji z planu (w widoku dnia).
@@ -1108,7 +1122,7 @@ backend/
     fdc/          client.py (USDA FoodData Central)
     services/     micros_fill.py (automatyczne uzupełnianie witamin: sieć + baza), weights.py (pomiary masy ciała), fluid_goal.py (cel płynów dla kafelka i Coacha),
                   ai_calls.py (wywołania modelu z licznikiem kosztów), generic_search.py (produkty podstawowe w wyszukiwarce),
-                  health_recovery.py, health_steps.py (dane dnia z Apple Health)
+                  health_recovery.py, health_steps.py, health_vitals.py (dane dnia z Apple Health)
     db/           models.py, repo.py, session.py, migrations/
     tools/        seed.py, hash_password.py
     config.py, security.py, main.py
